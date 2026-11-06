@@ -1,0 +1,31 @@
+{
+  "name": "ライト・ブルー",
+  "imageTaste": "flat",
+  "font": "\"Yu Gothic UI\",\"Yu Gothic\",\"Meiryo\",sans-serif",
+  "radius": 20,
+  "shadow": "0 12px 30px rgba(37,72,140,.09)",
+  "colors": {
+    "ink": "#152a4a",
+    "muted": "#5a6d86",
+    "muted2": "#b8c5d8",
+    "accent": "#2563c9",
+    "accentSoft": "#e6efff",
+    "accent2": "#0f8fb3",
+    "accent2Soft": "#e2f5fb",
+    "neutralSoft": "#eef1f6",
+    "line": "#d6e0ef",
+    "card": "#ffffff",
+    "bg1": "#fbfcff",
+    "bg2": "#edf3fc",
+    "titleBg1": "#f8fbff",
+    "titleBg2": "#e6efff",
+    "titleBg3": "#e2f5fb",
+    "chapterNo": "#c4d6f5",
+    "good": "#2c7a5b",
+    "goodSoft": "#e6f4ec",
+    "goodLine": "#c4e2d2",
+    "warn": "#b3631c",
+    "warnSoft": "#fff4e6",
+    "warnLine": "#efd3b1"
+  }
+}

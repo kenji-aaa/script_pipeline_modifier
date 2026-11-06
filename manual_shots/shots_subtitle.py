@@ -1,0 +1,168 @@
+"""字幕調整マニュアル用のスクリーンショットを撮る（開発用サーバー 8786 に対して）。
+見た目の設定・テロップは保存しない操作だけにする（書き出し・保存ボタンは押さない）。"""
+import sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+URL = "http://127.0.0.1:8786/?t=devpreview"
+PROJ = r"C:\Users\user\Desktop\紙芝居テスト\000_インバスケット_ケーキ屋_後編（デモ用）"
+OUT = Path(r"C:\Users\user\Desktop\ClaudeCode\script_pipeline_modifier\studio_web\manual\img")
+OUT.mkdir(parents=True, exist_ok=True)
+
+MARK_JS = """
+window.__marks = window.__marks || [];
+window.__mark = (sel, n, pad) => {
+  const el = typeof sel === 'string' ? document.querySelector(sel) : sel;
+  if (!el) return false;
+  const r = el.getBoundingClientRect(); pad = pad ?? 4;
+  const box = document.createElement('div');
+  Object.assign(box.style, {position:'fixed', left:(r.left-pad)+'px', top:(r.top-pad)+'px', width:(r.width+pad*2)+'px',
+    height:(r.height+pad*2)+'px', border:'4px solid #e5392f', borderRadius:'10px', zIndex:99999, pointerEvents:'none',
+    boxShadow:'0 0 0 3px rgba(255,255,255,.8)'});
+  document.body.appendChild(box); window.__marks.push(box);
+  if (n) {
+    const c = document.createElement('div');
+    c.textContent = n;
+    Object.assign(c.style, {position:'fixed', left:Math.max(2, r.left-pad-14)+'px', top:Math.max(2, r.top-pad-14)+'px', width:'30px',
+      height:'30px', borderRadius:'50%', background:'#e5392f', color:'#fff', font:'700 17px sans-serif', display:'grid',
+      placeItems:'center', zIndex:100000, pointerEvents:'none', boxShadow:'0 1px 4px rgba(0,0,0,.4)'});
+    document.body.appendChild(c); window.__marks.push(c);
+  }
+  return true;
+};
+window.__clear = () => { (window.__marks||[]).forEach(e => e.remove()); window.__marks = []; };
+"""
+
+
+def shot(page, name, clip_sel=None, pad=12):
+    path = OUT / f"{name}.png"
+    if clip_sel:
+        box = page.locator(clip_sel).first.bounding_box()
+        vw = page.viewport_size
+        x, y = max(0, box["x"] - pad), max(0, box["y"] - pad)
+        w = min(vw["width"] - x, box["width"] + pad * 2)
+        h = min(vw["height"] - y, box["height"] + pad * 2)
+        page.screenshot(path=str(path), clip={"x": x, "y": y, "width": w, "height": h})
+    else:
+        page.screenshot(path=str(path))
+    page.evaluate("__clear()")
+    print("shot", name)
+
+
+def mark(page, sel, n=None, pad=None):
+    ok = page.evaluate("([s, n, p]) => __mark(s, n, p)", [sel, n, pad])
+    if not ok:
+        print("  ! no element", sel)
+
+
+with sync_playwright() as p:
+    b = p.chromium.launch(channel="msedge")
+    page = b.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=1.25)
+    page.on("dialog", lambda d: d.dismiss())        # 確認の窓は全部「いいえ」（保存・書き出しをしない）
+    page.goto(URL)
+    page.wait_for_timeout(1500)
+    # メンバー（料金を見せない人）の表示にする：画面の表示だけ。設定・メンバー登録は変えない
+    page.evaluate("() => { ST.serverMode = true; ST.role = 'member'; ST.user = 'メンバー'; document.getElementById('btnBulk').hidden = true; renderServer(); }")
+    page.evaluate("p => openProject(p)", PROJ)
+    page.wait_for_timeout(1500)
+    page.add_script_tag(content=MARK_JS)
+
+    # 1. 仕上げのタブ
+    page.click('[data-tab="5"]')
+    page.wait_for_timeout(1200)
+    mark(page, '[data-tab="5"]', "1")
+    shot(page, "01_tab")
+
+    # 2. 書き出すカード：1本の MP4・テロップ入り・BGM
+    page.locator("#btnFinish").scroll_into_view_if_needed()
+    page.evaluate("document.getElementById('btnFinish').closest('article').scrollIntoView({block:'start'})")
+    page.wait_for_timeout(400)
+    page.check("#finMp4")
+    page.check("#finBurn")
+    page.uncheck("#finPremiere")
+    mark(page, 'label.chk:has(#finMp4)', "1")
+    mark(page, 'label.chk:has(#finBurn)', "2")
+    mark(page, 'label.chk:has(#finBgm)', "3")
+    mark(page, '#btnFinish', "4")
+    shot(page, "02_finish", "article.card:has(#btnFinish)")
+
+    # 3. 字幕を調整する ボタン・完成フォルダの「見る」
+    page.evaluate("document.getElementById('btnTelopEdit').closest('article').scrollIntoView({block:'start'})")
+    page.wait_for_timeout(400)
+    mark(page, '#btnTelopEdit', "1")
+    mark(page, '#finList [data-act="watch"]', "2")
+    box_top = page.locator("article.card:has(#btnTelopEdit)").bounding_box()
+    box_list = page.locator("#finList").bounding_box()
+    page.screenshot(path=str(OUT / "03_open.png"), clip={"x": box_top["x"] - 12, "y": box_top["y"] - 12,
+                                                          "width": box_top["width"] + 24,
+                                                          "height": min(900 - box_top["y"] + 12, box_list["y"] + box_list["height"] - box_top["y"] + 24)})
+    page.evaluate("__clear()")
+    print("shot 03_open")
+
+    # 4. 調整画面の全体
+    page.click("#btnTelopEdit")
+    page.wait_for_timeout(4500)
+    page.evaluate("v => { const x = document.getElementById('teVideo'); x.currentTime = v; }", 19.6)
+    page.wait_for_timeout(1500)
+    mark(page, "#teStage", "1")
+    mark(page, ".te-left > div:nth-child(2)", "2", 2)
+    mark(page, "#teList", "3")
+    mark(page, ".te-foot", "4", 0)
+    shot(page, "04_editor")
+
+    # 5. 再生中：今の行が光る
+    page.evaluate("() => { const x = document.getElementById('teVideo'); x.muted = true; x.currentTime = 22.6; x.play(); }")
+    page.wait_for_timeout(1400)
+    page.evaluate("() => document.getElementById('teVideo').pause()")
+    page.wait_for_timeout(400)
+    mark(page, "#teCap span", None, 6)
+    mark(page, ".te-row.now", None, 0)
+    shot(page, "05_playing")
+
+    # 6. 行を選ぶ → 出る・消える
+    page.click('.te-row[data-i="1"] .top span >> nth=0')
+    page.wait_for_timeout(800)
+    page.evaluate("""() => { const g = document.querySelectorAll('.te-row[data-i="1"] .te-ctl .grp');
+      __mark(document.querySelector('.te-row[data-i="1"] [data-do="play"]'), '1', 2);
+      __mark(g[0], '2', 2); __mark(g[1], '3', 2);
+      __mark(document.querySelector('.te-row[data-i="1"] textarea'), '4', 2); }""")
+    shot(page, "06_row", '.te-row[data-i="1"]', 22)
+
+    # 7. 全体のずれ
+    page.evaluate("__clear(); document.querySelectorAll('[data-shift]').forEach((b,i) => __mark(b, String(i+1), 2))")
+    shot(page, "07_shift", ".te-left > div:nth-child(3)", 18)
+
+    # 8. 見た目
+    page.evaluate("document.getElementById('teStyle').scrollIntoView({block:'center'})")
+    page.wait_for_timeout(300)
+    page.evaluate("""() => { const q = s => document.querySelector(s).closest('label');
+      __mark(q('[data-st="font"]'), '1', 2); __mark(q('[data-st="size"]'), '2', 2); __mark(q('[data-st="weight"]'), '3', 2);
+      __mark(q('[data-st="marginV"]'), '4', 2); __mark(document.getElementById('teStyleReset'), '5', 2); }""")
+    shot(page, "08_style", "#teStyle", 20)
+
+    # 9. BGM
+    page.evaluate("document.getElementById('teBgm').scrollIntoView({block:'center'})")
+    if not page.is_checked("#teBgmOn"):
+        page.check("#teBgmOn")
+        page.wait_for_timeout(6000)
+    page.evaluate("document.getElementById('teBgm').scrollIntoView({block:'center'})")
+    page.wait_for_timeout(300)
+    page.evaluate("""() => { __mark(document.getElementById('teBgmOn').closest('label'), '1', 2);
+      __mark(document.getElementById('teBgmList'), '2', 2); __mark(document.getElementById('teBgmNow'), '3', 2); }""")
+    shot(page, "09_bgm", "#teBgm", 20)
+
+    # 10. 下のボタン
+    page.evaluate("""() => { __mark(document.getElementById('teView'), '1', 2); __mark(document.getElementById('teSave'), '2', 2);
+      __mark(document.getElementById('teBurn'), '3', 2); }""")
+    shot(page, "10_foot", ".te-foot", 0)
+
+    # 11. 書き出した動画を見る
+    page.click("#teView")
+    page.wait_for_timeout(1500)
+    page.evaluate("() => { const v = document.getElementById('teViewVideo'); v.muted = true; v.pause(); v.currentTime = 19.8; }")
+    page.wait_for_timeout(1500)
+    mark(page, "#teViewClose", "1", 2)
+    shot(page, "11_viewer")
+    page.click("#teViewClose")
+    b.close()
+print("done")

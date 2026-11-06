@@ -1,0 +1,2511 @@
+// 紙芝居スタジオ（画面側）
+"use strict";
+
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const $ = (id) => document.getElementById(id);
+let ST = null;          // 設定（/api/state）
+let PROJ = null;        // 選択中の動画フォルダの状態
+let CUR_DIR = null;     // 左の一覧で表示中のフォルダ
+let JOB = null;         // 実行中の作業 {id, next}
+
+// ---- 通信 ----
+async function api(path, body) {
+  const opt = { headers: { "X-Token": TOKEN } };
+  if (body !== undefined) {
+    opt.method = "POST";
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  let r;
+  try { r = await fetch(path, opt); }
+  catch (e) { throw new Error("スタジオにつながりません。スタジオが止まっているかもしれません。start_studio.bat から開き直してください。"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `エラー ${r.status}`);
+  return j;
+}
+const fileUrl = (p, v) => `/files?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(p)}${v ? `&v=${v}` : ""}`;
+const baseName = (p) => (p || "").split(/[\\/]/).pop();
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function opt(sel, items, keep) {
+  const prev = keep ? sel.value : null;
+  sel.innerHTML = items.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
+  if (prev && items.some(([v]) => v === prev)) sel.value = prev;
+}
+function toast(msg) { alert(msg); }
+// 費用のかかる作業の確認。ブラウザの confirm の代わりに、何をするか・いくらかかるかを大きく出す。
+// o：{service, title, usd, yen, rows: [[見出し, 中身]], note, ok}。戻り値：やるなら true
+const YEN_PER_USD = 150;
+function ask(o) {
+  return new Promise((resolve) => {
+    const yen = !IS_ADMIN() ? null : o.yen ?? (o.usd != null ? o.usd * YEN_PER_USD : null);
+    if (!IS_ADMIN()) o = { ...o, usd: 0, rows: (o.rows || []).filter(([, v]) => !/円|\$/.test(String(v))) };
+    const yenText = yen == null ? "" : yen < 1 ? "1円未満" : `約${Math.round(yen).toLocaleString("ja-JP")}円`;
+    const el = document.createElement("div");
+    el.className = "ask";
+    el.innerHTML = `<div class="ask-box" role="dialog" aria-modal="true">
+      <div class="ask-top">${o.service ? `<span class="ask-svc">${esc(o.service)}</span>` : ""}<h3 class="ask-title">${esc(o.title)}</h3></div>
+      ${yen == null ? "" : `<div class="ask-cost ${yen ? "" : "free"}"><b>${yen ? yenText : "費用なし"}</b>${o.usd ? `<span>（$${o.usd < 0.01 ? o.usd.toFixed(3) : o.usd.toFixed(2)}）</span>` : ""}</div>`}
+      ${(o.rows || []).length ? `<dl class="ask-rows">${o.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
+      ${o.note ? `<div class="ask-note">${esc(o.note)}</div>` : ""}
+      <div class="ask-btns"><button class="ghost" data-ask="0">やめる</button><button data-ask="1">${esc(o.ok || "実行する")}${yen ? `（${yenText}）` : ""}</button></div>
+    </div>`;
+    const done = (v) => { el.remove(); document.removeEventListener("keydown", key, true); resolve(v); };
+    const key = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); done(false); }
+      // Enter は、いま選ばれているボタン（Tab で「やめる」に移っていればやめる）
+      if (e.key === "Enter") { e.preventDefault(); const f = document.activeElement; done(f && f.dataset && f.dataset.ask ? f.dataset.ask === "1" : true); }
+    };
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ask]");
+      if (b) done(b.dataset.ask === "1");
+      else if (e.target === el) done(false);
+    });
+    document.addEventListener("keydown", key, true);
+    document.body.appendChild(el);
+    el.querySelector('[data-ask="1"]').focus();
+  });
+}
+
+// ---- ツールを画面いっぱいに広げる（html2video・SkitScope） ----
+function setFull(pane) {
+  document.querySelectorAll(".tool-pane").forEach((p) => {
+    const on = p === pane;
+    p.classList.toggle("full", on);
+    const b = p.querySelector(".full-btn");
+    if (b) b.textContent = on ? "✕ 戻す（Esc）" : "⛶ 広げる";
+  });
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".full-btn");
+  if (!b) return;
+  const pane = b.closest(".tool-pane");
+  setFull(pane.classList.contains("full") ? null : pane);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.querySelector(".tool-pane.full")) setFull(null); });
+
+// ---- メニュー（上の帯の ☰・動画の見出しの …） ----
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".menu-btn");
+  document.querySelectorAll(".menu.open").forEach((m) => { if (!btn || m !== btn.closest(".menu")) m.classList.remove("open"); });
+  if (btn) btn.closest(".menu").classList.toggle("open");
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".menu.open").forEach((m) => m.classList.remove("open")); });
+
+// ---- 起動 ----
+async function init() {
+  if (!TOKEN) { document.body.innerHTML = "<p style='padding:40px'>start_studio.bat から開いてください。</p>"; return; }
+  ST = await api("/api/state");
+  renderServer();
+  $("btnBulk").hidden = !IS_ADMIN();
+  renderConn();
+  renderRoots();
+  refreshCosts();
+  fillSlideOptions();
+  await browse(ST.root);
+  setInterval(() => api("/api/ping", {}).catch(() => {}), 15000);
+  api("/api/ping", {}).catch(() => {});
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) api("/api/ping", {}).catch(() => {}); });
+  // 窓を閉じたらスタジオに知らせる（90秒たっても開き直されなければ、スタジオが終わる）
+  addEventListener("pagehide", () => { try { navigator.sendBeacon(`/api/bye?t=${encodeURIComponent(TOKEN)}`); } catch (e) {} });
+}
+
+const IS_ADMIN = () => !ST.serverMode || ST.role === "admin";
+const C = (text) => (IS_ADMIN() ? text : "");          // 料金の表示は管理者だけ
+const CAN_PICK = () => IS_ADMIN() && !ST.remote;      // フォルダ選択の窓はサーバーの PC に出る
+// サーバーモード：使う人の名前・役割、管理者はメンバーの管理
+function renderServer() {
+  const box = $("serverInfo");
+  $("btnMe").textContent = String(ST.user || "管").slice(0, 1);
+  if (!ST.serverMode) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `<span><b>${esc(ST.user)}</b>（${esc((ST.roles || {})[ST.role] || ST.role)}）</span>` +
+    (IS_ADMIN() ? `<button class="ghost small" id="btnMembers">メンバー</button>` : "");
+  if ($("btnMembers")) $("btnMembers").onclick = openMembers;
+  $("btnPickRoot").hidden = $("btnPickRoot2").hidden = !CAN_PICK();
+  $("rootSel").disabled = !CAN_PICK();
+  if (ST.remote) $("btnOpenFolder").textContent = "ファイル一覧";
+}
+
+// フォルダ・ファイルを開く：この PC ならエクスプローラー、離れた場所ならダウンロード
+async function openPath(path) {
+  if (!ST.remote) return api("/api/open", { path });
+  if (/\.[A-Za-z0-9]{1,5}$/.test(path)) return download(path);
+  const r = await api(`/api/files?dir=${encodeURIComponent(path)}`);
+  const kb = (n) => n > 1 << 20 ? (n / (1 << 20)).toFixed(1) + " MB" : Math.ceil(n / 1024) + " KB";
+  modal(baseName(path), r.files.length ? `<ul class="file-list">${r.files.map((f) =>
+    `<li><a href="${fileUrl(f.path)}&dl=1">${esc(f.name)}</a><span>${kb(f.size)}</span></li>`).join("")}</ul>` :
+    `<p class="note">ファイルがありません</p>`);
+}
+function download(path, url) {
+  const a = document.createElement("a");
+  a.href = url || fileUrl(path) + "&dl=1";
+  if (path) a.download = baseName(path);
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+function renderConn() {
+  const t = ST.connections[ST.textConnection], i = ST.connections[ST.imageConnection];
+  $("connInfo").textContent = `テキスト：${t.label} / ${t.model}　画像：${i.label} / ${i.imageModel}`;
+}
+
+function fillSlideOptions() {
+  opt($("selTheme"), Object.entries(ST.themes), true);
+  $("selTheme").value = ST.theme;
+  opt($("selTaste"), Object.entries(ST.tastes), true);
+  $("selTaste").value = ST.imageTaste;
+  $("numMax").value = ST.maxImages;
+  $("chkTelop").checked = ST.telopSafe;
+  $("chkReview").checked = ST.reviewImages;
+}
+// スライドの設定は変えたらすぐ保存（次回も同じ設定で始まる）
+for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"], ["numMax", "maxImages", Number],
+                               ["chkTelop", "telopSafe", "checked"], ["chkReview", "reviewImages", "checked"]]) {
+  $(id).addEventListener("change", async () => {
+    const el = $(id);
+    const v = conv === "checked" ? el.checked : conv ? conv(el.value) : el.value;
+    ST = await api("/api/settings", { [key]: v });
+  });
+}
+
+// ---- 左の列の幅：右端をドラッグで変える（ブラウザに覚える。ダブルクリックで元の 300px） ----
+(() => {
+  const side = $("sidebar"), grip = $("sideResize");
+  const setW = (w) => {
+    const px = Math.round(Math.min(Math.max(w, 200), innerWidth * 0.7));
+    side.style.width = `${px}px`;
+    document.documentElement.style.setProperty("--side-w", `${px}px`);   // 下の作業ログの帯も左の列の幅に合わせる
+  };
+  try { const w = Number(localStorage.getItem("studio.sideWidth")); if (w) setW(w); } catch (e) {}
+  grip.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = side.getBoundingClientRect().width;
+    document.body.classList.add("resizing"); grip.classList.add("drag");
+    const move = (ev) => setW(w0 + ev.clientX - x0);
+    const up = () => {
+      removeEventListener("mousemove", move); removeEventListener("mouseup", up);
+      document.body.classList.remove("resizing"); grip.classList.remove("drag");
+      try { localStorage.setItem("studio.sideWidth", parseInt(side.style.width, 10)); } catch (e) {}
+    };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  });
+  grip.addEventListener("dblclick", () => {
+    side.style.width = ""; document.documentElement.style.removeProperty("--side-w");
+    try { localStorage.removeItem("studio.sideWidth"); } catch (e) {}
+  });
+})();
+
+// ---- 左：フォルダ（小フォルダのあるフォルダは ▸ でその場に開くツリー） ----
+let TREE_OPEN = new Set();
+try { TREE_OPEN = new Set(JSON.parse(localStorage.getItem("studio.treeOpen") || "[]")); } catch (e) {}
+const saveTree = () => { try { localStorage.setItem("studio.treeOpen", JSON.stringify([...TREE_OPEN])); } catch (e) {} };
+// 対応不要を隠す（この PC のブラウザに覚える）
+let HIDE_SKIP = false;
+try { HIDE_SKIP = localStorage.getItem("studio.hideSkip") === "1"; } catch (e) {}
+$("chkHideSkip").checked = HIDE_SKIP;
+$("chkHideSkip").onchange = async () => {
+  HIDE_SKIP = $("chkHideSkip").checked;
+  try { localStorage.setItem("studio.hideSkip", HIDE_SKIP ? "1" : "0"); } catch (e) {}
+  if (CUR_DIR) await browse(CUR_DIR.dir);
+};
+let SKIP_HIDDEN = 0;
+// まとめて選ぶ（管理者）：チェックを入れたものを、まとめて対応不要にする／外す
+let BULK = false;
+const BULK_SEL = new Set();
+const bulkCb = (path) => BULK ? `<input type="checkbox" class="bulk-cb" data-bulk="${esc(path)}" ${BULK_SEL.has(path) ? "checked" : ""}>` : "";
+function bulkUpdate() {
+  $("bulkCount").textContent = `${BULK_SEL.size}件を選択`;
+  $("bulkSkip").disabled = $("bulkUnskip").disabled = !BULK_SEL.size;
+}
+$("btnBulk").onclick = async () => { BULK = true; BULK_SEL.clear(); $("bulkBar").hidden = false; bulkUpdate(); if (CUR_DIR) await browse(CUR_DIR.dir); };
+$("bulkEnd").onclick = async () => { BULK = false; BULK_SEL.clear(); $("bulkBar").hidden = true; if (CUR_DIR) await browse(CUR_DIR.dir); };
+$("bulkAll").onclick = () => {
+  document.querySelectorAll("#folders input[data-bulk]").forEach((cb) => { cb.checked = true; BULK_SEL.add(cb.dataset.bulk); });
+  bulkUpdate();
+};
+async function bulkApply(on) {
+  const dirs = [...BULK_SEL];
+  if (!dirs.length) return;
+  let reason = "";
+  if (on) {
+    reason = prompt(`${dirs.length}件を対応不要にします（進行状況・一覧の数に入れません）。\n理由（任意・全部に同じ理由が付きます）`, "");
+    if (reason === null) return;
+  } else if (!confirm(`${dirs.length}件の「対応不要」を外しますか？`)) return;
+  const failed = [];
+  for (const dir of dirs) {
+    try { await api("/api/skip", { dir, on, reason }); } catch (e) { failed.push(`${baseName(dir)}：${e.message}`); }
+  }
+  BULK_SEL.clear(); bulkUpdate();
+  if (CUR_DIR) await browse(CUR_DIR.dir);
+  if (PROJ) await openProject(PROJ.dir);
+  toast(failed.length ? `${dirs.length - failed.length}件を${on ? "対応不要にしました" : "戻しました"}。できなかったもの：\n${failed.join("\n")}`
+                      : `${dirs.length}件を${on ? "対応不要にしました" : "戻しました"}。`);
+}
+$("bulkSkip").onclick = () => bulkApply(true);
+$("bulkUnskip").onclick = () => bulkApply(false);
+// 担当が対応中：動画には担当の名前、講座には対応中の本数（自分の担当は色を変える）
+function whoBadge(d) {
+  if (d.owners && d.owners.length) {
+    const mine = d.owners.includes(ST.user);
+    return `<span class="who ${mine ? "mine" : ""}" title="対応中：${esc(d.owners.join("・"))}">${esc(d.owners.join("・"))}</span>`;
+  }
+  if (d.workingCount) return `<span class="who" title="担当が付いて対応中の動画">対応中 ${d.workingCount}</span>`;
+  return "";
+}
+// 進み具合の細い棒（台本・音声・スライド・動画化・仕上げ のうち、できた数）
+function progBar(d) {
+  if (!d.progress || d.done) return "";
+  const s = d.progress.steps, n = s.filter((x) => x[1]).length;
+  return `<span class="prog" title="${s.map(([k, ok]) => `${k}${ok ? "✓" : "—"}`).join("　")}"><i style="width:${n / s.length * 100}%"></i></span>`;
+}
+function treeRows(dirs, depth) {
+  if (HIDE_SKIP) { SKIP_HIDDEN += dirs.filter((d) => d.skip).length; dirs = dirs.filter((d) => !d.skip); }
+  return dirs.map((d) => {
+    const fold = !d.isVideo && d.hasChildren;
+    if (d.skip) return `<li class="skip ${d.isVideo ? "video" : ""} ${PROJ && PROJ.dir === d.path ? "sel" : ""}" data-path="${esc(d.path)}"
+        data-video="${d.isVideo}" data-fold="${fold}" data-depth="${depth}" style="padding-left:${10 + depth * 18}px" title="対応不要${d.skip.reason ? "：" + esc(d.skip.reason) : ""}（${esc(d.skip.by)}さん）">
+       ${bulkCb(d.path)}<span class="caret">${fold ? (TREE_OPEN.has(d.path) ? "▾" : "▸") : ""}</span><span class="dot"></span>
+       <span class="nm">${esc(d.name)}</span><span class="skipb">対応不要</span></li>`;
+    return `<li class="${d.isVideo ? "video" : ""} ${PROJ && PROJ.dir === d.path ? "sel" : ""}" data-path="${esc(d.path)}"
+        data-video="${d.isVideo}" data-fold="${fold}" data-depth="${depth}" style="padding-left:${10 + depth * 18}px">
+       ${bulkCb(d.path)}<span class="caret">${fold ? (TREE_OPEN.has(d.path) ? "▾" : "▸") : ""}</span><span class="dot ${d.progress ? "st-" + d.progress.stage : ""}"></span>
+       <span class="nm">${esc(d.name)}</span>${whoBadge(d)}${progBar(d)}${d.done ? `<span class="lock" title="${d.videoCount ? `中の動画がすべて完了（${d.videoCount}本）` : "完了"}">🔒</span>` :
+         d.videoCount && d.doneCount ? `<span class="lock" title="完了 ${d.doneCount} / ${d.videoCount} 本">${d.doneCount}/${d.videoCount}</span>` : ""}</li>`;
+  }).join("");
+}
+async function browse(dir) {
+  const r = await api(`/api/browse?dir=${encodeURIComponent(dir || "")}`);
+  CUR_DIR = r;
+  $("crumb").textContent = r.dir;
+  $("crumb").title = r.dir;
+  $("btnUp").disabled = !r.parent;
+  SKIP_HIDDEN = 0;
+  $("folders").innerHTML = treeRows(r.dirs, 0) || `<li style="color:var(--muted)">（フォルダなし）</li>`;
+  // 前に開いていたフォルダを開き直す（上から順に。開いた中の、さらに開いていたものも）
+  for (let i = 0; i < $("folders").children.length; i++) {
+    const li = $("folders").children[i];
+    if (li.dataset.fold === "true" && TREE_OPEN.has(li.dataset.path)) await expand(li, true);
+  }
+  $("skipCount").textContent = HIDE_SKIP && SKIP_HIDDEN ? `（${SKIP_HIDDEN}件を隠しています）` : "";
+}
+async function expand(li, quiet) {
+  const r = await api(`/api/browse?dir=${encodeURIComponent(li.dataset.path)}`);
+  const depth = Number(li.dataset.depth) + 1;
+  li.insertAdjacentHTML("afterend", treeRows(r.dirs, depth));
+  li.querySelector(".caret").textContent = "▾";
+  if (!quiet) { TREE_OPEN.add(li.dataset.path); saveTree(); }
+}
+function collapse(li) {
+  const depth = Number(li.dataset.depth);
+  let n = li.nextElementSibling;
+  while (n && Number(n.dataset.depth) > depth) { const next = n.nextElementSibling; n.remove(); n = next; }
+  li.querySelector(".caret").textContent = "▸";
+  TREE_OPEN.delete(li.dataset.path); saveTree();
+}
+$("folders").addEventListener("click", async (e) => {
+  const cb = e.target.closest("input[data-bulk]");
+  if (cb) {                                   // まとめて選ぶ：チェックだけ（開かない）
+    if (cb.checked) BULK_SEL.add(cb.dataset.bulk); else BULK_SEL.delete(cb.dataset.bulk);
+    bulkUpdate();
+    return;
+  }
+  const li = e.target.closest("li[data-path]");
+  if (!li) return;
+  if (li.dataset.video === "true" && !e.target.closest(".caret")) return openProject(li.dataset.path);
+  if (li.dataset.fold === "true") {
+    const n = li.nextElementSibling;
+    return n && Number(n.dataset.depth) > Number(li.dataset.depth) ? collapse(li) : expand(li);
+  }
+  await browse(li.dataset.path);       // 小フォルダの無いフォルダは中へ
+});
+$("folders").addEventListener("contextmenu", async (e) => {
+  const li = e.target.closest("li[data-path]");
+  if (!li || !IS_ADMIN()) return;
+  e.preventDefault();
+  await toggleSkip(li.dataset.path, li.classList.contains("skip"), li.querySelector(".nm").textContent);
+});
+// 対応不要（管理者）：その動画・講座は進行状況の数に入れない
+async function toggleSkip(dir, isSkip, name) {
+  try {
+    if (isSkip) {
+      if (!confirm(`「${name}」の「対応不要」を外しますか？`)) return;
+      await api("/api/skip", { dir, on: false });
+    } else {
+      const reason = prompt(`「${name}」を対応不要にします（進行状況・一覧の数に入れません）。\n理由（任意）`, "");
+      if (reason === null) return;
+      await api("/api/skip", { dir, on: true, reason });
+    }
+  } catch (err) { return toast(err.message); }
+  if (CUR_DIR) await browse(CUR_DIR.dir);
+  if (PROJ) await openProject(PROJ.dir);
+}
+$("folders").addEventListener("dblclick", (e) => {
+  const li = e.target.closest("li[data-path]");
+  if (li && li.dataset.video !== "true") browse(li.dataset.path);   // ダブルクリックでそのフォルダの中へ
+});
+$("btnUp").onclick = () => CUR_DIR && CUR_DIR.parent && browse(CUR_DIR.parent);
+
+// ---- 見るフォルダ（一覧の起点）：最近使ったフォルダから選ぶ／Windows のフォルダ選択 ----
+const shortPath = (p) => { const a = p.split(/[\\/]/).filter(Boolean); return a.length > 2 ? "…\\" + a.slice(-2).join("\\") : p; };
+function renderRoots() {
+  $("rootSel").innerHTML = (ST.recentRoots || [ST.root]).map((r) => `<option value="${esc(r)}" title="${esc(r)}">${esc(shortPath(r))}</option>`).join("");
+  $("rootSel").value = ST.root;
+  $("emptyRoot").textContent = `いま見ているフォルダ：${ST.root}`;
+}
+async function changeRoot(r) {
+  if (!r) return;
+  ST.root = r.root; ST.recentRoots = r.recentRoots;
+  renderRoots();
+  await browse(ST.root);
+}
+$("rootSel").onchange = async () => changeRoot(await api("/api/setRoot", { root: $("rootSel").value }));
+async function pickRoot() {
+  const r = await api("/api/pickFolder", { start: ST.root });   // この PC にフォルダ選択の窓が出る
+  if (r.root) changeRoot(r);
+}
+$("btnPickRoot").onclick = pickRoot;
+$("btnPickRoot2").onclick = pickRoot;
+
+// ---- 右：動画フォルダ ----
+// CARRY：前の工程で作った（選んだ）ファイルを次のタブへ引き継ぐ
+let CARRY = {};          // {transcript, script, slideDir, timeline, dialogue}
+let TAB = "1";
+const LOADED = { h2v: "", skit: "" };   // ツールに読み込み済みの組み合わせ（同じなら読み直さない）
+
+function carryKey() { return "studio.carry:" + (PROJ ? PROJ.dir : ""); }
+function saveCarry() { try { localStorage.setItem(carryKey(), JSON.stringify({ ...CARRY, tab: TAB })); } catch (e) {} }
+function loadCarry() { try { return JSON.parse(localStorage.getItem(carryKey()) || "{}"); } catch (e) { return {}; } }
+
+async function openProject(dir, keep) {
+  const changed = !PROJ || PROJ.dir !== dir;
+  PROJ = await api(`/api/project?dir=${encodeURIComponent(dir)}`);
+  refreshCosts();
+  if (changed) {
+    const saved = loadCarry();
+    TAB = saved.tab || "1";
+    delete saved.tab;
+    CARRY = saved;
+    resetTools();
+    // 前の動画で開いていた台本の確認・修正を残さない（台本の無い動画で、前の動画の台本が出てしまう）
+    if (ED && !PROJ.scripts.includes(ED.path)) ED = null;
+    renderScriptEditor();
+  }
+  fixCarry();
+  showView("project");
+  const rel = ST.root && dir.toLowerCase().startsWith(String(ST.root).toLowerCase()) ? dir.slice(String(ST.root).length).replace(/^[\\/]+/, "") : PROJ.name;
+  const segs = rel.split(/[\\/]/);
+  $("topCrumb").textContent = segs.slice(0, -1).join(" ／ ");
+  renderProject();
+  if (changed) showTab(TAB);
+  else renderCarry();
+  [...$("folders").children].forEach((x) => x.classList.toggle("sel", x.dataset.path === dir));
+}
+$("btnRefresh").onclick = () => PROJ && openProject(PROJ.dir);
+
+// ---- 段階：素材作成中 → 編集中 → 確認待ち（⇄ 差し戻し）→ 完成（🔒） ----
+const STAGE_ACT = { startEdit: "編集を始めた", submit: "納品した", approve: "承認した", reject: "差し戻した",
+                    reopen: "完成を取り消した", release: "担当を外した" };
+const PART_ACT = { take: "の担当になった", release: "の担当を外した", assign: "の担当を決めた", confirm: "を確定した", unconfirm: "の確定を取り消した" };
+function actText(h) {
+  if (String(h.action).startsWith("part:")) {
+    const label = (ST.parts || {})[h.part] || h.part;
+    return `${label}${PART_ACT[h.action.slice(5)] || h.action}${h.action === "part:assign" ? `（${h.comment || "なし"}）` : ""}`;
+  }
+  return STAGE_ACT[h.action] || h.action;
+}
+const stageChip = (st) => `<span class="stage ${st}">${esc((PROJ?.stages || OV_STAGES || {})[st] || st)}</span>`;
+let OV_STAGES = null;
+function renderDone() {
+  const p = PROJ, st = p.status, me = ST.user, admin = IS_ADMIN();
+  $("projectView").classList.toggle("is-done", !!p.done);
+  const mine = st.editor === me;
+  let acts = "";
+  if (st.stage === "making") acts = `<button class="small" data-flow="startEdit">編集を始める（担当になる）</button>`;
+  if (st.stage === "editing") {
+    acts = mine || admin ? `<button class="small" data-flow="submit">納品する…</button>
+        <button class="ghost small" data-flow="release">担当を外す</button>` : "";
+    if (!mine) acts = `<span>${esc(st.editor)}さんが編集中</span>` + (admin ? acts : "");
+  }
+  if (st.stage === "review") acts = admin ? `<button class="small" data-flow="approve">承認して完成にする</button>
+      <button class="ghost small" data-flow="reject">差し戻す…</button>` : `<span>管理者の確認待ち</span>`;
+  if (st.stage === "done") acts = `<span>🔒 ${esc(st.approved?.by || p.done?.by || "")}さんが承認（${esc(st.approved?.at || p.done?.at || "")}）。変更はできません</span>` +
+      (admin ? `<button class="ghost small" data-flow="reopen">完成を取り消す</button>` : "");
+  if (p.skip) {
+    acts = `<span>対応不要${p.skip.reason ? `（${esc(p.skip.reason)}）` : ""}・${esc(p.skip.by)}さん${p.skip.dir !== p.dir ? `・講座「${esc(baseName(p.skip.dir))}」ごと` : ""}</span>` +
+      (admin ? `<button class="ghost small" data-flow="unskip">対応不要を外す</button>` : "");
+  } else if (admin && st.stage !== "done") acts += `<button class="ghost small" data-flow="skip" title="進行状況・一覧の数に入れない">対応不要にする</button>`;
+  const kit = p.hasPrproj ? `<button class="ghost small" data-flow="kit" title="最新の納品の編集ファイル（.prproj）と、それが使っている素材の zip。展開して .prproj を開くだけ">素材一式（編集ファイルつき）</button>`
+    : p.hasXml ? `<button class="ghost small" data-flow="kit" title="映像・音声・BGM・テロップをフォルダ分けしてまとめた zip（Premiere の XML と並べ方の表つき）">素材一式（Premiere 用）</button>` : "";
+  const vers = st.versions.map((v) => `<li>v${v.v}（${esc(v.by)}・${esc(v.at)}）${v.files.map((f) =>
+      (/\.mp4$/i.test(f) ? `<button class="ghost small" data-play="${esc(f)}" data-vlabel="v${v.v}">▶</button>` : "") +
+      `<a href="${fileUrl(f)}&dl=1">${esc(baseName(f))}</a>`).join("・")}${v.comment ? `　「${esc(v.comment)}」` : ""}</li>`).join("");
+  const lastV = st.versions[st.versions.length - 1];
+  const lastMp4 = lastV && lastV.files.find((f) => /\.mp4$/i.test(f));
+  const play = (st.stage === "review" || st.stage === "done") && lastMp4
+      ? `<button class="small" data-play="${esc(lastMp4)}" data-vlabel="v${lastV.v}">▶ ${st.stage === "done" ? "完成動画" : "納品された動画"}を見る（v${lastV.v}）</button>` : "";
+  const hist = st.history.slice().reverse().map((h) => `<li>${esc(h.at)}　${esc(h.by)}さんが${esc(actText(h))}${
+      h.version ? `（v${h.version}）` : ""}${h.comment && !String(h.action).startsWith("part:") ? `：「${esc(h.comment)}」` : ""}</li>`).join("");
+  const lastStage = [...st.history].reverse().find((h) => !String(h.action).startsWith("part:"));
+  const lastReject = st.stage === "editing" && lastStage && lastStage.action === "reject" ? lastStage : null;
+  $("flowBar").innerHTML = `${p.skip ? `<span class="stage skip">対応不要</span>` : stageChip(st.stage)}${st.editor ? `<span>担当：${esc(st.editor)}</span>` : ""}
+    <span class="spacer"></span>${play}${kit}${acts}
+    ${lastReject ? `<div class="flow-hist" style="color:#b26a00">差し戻し（${esc(lastReject.by)}さん）：「${esc(lastReject.comment)}」</div>` : ""}
+    ${vers || hist ? `<details class="flow-hist"><summary>納品の版 ${st.versions.length} ・やりとり ${st.history.length}</summary>
+      ${vers ? `<ul>${vers}</ul>` : ""}${hist ? `<ul>${hist}</ul>` : ""}</details>` : ""}`;
+}
+async function flowAction(act, extra) {
+  try { await api("/api/stage", { dir: PROJ.dir, action: act, ...(extra || {}) }); }
+  catch (e) { return toast(e.message); }
+  await openProject(PROJ.dir);
+  if (CUR_DIR) browse(CUR_DIR.dir);
+}
+// 完成動画をスタジオの中で再生する
+function playVideo(path, title) {
+  modal(title || baseName(path), `<div class="player"><video src="${fileUrl(path)}" controls autoplay playsinline></video>
+    <div class="meta"><span>${esc(baseName(path))}</span><span class="spacer"></span>
+      <a class="ghost small" href="${fileUrl(path)}&dl=1">ダウンロード</a></div></div>`, true);
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-play]");
+  if (!b) return;
+  e.stopPropagation();
+  const name = b.closest("tr[data-dir]")?.dataset.name || PROJ?.name || "";
+  playVideo(b.dataset.play, `${name}　${b.dataset.vlabel || ""}`);
+}, true);
+$("flowBar").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-flow]");
+  if (!b) return;
+  const act = b.dataset.flow;
+  if (act === "kit") return download(null, `/api/premiereKit?t=${encodeURIComponent(TOKEN)}&dir=${encodeURIComponent(PROJ.dir)}`);
+  if (act === "submit") return submitDialog();
+  if (act === "skip" || act === "unskip") return toggleSkip(act === "unskip" && PROJ.skip ? PROJ.skip.dir : PROJ.dir, act === "unskip", PROJ.name);
+  if (act === "reject") {
+    const c = prompt("差し戻しの理由（担当の人に見えます）");
+    if (c && c.trim()) flowAction("reject", { comment: c.trim() });
+    return;
+  }
+  if (act === "approve" && !confirm("承認して完成にしますか？\n完成にすると、だれも変更できなくなります。")) return;
+  if (act === "reopen" && !confirm("完成を取り消して、編集中に戻しますか？")) return;
+  if (act === "release" && !confirm("担当を外して、素材作成中に戻しますか？")) return;
+  flowAction(act);
+});
+// 納品：完成動画（MP4・必須）と Premiere のプロジェクト（任意）を 納品\v番号\ に入れて、確認待ちにする
+function submitDialog() {
+  const n = PROJ.status.versions.length + 1;
+  modal(`納品する（v${n}）`, `
+    <div class="form-grid">
+      <label>完成動画（MP4）</label><input type="file" id="dMp4" accept=".mp4">
+      <label>Premiere プロジェクト</label><input type="file" id="dPrproj" accept=".prproj">
+      <label>ひとこと</label><textarea id="dComment" rows="3" placeholder="直したところ など（任意）"></textarea>
+    </div>
+    <p class="note">台本は、この動画フォルダの最新の完成台本が一緒に残ります。納品すると「確認待ち」になり、管理者が承認すると完成です。</p>
+    <div class="row" style="justify-content:flex-end"><span class="note" id="dStatus"></span><button id="dGo">納品する</button></div>`);
+  $("dGo").onclick = async () => {
+    const mp4 = $("dMp4").files[0], pr = $("dPrproj").files[0];
+    if (!mp4) return toast("完成動画（MP4）を選んでください");
+    $("dGo").disabled = true;
+    try {
+      const dir = `${PROJ.dir}\\納品\\v${n}`;
+      for (const f of [mp4, pr].filter(Boolean)) {
+        await uploadFile(f, `${dir}\\${f.name.replace(/[\\/:*?"<>|]/g, "_")}`,
+                         (i, k) => { $("dStatus").textContent = `${f.name} を送っています… ${Math.round(i / k * 100)}%`; });
+      }
+      await api("/api/stage", { dir: PROJ.dir, action: "submit", version: n, comment: $("dComment").value.trim() });
+      closeModal();
+      await openProject(PROJ.dir);
+      if (CUR_DIR) browse(CUR_DIR.dir);
+      toast(`v${n} を納品しました。管理者の確認待ちです。`);
+    } catch (e) { $("dGo").disabled = false; $("dStatus").textContent = ""; toast("納品できませんでした：" + e.message); }
+  };
+}
+
+// ---- 動画の一覧（全部の動画の段階・担当・費用） ----
+let OV_FILTER = "";
+$("btnOverview").onclick = async () => {
+  const r = await api("/api/overview");
+  OV_STAGES = r.stages;
+  const render = () => {
+    const working = (x) => !x.skip && x.owners && x.owners.length;
+    const rows = r.rows.filter((x) => OV_FILTER === "skip" ? x.skip : OV_FILTER === "working" ? working(x)
+      : OV_FILTER === "mine" ? working(x) && x.owners.includes(ST.user) : (!x.skip && (!OV_FILTER || x.stage === OV_FILTER)));
+    const cnt = (st) => r.rows.filter((x) => !x.skip && x.stage === st).length;
+    $("modalBody").innerHTML = `<div class="ov-filter">
+        <button class="ghost small ${OV_FILTER ? "" : "on"}" data-ovf="">すべて ${r.rows.filter((x) => !x.skip).length}</button>
+        ${Object.entries(r.stages).map(([k, v]) => `<button class="ghost small ${OV_FILTER === k ? "on" : ""}" data-ovf="${k}">${esc(v)} ${cnt(k)}</button>`).join("")}
+        <button class="ghost small ${OV_FILTER === "working" ? "on" : ""}" data-ovf="working">対応中 ${r.rows.filter(working).length}</button>
+        <button class="ghost small ${OV_FILTER === "mine" ? "on" : ""}" data-ovf="mine">自分の担当 ${r.rows.filter((x) => working(x) && x.owners.includes(ST.user)).length}</button>
+        <button class="ghost small ${OV_FILTER === "skip" ? "on" : ""}" data-ovf="skip">対応不要 ${r.rows.filter((x) => x.skip).length}</button>
+      </div>
+      <table class="ov-table"><thead><tr><th>動画</th><th>段階</th><th>担当</th><th>版</th><th>更新</th>${C("<th>費用</th>")}</tr></thead><tbody>
+      ${rows.map((x) => `<tr data-dir="${esc(x.dir)}" data-name="${esc(x.name)}"><td>${x.latestMp4 ?
+          `<button class="ghost small" data-play="${esc(x.latestMp4)}" data-vlabel="v${x.versions}" title="最新の納品を再生" style="float:right">▶</button>` : ""}<b>${esc(x.name)}</b>${x.title ? `<br><span class="note">${esc(x.title)}</span>` : ""}
+          ${x.folder ? `<br><span class="note">${esc(x.folder)}</span>` : ""}${x.lastComment ? `<br><span class="note">「${esc(x.lastComment)}」</span>` : ""}</td>
+        <td>${x.skip ? `<span class="stage skip">対応不要</span>` : stageChip(x.stage)}</td><td>${esc((x.owners && x.owners.length ? x.owners : [x.editor].filter(Boolean)).join("・"))}</td><td class="ov-num">${x.versions || ""}</td>
+        <td class="ov-num">${esc(x.updated)}</td>${C(`<td class="ov-num">${x.usd ? "$" + x.usd.toFixed(3) : ""}</td>`)}</tr>`).join("") ||
+        `<tr><td colspan="6" class="note">ありません</td></tr>`}</tbody></table>`;
+  };
+  modal("動画の一覧", "", true);
+  render();
+  $("modalBody").onclick = async (e) => {
+    const f = e.target.closest("[data-ovf]");
+    if (f) { OV_FILTER = f.dataset.ovf; return render(); }
+    const tr = e.target.closest("tr[data-dir]");
+    if (tr) {
+      closeModal(); $("modalBody").onclick = null;
+      const dir = tr.dataset.dir;
+      await browse(dir.replace(/[\\/][^\\/]+$/, ""));
+      await openProject(dir);
+    }
+  };
+};
+
+// ---- メンバー（管理者だけ）：一人ずつのアドレス（合言葉入り）を作って渡す ----
+async function openMembers() {
+  let r = await api("/api/members");
+  const act = async (body) => { try { r = await api("/api/members", body); render(); } catch (e) { toast(e.message); } };
+  const render = () => {
+    $("modalBody").innerHTML = `
+      <p class="note">一人ずつ専用のアドレスを渡します（アドレス自体が合言葉です。人に回さないよう伝えてください）。
+        ${r.tunnelUrl ? "" : "トンネルが動いていないので、外から使うアドレスはまだ作れません（この PC 用のアドレスだけ）。"}
+        クイックトンネルはサーバーを起動し直すとアドレスが変わるので、そのときは渡し直してください。</p>
+      <table class="mem-table"><thead><tr><th>名前</th><th>役割</th><th>状態</th><th></th></tr></thead><tbody>
+      ${r.members.map((m) => `<tr data-name="${esc(m.name)}"><td>${esc(m.name)}</td>
+        <td><select data-mrole>${Object.entries(ST.roles).map(([k, v]) => `<option value="${k}" ${k === m.role ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></td>
+        <td>${m.active ? "使える" : "止めている"}</td>
+        <td><button class="ghost small" data-mact="copy">アドレスをコピー</button>
+          <button class="ghost small" data-mact="${m.active ? "disable" : "enable"}">${m.active ? "止める" : "使えるようにする"}</button>
+          <button class="ghost small" data-mact="reset" title="前のアドレスは使えなくなります">アドレスを作り直す</button>
+          <button class="ghost small" data-mact="remove">削除</button></td></tr>`).join("") ||
+        `<tr><td colspan="4" class="note">まだいません</td></tr>`}</tbody></table>
+      <div class="row" style="margin-top:12px"><input id="mName" placeholder="名前"><select id="mRole">${Object.entries(ST.roles).map(([k, v]) =>
+        `<option value="${k}" ${k === "member" ? "selected" : ""}>${esc(v)}</option>`).join("")}</select><button id="mAdd">追加</button></div>`;
+    $("mAdd").onclick = () => { const n = $("mName").value.trim(); if (n) act({ action: "add", name: n, role: $("mRole").value }); };
+  };
+  modal("メンバー", "", true);
+  render();
+  $("modalBody").onclick = async (e) => {
+    const b = e.target.closest("[data-mact]");
+    if (!b) return;
+    const name = b.closest("tr").dataset.name, m = r.members.find((x) => x.name === name);
+    if (b.dataset.mact === "copy") {
+      const url = m.url || m.localUrl;
+      try { await navigator.clipboard.writeText(url); toast(`${name}さんのアドレスをコピーしました${m.url ? "" : "（この PC 用）"}。本人だけに渡してください。`); }
+      catch (err) { prompt(`${name}さんのアドレス`, url); }
+      return;
+    }
+    if (b.dataset.mact === "remove" && !confirm(`${name}さんを削除しますか？`)) return;
+    act({ action: b.dataset.mact, name });
+  };
+  $("modalBody").onchange = (e) => {
+    const sel = e.target.closest("[data-mrole]");
+    if (sel) act({ action: "role", name: sel.closest("tr").dataset.name, role: sel.value });
+  };
+}
+$("btnOpenFolder").onclick = () => PROJ && openPath(PROJ.dir);
+
+// ファイルを動画フォルダに入れる（docx・台本・音声など。離れた場所からでも）
+$("btnAddFiles").onclick = () => PROJ && $("addFilesInput").click();
+$("addFilesInput").onchange = async () => {
+  const files = [...$("addFilesInput").files];
+  $("addFilesInput").value = "";
+  for (const f of files) {
+    try { await uploadFile(f, `${PROJ.dir}\\${f.name.replace(/[\\/:*?"<>|]/g, "_")}`); }
+    catch (e) { toast(`${f.name} を入れられませんでした：${e.message}`); }
+  }
+  if (files.length) await openProject(PROJ.dir);
+};
+// 新しい動画フォルダ（今見ているフォルダの中に）
+$("btnNewFolder").onclick = async () => {
+  if (!CUR_DIR) return;
+  const name = (prompt(`「${baseName(CUR_DIR.dir)}」の中に作るフォルダの名前`) || "").trim();
+  if (!name) return;
+  const r = await api("/api/mkdir", { dir: CUR_DIR.dir, name });
+  await browse(CUR_DIR.dir);
+  toast(`「${baseName(r.path)}」を作りました。中を開いて「ファイルを入れる」で docx などを入れてください。`);
+  await browse(r.path);
+};
+
+// 上の欄をたたむ（作業の画面を広くする）。ブラウザに覚える
+let FOLDED = false;
+try { FOLDED = localStorage.getItem("studio.folded") === "1"; } catch (e) {}
+function applyFold() {
+  $("projectView").classList.toggle("folded", FOLDED);
+  $("btnFold").textContent = FOLDED ? "▼ ひらく" : "▲ たたむ";
+  $("foldName").textContent = PROJ ? PROJ.name : "";
+}
+$("btnFold").onclick = () => {
+  FOLDED = !FOLDED;
+  try { localStorage.setItem("studio.folded", FOLDED ? "1" : "0"); } catch (e) {}
+  applyFold();
+};
+applyFold();
+
+function showView(v) {
+  $("empty").hidden = v !== "empty";
+  $("projectView").hidden = v !== "project";
+}
+
+// 引き継ぐファイルが無くなっていたら、ある物で埋める
+function fixCarry() {
+  const p = PROJ;
+  if (!p.transcripts.includes(CARRY.transcript)) CARRY.transcript = p.transcripts[0] || null;
+  if (!p.scripts.includes(CARRY.script)) CARRY.script = p.scripts[0] || null;
+  const sd = p.slideDirs.filter((d) => d.html);
+  if (!sd.some((d) => d.path === CARRY.slideDir)) {
+    CARRY.slideDir = (sd.find((d) => d.source === CARRY.script) || sd[0] || {}).path || null;
+  }
+  const tls = p.tts.filter((t) => t.timeline).map((t) => t.timeline);
+  if (CARRY.timeline !== "" && !tls.includes(CARRY.timeline)) CARRY.timeline = matchTimeline(slideOf(CARRY.slideDir)) || tls[0] || null;
+  const dls = dialoguesFor(CARRY.timeline).map((d) => d.timing);
+  if (!dls.includes(CARRY.dialogue)) CARRY.dialogue = dls[0] || null;
+}
+function audioOf(script) { return ((PROJ.audioState || {})[script || CARRY.script]) || null; }
+function slideOf(path) { return PROJ.slideDirs.find((d) => d.path === path) || null; }
+// スライドの元の台本と合う timeline.json
+function matchTimeline(sd) {
+  if (!sd || !sd.audio) return null;
+  const hit = Object.entries(sd.audio).find(([, issues]) => !issues.length);
+  return hit ? hit[0] : null;
+}
+// timeline.json と同じ TTS プロジェクトの対話（無ければ全部）
+function dialoguesFor(timeline) {
+  const t = PROJ.tts.find((t) => t.timeline && t.timeline === timeline);
+  const pick = t ? [t] : PROJ.tts;
+  return pick.flatMap((t) => t.dialogues.map((d) => ({ ...d, tts: t.name })));
+}
+
+// ---- タブ ----
+$("tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) showTab(b.dataset.tab);
+});
+function showTab(t) {
+  TAB = String(t);
+  document.querySelectorAll("#tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === TAB));
+  document.querySelectorAll("#projectView .pane").forEach((p) => { p.hidden = p.dataset.pane !== TAB; });
+  // html2video・SkitScope でも、ほかの工程と同じ並び（広く使いたいときは「⛶ 広げる」）
+  setFull(null);
+  renderCarry();
+  saveCarry();
+  renderParts();
+  if (TAB === "3") loadH2V(false);
+  if (TAB === "4") loadSkit(false);
+  if (TAB === "5") loadBgmPlan();
+  if (TAB === "v") loadTts();
+}
+// ---- パート（工程）ごとの担当と確定。確定は印だけで、あとでファイルが変わったら ⚠ で知らせる ----
+const TAB_PART = { "1": "script", v: "tts", "2": "slides", "3": "h2v", "4": "skit", "5": "finish" };
+const shortDate = (s) => (s || "").slice(5).replace("-", "/");
+function renderParts() {
+  if (!PROJ || !PROJ.parts) return;
+  const P = PROJ.parts, me = ST.user, admin = IS_ADMIN();
+  for (const k of Object.values(TAB_PART)) {
+    const x = P[k], el = $("tp-" + k);
+    if (!el || !x) continue;
+    el.className = "tpart" + (x.stale ? " stale" : x.confirmed ? " ok" : "");
+    el.textContent = (x.stale ? "⚠ " : x.confirmed ? "✓ " : "") + (x.owner || "");
+    el.title = x.stale ? "確定のあとに変更あり" : x.confirmed ? `確定：${x.confirmed.by}さん ${x.confirmed.at}` : x.owner ? `担当：${x.owner}さん` : "担当なし";
+  }
+  const k = TAB_PART[TAB], x = P[k];
+  if (!x) { $("partBar").hidden = true; return; }
+  $("partBar").hidden = false;
+  const mine = x.owner === me, can = admin || !x.owner || mine;
+  const assign = admin && ST.memberNames ? `<select id="partAssign" title="担当を決める（管理者）"><option value="">担当を決める…</option>${
+    ST.memberNames.map((n) => `<option ${n === x.owner ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="__none">（担当なし）</option></select>` : "";
+  const ownerHtml = `<span>${esc(x.label)}の担当：<b>${x.owner ? esc(x.owner) + "さん" : "なし"}</b></span>` +
+    (!x.owner || (admin && !mine) ? `<button class="ghost small" data-part="take">担当になる</button>` : "") +
+    (x.owner && (mine || admin) ? `<button class="ghost small" data-part="release">担当を外す</button>` : "") + assign;
+  let conf = "";
+  if (x.stale) conf = `<span class="stale">⚠ 確定のあとに変更がありました</span><span class="note">（確定：${esc(x.confirmed.by)}さん ${esc(shortDate(x.confirmed.at))}）</span>` +
+    (can ? `<button class="small" data-part="confirm">もう一度確定する</button><button class="ghost small" data-part="unconfirm">確定を取り消す</button>` : "");
+  else if (x.confirmed) conf = `<span class="ok">✓ 確定</span><span class="note">（${esc(x.confirmed.by)}さん ${esc(shortDate(x.confirmed.at))}）</span>` +
+    (can ? `<button class="ghost small" data-part="unconfirm">確定を取り消す</button>` : "");
+  else conf = can ? `<button class="small" data-part="confirm" ${x.hasFiles ? "" : "disabled title='まだファイルがありません'"}>このパートを確定する</button>` :
+    `<span class="note">未確定</span>`;
+  $("partBar").innerHTML = `${ownerHtml}<span class="spacer"></span>${conf}`;
+  if ($("partAssign")) $("partAssign").onchange = () => {
+    const v = $("partAssign").value;
+    if (v) partAction("assign", { name: v === "__none" ? "" : v });
+  };
+}
+async function partAction(action, extra) {
+  try {
+    const r = await api("/api/part", { dir: PROJ.dir, part: TAB_PART[TAB], action, ...(extra || {}) });
+    PROJ.parts = r.parts;
+    renderParts();
+  } catch (e) { toast(e.message); renderParts(); }
+}
+$("partBar").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-part]");
+  if (b) partAction(b.dataset.part);
+});
+
+// ---- 右の欄：次にやること・この動画の状態・素材の新しさ ----
+function nextAction() {
+  const p = PROJ, sd = slideOf(CARRY.slideDir), t = ttsOf(CARRY.timeline);
+  if (p.skip) return { text: "この動画は「対応不要」です。" };
+  if (!p.scripts.length) return p.transcripts.length
+    ? { text: "トランスクリプトから台本を作ります。", label: "台本へ", tab: "1" }
+    : { text: "まず docx（トランスクリプト）か完成台本を、この動画フォルダに入れてください。", label: "ファイルを入れる", act: () => $("btnAddFiles").click() };
+  if (!p.tts.some((x) => x.timeline)) return { text: "完成台本からナレーションの音声を作ります。", label: "音声へ", tab: "v" };
+  const au = audioOf();
+  if (au && (au.changed.length || au.missing.length)) return { text: au.changed.length
+      ? `台本か読み（辞書）が変わったので、スライド${au.changed.join("・")}の音声を作り直してください。`
+      : `スライド${au.missing.join("・")}の音声がまだありません。`, label: "音声へ", tab: "v" };
+  if (!p.slideDirs.some((d) => d.html)) return { text: "完成台本からスライドを作ります。", label: "スライドへ", tab: "2" };
+  const ch = sd && sd.scriptChanges;
+  if (ch && ((ch.changed || []).length || ch.structural)) return { text: "台本が変わりました。スライドに反映してください。", label: "スライドへ", tab: "2" };
+  const v = slidesVideoOf(sd);
+  if (!v) return { text: "スライドを html2video で動画にします。", label: "動画化へ", tab: "3" };
+  if (staleSlidesVideo(sd, CARRY.timeline)) return { text: "音声を書き出し直したので、スライドの動画を書き出し直してください。", label: "動画化へ", tab: "3" };
+  for (const d of dialoguesFor(CARRY.timeline)) {
+    const dv = PROJ.materials.find((m) => baseName(m.path).startsWith(`対話_スライド${d.slide}.`) || baseName(m.path).startsWith(`対話_スライド${d.slide}_`));
+    if (!dv) return { text: `スライド${d.slide}の対話を SkitScope で動画にします。`, label: "対話へ", tab: "4" };
+    if (staleSkitVideo(d)) return { text: `スライド${d.slide}の対話の音声を作り直したので、SkitScope で書き出し直してください。`, label: "対話へ", tab: "4" };
+  }
+  if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + 2))) return { text: t.telop ? "音声が変わったので、テロップを作り直してください。" : "テロップを作ります。", label: "仕上げへ", tab: "5" };
+  if (!p.finished.length) return { text: "素材がそろいました。仕上げで書き出します。", label: "仕上げへ", tab: "5" };
+  const st = (p.status || {}).stage;
+  // モディファイア版（Premiere の無い部門向け）：Premiere での編集ではなく、字幕の調整・テロップ入りの書き出しへ案内する
+  const fin = p.finished.map(baseName);
+  if (!fin.some((f) => /_テロップ入り\.mp4$/i.test(f)) && !fin.some((f) => /\.mp4$/i.test(f)))
+    return { text: "仕上げで「テロップ入りの MP4」を書き出します。", label: "仕上げへ", tab: "5" };
+  if (st === "making") return { text: "書き出しが済みました。字幕を再生して確かめ、ずれや見た目を直して、テロップ入りの動画を仕上げましょう。",
+                                label: "字幕を調整する", act: () => { showTab("5"); $("btnTelopEdit").click(); } };
+  return { text: "この動画は進んでいます。段階は上の帯で変えられます。" };
+}
+function renderSide() {
+  if (!PROJ) return;
+  const n = nextAction();
+  $("nextCard").innerHTML = `<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)} →</button>` : ""}`;
+  if ($("nextGo")) $("nextGo").onclick = () => (n.act ? n.act() : showTab(n.tab));
+  const st = PROJ.status || {}, P = PROJ.parts || {};
+  const confirmed = Object.values(P).filter((x) => x && x.confirmed).map((x) => x.label);
+  $("stateBox").innerHTML = `<div class="kv"><span>段階</span><b>${PROJ.skip ? "対応不要" : esc((PROJ.stages || {})[st.stage] || st.stage || "—")}</b></div>
+    <div class="kv"><span>編集の担当</span><b>${esc(st.editor || "なし")}</b></div>
+    <div class="kv"><span>確定した工程</span><b>${confirmed.length ? esc(confirmed.join("・")) : "まだ"}</b></div>`;
+  const sd = slideOf(CARRY.slideDir), t = ttsOf(CARRY.timeline), v = slidesVideoOf(sd);
+  const row = (cls, name, sub) => `<div class="fresh"><i class="${cls}"></i><div>${esc(name)}<small>${esc(sub)}</small></div></div>`;
+  const rows = [];
+  const ch = sd && sd.scriptChanges, au = audioOf();
+  if (au) rows.push(au.error ? row("warn", "音声", `確かめられませんでした：${au.error}`)
+    : au.changed.length ? row("warn", "音声", `台本・読みが変わったスライド：${au.changed.join("・")}`)
+    : au.missing.length ? row("none", "音声", `まだ無いスライド：${au.missing.join("・")}`)
+    : row("ok", "音声", "台本と合っています"));
+  rows.push(!sd ? row("none", "スライド", "まだ作っていません")
+    : ch && ch.error ? row("warn", "スライド", `台本と比べられませんでした：${ch.error}`)
+    : ch && ch.structural ? row("warn", "スライド", "台本の枚数・種類が変わりました")
+    : ch && (ch.changed || []).length ? row("warn", "スライド", `台本が変わったスライド：${ch.changed.join("・")}`)
+    : row("ok", "スライド", "台本と合っています"));
+  rows.push(!v ? row("none", "スライドの動画", "まだ書き出していません")
+    : staleSlidesVideo(sd, CARRY.timeline) ? row("warn", "スライドの動画", `${when(v.mtime)}・前の音声のもの`) : row("ok", "スライドの動画", `${when(v.mtime)}・音声と合っています`));
+  for (const d of dialoguesFor(CARRY.timeline)) {
+    const dv = staleSkitVideo(d);
+    const any = PROJ.materials.find((m) => baseName(m.path).startsWith(`対話_スライド${d.slide}`));
+    rows.push(!any ? row("none", `対話の動画（スライド${d.slide}）`, "まだ書き出していません")
+      : dv ? row("warn", `対話の動画（スライド${d.slide}）`, "前の音声のもの") : row("ok", `対話の動画（スライド${d.slide}）`, `${when(any.mtime)}`));
+  }
+  if (t) rows.push(!t.telop ? row("none", "テロップ", "まだ作っていません")
+    : t.telopMtime && t.timelineMtime > t.telopMtime + 2 ? row("warn", "テロップ", "前の音声で作ったもの") : row("ok", "テロップ", `${when(t.telopMtime)}`));
+  $("freshBox").innerHTML = rows.join("");
+}
+
+function goTab(t, patch) { Object.assign(CARRY, patch || {}); fixCarry(); renderProject(); showTab(t); }
+
+function mark(id, cls, text) {
+  $(id).className = `tmark ${cls || ""}`;
+  $(id).textContent = text || "";
+  const tab = $(id).closest(".tab");
+  if (tab) { tab.classList.toggle("st-ok", cls === "ok"); tab.classList.toggle("st-warn", cls === "warn" || cls === "bad"); }
+}
+
+function renderCarry() {
+  const sd = slideOf(CARRY.slideDir);
+  const tts = PROJ.tts.find((t) => t.timeline && t.timeline === CARRY.timeline);
+  const dl = dialoguesFor(CARRY.timeline).find((d) => d.timing === CARRY.dialogue);
+  const parts = [
+    ["台本", CARRY.script && relName(CARRY.script)],
+    ["スライド", sd && sd.name],
+    ["音声", tts && tts.name],
+    ["対話", dl && `スライド${dl.slide}`],
+  ];
+  $("carry").innerHTML = parts.map(([k, v]) => `<div class="kv"><span>${k}</span><b title="${esc(v || "")}">${esc(v || "—")}</b></div>`).join("");
+  renderSide();
+}
+
+function renderProject() {
+  const p = PROJ;
+  $("projName").textContent = p.name;
+  applyFold();
+  renderDone();
+  renderParts();
+
+  // 1 台本作成
+  opt($("selTranscript"), p.transcripts.map((t) => [t, baseName(t)]));
+  if (CARRY.transcript) $("selTranscript").value = CARRY.transcript;
+  renderTInfo();
+  $("scriptList").innerHTML = p.scripts.map((s) => {
+    const sm = p.scriptSummaries[s] || {};
+    const n = (sm.slides || []).length, d = (sm.slides || []).filter((x) => x.kind === "dialogue").length;
+    return `<div class="item ${s === CARRY.script ? "cur" : ""}"><span class="name">${esc(relName(s))}</span>
+      <span class="meta">${sm.error ? esc(sm.error) : `${n}枚（対話 ${d}枚）`}</span>
+      <span class="acts"><button class="ghost small" data-act="editScript" data-path="${esc(s)}">確認・修正</button>
+        <button class="small" data-act="toSlides" data-path="${esc(s)}">この台本でスライドへ →</button></span></div>`;
+  }).join("") || `<p class="note">まだ完成台本がありません。</p>`;
+  document.querySelector('[data-pane="1"]').classList.toggle("has-out", p.scripts.length > 0);   // できたものを上に
+  mark("m1", p.scripts.length ? "ok" : "", p.scripts.length ? "✓" : "");
+  // 音声の印：音声のタブを開く前でも、動画用の書き出し（timeline.json）があれば ✓
+  if (!TTS || TAB !== "v") {
+    const au = audioOf(), hasTl = p.tts.some((x) => x.timeline);
+    const old = au && hasTl && (au.changed.length || au.missing.length);
+    mark("mv", old ? "warn" : hasTl ? "ok" : "", old ? (au.changed.length ? "要作り直し" : "足りない") : hasTl ? "✓" : "");
+  }
+
+  // 2 スライド作成
+  opt($("selScript"), p.scripts.map((s) => [s, relName(s)]));
+  if (CARRY.script) $("selScript").value = CARRY.script;
+  $("slideList").innerHTML = p.slideDirs.map((d) => {
+    const old = d.version < 2 ? `<span class="issue">古い形式（作り直し推奨）</span>` : "";
+    const src = d.source ? `元の台本：${esc(relName(d.source))}` : "";
+    const audio = matchTimeline(d) ? `<span class="okline">✓ 合う音声あり</span>` : "";
+    const ch = d.scriptChanges || {};
+    const chg = ch.error
+      ? `<span class="issue">台本と比べられませんでした：${esc(ch.error)}</span>`
+      : ch.structural
+      ? `<span class="issue">台本のスライドの枚数・種類が変わりました。「スライドを作る」で作り直してください</span>`
+      : ch.changed && ch.changed.length
+        ? `<span class="issue">台本が変わったスライド：${ch.changed.join("・")}</span>
+           <button class="small" data-act="applyScript" data-path="${esc(d.path)}">台本の変更を反映</button>` : "";
+    return `<div class="item ${d.path === CARRY.slideDir ? "cur" : ""}"><span class="name">${esc(d.name)}</span>${chg}
+      <span class="meta">${d.count}枚${d.theme ? "・" + esc(themeLabel(d.theme)) : ""}${d.telopSafe ? "・テロップ空きあり" : ""}　${src}</span>${audio}${old}
+      <span class="acts">
+        <button class="text-btn" data-act="open" data-path="${esc(d.path)}">フォルダ</button>
+        <span class="menu"><button class="ghost small menu-btn">作り直す ▾</button><span class="menu-list" role="menu">
+          ${d.slidesMedia && d.slidesMedia.length && d.version >= 2 ? `<button class="menu-item" data-act="partial" data-path="${esc(d.path)}">画像・動画を変えて作り直す</button>` : ""}
+          ${d.media && d.media.length ? `<button class="menu-item" data-act="addVideos" data-path="${esc(d.path)}">動画を足す</button>` : ""}
+          <button class="menu-item" data-act="rebuild" data-path="${esc(d.slidesJson)}" data-theme="${esc(d.theme || "")}">HTML だけ作り直す（AI なし）</button>
+        </span></span>
+        ${d.html ? `<button class="ghost small" data-act="preview" data-path="${esc(d.html)}">見る</button>` : ""}
+        ${d.html ? `<button class="small" data-act="toVideo" data-path="${esc(d.path)}">このスライドで動画へ →</button>` : ""}
+      </span></div>`;
+  }).join("") || `<p class="note">まだスライドがありません。</p>`;
+  document.querySelector('[data-pane="2"]').classList.toggle("has-out", p.slideDirs.length > 0);   // できたものを上に
+  $("ttsList").innerHTML = p.tts.map((t) => {
+    const checks = p.checks.filter((c) => c.timeline === t.timeline);
+    const res = checks.map((c) => c.issues.length
+      ? `<div class="issue">✕ ${esc(relName(c.script))} と合わない：${c.issues.map(esc).join("／")}</div>`
+      : `<div class="okline">✓ ${esc(relName(c.script))} と一致（枚数・対話の位置・文の数）</div>`).join("");
+    return `<div class="item" style="display:block"><div><span class="name">${esc(t.name)}</span>
+      <span class="meta">　音声 ${t.audioCount}本・timeline.json ${t.timeline ? "あり" : "なし"}・対話 ${t.dialogues.length}件</span>
+      <button class="ghost small" style="float:right" data-act="open" data-path="${esc(t.path)}">フォルダ</button></div>${res}</div>`;
+  }).join("") || `<p class="note">TTS のプロジェクト（audio フォルダ）が見つかりません。</p>`;
+  // 台本を直したあと、今のスライドに反映していなければ黄色の印
+  const sdNow = slideOf(CARRY.slideDir), chNow = sdNow && sdNow.scriptChanges;
+  const scriptOld = chNow && (chNow.structural || (chNow.changed || []).length);
+  mark("m2", scriptOld ? "warn" : p.slideDirs.length ? "ok" : "", scriptOld ? "台本が変わった" : p.slideDirs.length ? "✓" : "");
+  renderImagePick();
+
+  // 3 html2video
+  opt($("selSlideHtml"), p.slideDirs.filter((d) => d.html).map((d) => [d.path, d.name]));
+  $("selSlideHtml").value = CARRY.slideDir || "";
+  opt($("selTimeline"), [["", "（使わない）"], ...p.tts.filter((t) => t.timeline).map((t) => [t.timeline, `${t.name}／timeline.json`])]);
+  $("selTimeline").value = CARRY.timeline || "";
+  const sd = slideOf(CARRY.slideDir);
+  const issues = sd && CARRY.timeline && sd.audio ? sd.audio[CARRY.timeline] : null;
+  const c = issues ? { issues } : null;
+  $("h2vCheck").innerHTML = !sd ? "" : !CARRY.timeline ? `<span class="note">timeline.json なし（秒数は html2video で手で設定）</span>`
+    : !c ? `<span class="note">音声との一致を確かめられませんでした</span>`
+    : c.issues.length ? `<span class="issue">✕ 音声がスライドと合いません：${c.issues.map(esc).join("／")}（別の台本から作った音声です。スライドと音声は同じ完成台本から作ってください）</span>`
+    : `<span class="okline">✓ 音声とスライドが一致しています（枚数・対話の位置・文の数）</span>`;
+  $("btnH2V").disabled = !sd;
+  const stale = staleSlidesVideo(sd, CARRY.timeline);
+  if (stale) {
+    $("h2vCheck").innerHTML += `<div class="issue">⚠ 音声を書き出し直したので、timeline.json が新しくなっています（${when(stale.tl)}）。
+      今のスライドの動画（${when(stale.video.mtime)} 書き出し）は前の音声の長さです。
+      「読み込み直す」で新しい timeline.json を html2video に読み込ませて、書き出し直してください。</div>`;
+  }
+  mark("m3", stale ? "warn" : c ? (c.issues.length ? "bad" : "ok") : "",
+       stale ? "要書き出し" : c ? (c.issues.length ? "音声が合わない" : "✓") : "");
+
+  // 4 SkitScope
+  const dls = dialoguesFor(CARRY.timeline);
+  opt($("selDialogue"), dls.map((d) => [d.timing, `${d.tts}／スライド${d.slide}`]));
+  $("selDialogue").value = CARRY.dialogue || "";
+  $("btnSkit").disabled = !dls.length;
+  const oldSkits = dls.filter((d) => staleSkitVideo(d));
+  $("skitCheck").innerHTML = oldSkits.map((d) => { const v = staleSkitVideo(d); return `<div class="issue">⚠ スライド${d.slide}の対話の音声を作り直しています（${when(d.audioMtime)}）。
+    「${esc(baseName(v.path))}」（${when(v.mtime)} 書き出し）は前の音声のものです。読み込み直して書き出し直してください。</div>`; }).join("");
+  mark("m4", oldSkits.length ? "warn" : "", oldSkits.length ? "要書き出し" : dls.length ? `対話 ${dls.length}` : "");
+  renderFinish();
+  setButtons(!!JOB);
+}
+const when = (sec) => { const d = new Date(sec * 1000); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+// スライドの動画（html2video で書き出したもの）より、音声の timeline.json のほうが新しいか。新しければ {video, tl}
+function slidesVideoOf(sd) {
+  if (!sd) return null;
+  const key = `スライド_${sd.name.replace(/[\\/]/g, "_")}`;
+  return PROJ.materials.filter((m) => baseName(m.path).startsWith(key)).sort((a, b) => b.mtime - a.mtime)[0] || null;
+}
+function staleSlidesVideo(sd, timeline, video) {
+  const t = timeline && PROJ.tts.find((x) => x.timeline === timeline);
+  const v = video || slidesVideoOf(sd);
+  if (!t || !t.timelineMtime || !v) return null;
+  return t.timelineMtime > v.mtime + 2 ? { video: v, tl: t.timelineMtime } : null;
+}
+// SkitScope で書き出した対話の動画（対話_スライドN.mp4）が、対話の音声より古いか。古ければその動画
+function staleSkitVideo(d, video) {
+  const v = video || PROJ.materials.filter((m) => baseName(m.path).startsWith(`対話_スライド${d.slide}.`) || baseName(m.path).startsWith(`対話_スライド${d.slide}_`))
+    .sort((a, b) => b.mtime - a.mtime)[0];
+  return v && d.audioMtime && d.audioMtime > v.mtime + 2 ? v : null;
+}
+function relName(p) { return PROJ && p.startsWith(PROJ.dir) ? p.slice(PROJ.dir.length + 1) : baseName(p); }
+function themeLabel(t) { return (ST && ST.themes && ST.themes[t]) || t; }
+
+// ---- 5 仕上げ ----
+// 素材の MP4 から、スライドの動画（timeline と同じ長さ）と対話の動画（ファイル名にスライド番号）を選ぶ
+function ttsOf(timeline) { return PROJ.tts.find((t) => t.timeline && t.timeline === timeline) || null; }
+function guessSlidesVideo(t) {
+  const ok = PROJ.materials.filter((m) => m.duration && t && Math.abs(m.duration - t.totalSec) < 2)
+    .sort((a, b) => b.mtime - a.mtime);          // 同じ条件なら新しく書き出したほう
+  const sd = slideOf(CARRY.slideDir);
+  const named = sd && ok.find((m) => m.name.includes(sd.name.replace(/[\\/]/g, "_")));
+  return (named || ok[0] || {}).path || "";
+}
+function guessDialogue(n, t) {
+  const pad = String(n).padStart(3, "0");
+  const ms = PROJ.materials.filter((m) => !(t && m.duration && Math.abs(m.duration - t.totalSec) < 2));
+  const hit = ms.filter((m) => m.name.includes(`スライド${n}`) || m.name.includes(`_${pad}`))
+                .sort((a, b) => b.mtime - a.mtime)[0];
+  return (hit || {}).path || "";
+}
+function renderFinish() {
+  const t = ttsOf(CARRY.timeline);
+  const fin = (CARRY.finish ||= {});
+  $("finTimeline").textContent = t ? `${t.name}（${Math.round(t.totalSec)}秒・対話 ${t.dialogueSlides.length}件）` : "timeline.json がありません（3 html2video で選んでください）";
+  const telopStale = t && t.telop && t.telopMtime && t.timelineMtime > t.telopMtime + 2;
+  $("finTelop").innerHTML = !t ? "" : telopStale
+    ? `<span class="warnline" title="${esc(baseName(t.telop))}">! 前の音声で作ったテロップです（テロップ ${when(t.telopMtime)}・音声 ${when(t.timelineMtime)}）。作り直してください</span>`
+    : t.telop ? `<span class="okline">✓ ${esc(baseName(t.telop))}</span>`
+    : `<span class="meta">まだありません</span>`;
+  $("btnTelop").hidden = !t;
+  if (t) $("btnTelop").textContent = (t.telop ? "テロップを作り直す" : "テロップを作る") + C(`（Whisper 約$${t.telopCost}）`);
+  const mats = [...PROJ.materials].sort((a, b) => b.mtime - a.mtime)       // 新しいものから
+    .map((m) => [m.path, `${m.name}（${m.duration ? Math.round(m.duration) + "秒" : "長さ不明"}・${when(m.mtime)} 更新）`]);
+  opt($("finSlides"), [["", "（選んでください）"], ...mats]);
+  $("finSlides").value = (fin.slides && PROJ.materials.some((m) => m.path === fin.slides)) ? fin.slides : guessSlidesVideo(t);
+  renderFinSlidesNote();
+  $("finDialogues").innerHTML = (t ? t.dialogueSlides : []).map((n) =>
+    `<div class="row"><label>対話（スライド${n}）</label><select data-dlg="${n}"></select></div>`).join("");
+  document.querySelectorAll("#finDialogues select").forEach((sel) => {
+    const n = sel.dataset.dlg;
+    opt(sel, [["", "（選んでください）"], ...mats]);
+    const cur = (fin.dialogues || {})[n];
+    sel.value = cur && PROJ.materials.some((m) => m.path === cur) ? cur : guessDialogue(n, t);
+    const d = dialoguesFor(CARRY.timeline).find((x) => String(x.slide) === String(n));
+    const v = PROJ.materials.find((m) => m.path === sel.value);
+    if (d && v && staleSkitVideo(d, v)) sel.closest(".row").insertAdjacentHTML("afterend",
+      `<div class="issue">⚠ この対話の動画（${when(v.mtime)} 書き出し）より後に、対話の音声を作り直しています（${when(d.audioMtime)}）。4 SkitScope で書き出し直してください。</div>`);
+  });
+  // ファイル名の初期値：スライドの元の台本（無ければ引き継いだ台本）の2行目＝タイトルスライドの題名
+  const src = (slideOf(CARRY.slideDir) || {}).source || CARRY.script;
+  const autoName = (((PROJ.scriptSummaries[src] || {}).title) || PROJ.name).replace(/[\\/:*?"<>|]/g, "_");
+  const nm = $("finName");
+  if (!nm.value || nm.dataset.proj !== PROJ.dir || nm.value === nm.dataset.auto) {
+    nm.value = autoName; nm.dataset.proj = PROJ.dir; nm.dataset.auto = autoName;
+  }
+  $("btnFinish").disabled = !t;
+  $("finList").innerHTML = PROJ.finished.map((f) => `<div class="item"><span class="name">${esc(baseName(f))}</span>
+    <span class="acts">${/\.mp4$/i.test(f) ? `<button class="small" data-act="watch" data-path="${esc(f)}">▶ 見る</button>` : ""}<button class="ghost small" data-act="open" data-path="${esc(f)}">開く</button></span></div>`).join("")
+    + (PROJ.finished.length ? `<div class="row"><button class="ghost small" data-act="open" data-path="${esc(PROJ.finishDir)}">完成フォルダを開く</button></div>` : "")
+    || `<p class="note">まだ書き出していません。</p>`;
+  const slidesV = PROJ.materials.find((m) => m.path === $("finSlides").value);
+  const stale = telopStale || (slidesV && staleSlidesVideo(null, CARRY.timeline, slidesV))
+    || document.querySelector("#finDialogues .issue");
+  mark("m5", stale ? "warn" : PROJ.finished.length ? "ok" : "", stale ? "要作り直し" : PROJ.finished.length ? "✓" : "");
+  renderReady();
+  $("finBgm").checked = !!fin.bgmOn;
+  if (!$("finBgmGain").value || Number($("finBgmGain").value) < 0) $("finBgmGain").value = ST.bgmBelow;   // 前の「−20dB」の欄の値は使わない
+  if (!$("finNarGain").value) $("finNarGain").value = ST.narrationGain;
+  if (!$("finBgmTrans").value) $("finBgmTrans").value = ST.bgmTransition;
+  if (!$("finBgmFade").value) $("finBgmFade").value = ST.bgmFade;
+  if (!$("finBgmFadeIn").value) $("finBgmFadeIn").value = ST.bgmFadeIn;
+  if (TAB === "5") loadBgmPlan();
+}
+$("finSlides").onchange = () => { (CARRY.finish ||= {}).slides = $("finSlides").value; saveCarry(); renderFinSlidesNote(); if ($("finBgm").checked) loadBgmPlan(); };
+// 素材のそろい具合：行ごとに ✓（緑）・要作り直し（黄）・まだ（灰）の印
+function renderReady() {
+  const t = ttsOf(CARRY.timeline);
+  const rowOf = (el) => el && el.closest(".row");
+  const set = (row, st) => { if (row) { row.classList.remove("r-ok", "r-warn", "r-none"); row.classList.add("r-" + st); } };
+  set(rowOf($("finTimeline")), t ? "ok" : "none");
+  set(rowOf($("finTelop")), !t || !t.telop ? "none" : t.telopMtime && t.timelineMtime > t.telopMtime + 2 ? "warn" : "ok");
+  const v = PROJ.materials.find((m) => m.path === $("finSlides").value);
+  const off = v && t && v.duration && Math.abs(v.duration - t.totalSec) >= 2;
+  set(rowOf($("finSlides")), !v ? "none" : staleSlidesVideo(null, CARRY.timeline, v) || off ? "warn" : "ok");
+  document.querySelectorAll("#finDialogues select").forEach((sel) => {
+    const d = dialoguesFor(CARRY.timeline).find((x) => String(x.slide) === String(sel.dataset.dlg));
+    const dv = PROJ.materials.find((m) => m.path === sel.value);
+    set(rowOf(sel), !dv ? "none" : d && staleSkitVideo(d, dv) ? "warn" : "ok");
+  });
+}
+function renderFinSlidesNote() {
+  const v = PROJ.materials.find((m) => m.path === $("finSlides").value);
+  const t = ttsOf(CARRY.timeline);
+  const stale = v && staleSlidesVideo(null, CARRY.timeline, v);
+  const off = v && t && v.duration && Math.abs(v.duration - t.totalSec) >= 2;
+  $("finSlidesNote").innerHTML = stale
+    ? `<div class="issue">⚠ このスライドの動画（${when(v.mtime)} 書き出し）より後に、音声を書き出し直しています（${when(stale.tl)}）。
+       3 html2video で読み込み直して、書き出し直してください。</div>`
+    : off ? `<div class="issue">⚠ 長さが音声と合いません（動画 ${Math.round(v.duration)}秒・音声 ${Math.round(t.totalSec)}秒）。</div>` : "";
+  if (PROJ) renderReady();
+}
+// ---- BGM：章ごとの区切りと曲（自動で割り当て、選び直せる） ----
+let BGM_PLAN = null;      // 最後に調べた章ごとの BGM（字幕調整の画面でも使う）
+async function loadBgmPlan() {
+  const box = $("finBgmList");
+  box.hidden = !$("finBgm").checked;
+  if (box.hidden) return null;
+  const t = ttsOf(CARRY.timeline), sd = slideOf(CARRY.slideDir);
+  if (!t || !sd || !$("finSlides").value) {
+    box.innerHTML = `<p class="note" style="padding:8px 12px">timeline・スライド・スライドの動画を選ぶと、章ごとの BGM が出ます。</p>`;
+    return null;
+  }
+  const dialogues = {};
+  document.querySelectorAll("#finDialogues select").forEach((sel) => { dialogues[sel.dataset.dlg] = sel.value; });
+  box.innerHTML = `<p class="note" style="padding:8px 12px">章の区切りを調べています…</p>`;
+  const r = await api("/api/bgmPlan", { timeline: t.timeline, slidesVideo: $("finSlides").value, dialogues,
+                                         slidesJson: sd.slidesJson }).catch((e) => ({ error: e.message, sections: [] }));
+  const saved = (CARRY.finish || {}).bgm || {};
+  box.innerHTML = r.sections.map((sc, i) => `<label>
+      <span style="width:190px;flex:none">${esc(sc.label)}</span>
+      <span class="meta" style="width:150px;flex:none">${esc(sc.slides)}・${Math.round(sc.seconds)}秒</span>
+      <select data-bgm="${i}" data-bgm-label="${esc(sc.label)}" style="width:auto;flex:1">${r.tracks.map((f) =>
+        `<option value="${esc(f)}" ${(saved[sc.label] || sc.track) === f ? "selected" : ""}>${esc(baseName(f))}</option>`).join("")}</select>
+    </label>`).join("") + (r.error ? `<p class="issue" style="padding:6px 12px">${esc(r.error)}</p>` : "")
+    + `<p class="note" style="padding:6px 12px">曲は「${esc(r.dir || ST.bgmDir)}」から。Premiere 用 XML では元の曲を章の頭に置きます（長さは Premiere のリミックスで合わせてください）。</p>`;
+  BGM_PLAN = r;
+  return r;
+}
+$("finBgm").addEventListener("change", () => { (CARRY.finish ||= {}).bgmOn = $("finBgm").checked; saveCarry(); loadBgmPlan(); });
+$("finBgmList").addEventListener("change", (e) => {
+  const sel = e.target.closest("select[data-bgm]");
+  if (!sel) return;
+  const f = (CARRY.finish ||= {});
+  // 選んだ曲は区切りの名前で覚える（区切りの数が変わっても、別の区切りに前の曲が付かないように）
+  f.bgm = { ...(f.bgm || {}), [sel.dataset.bgmLabel]: sel.value };
+  saveCarry();
+});
+$("finDialogues").addEventListener("change", (e) => {
+  const sel = e.target.closest("select[data-dlg]");
+  if (!sel) return;
+  const f = (CARRY.finish ||= {});
+  f.dialogues = { ...(f.dialogues || {}), [sel.dataset.dlg]: sel.value };
+  saveCarry();
+});
+$("btnTelop").onclick = async () => {
+  const t = ttsOf(CARRY.timeline);
+  if (!t) return;
+  if (!await ask({ service: "OpenAI Whisper", title: "テロップを作ります", usd: Number(t.telopCost) || 0,
+                   rows: [["音声", `${t.name}（${Math.round(t.totalSec)}秒）`]],
+                   note: t.telop ? "今のテロップは上書きされます。" : "", ok: "テロップを作る" })) return;
+  runJob({ kind: "telop", timeline: t.timeline, script: CARRY.script }, "テロップを作る");
+};
+// Premiere プロジェクトは Premiere 用（XML）を書き出すときだけ作れる
+const syncPrproj = () => { $("finPrproj").disabled = !$("finPremiere").checked; };
+$("finPremiere").addEventListener("change", syncPrproj);
+syncPrproj();
+// 仕上げの書き出しの中身（画面の今の設定から）。だめなときは文字列（理由）を返す。字幕調整の画面からも使う
+function finishBody() {
+  const t = ttsOf(CARRY.timeline);
+  if (!t) return "音声（timeline）がありません。";
+  const dialogues = {};
+  document.querySelectorAll("#finDialogues select").forEach((sel) => { dialogues[sel.dataset.dlg] = sel.value; });
+  const o = { kind: "finish", dir: PROJ.dir, timeline: t.timeline, slidesVideo: $("finSlides").value, dialogues,
+              telop: t.telop, name: $("finName").value.trim() || PROJ.name,
+              premiere: $("finPremiere").checked, mp4: $("finMp4").checked, burn: $("finBurn").checked,
+              premiereProject: $("finPremiere").checked && $("finPrproj").checked,
+              narrationGain: Number.isFinite(parseFloat($("finNarGain").value)) ? parseFloat($("finNarGain").value) : ST.narrationGain,
+              slidesJson: (slideOf(CARRY.slideDir) || {}).slidesJson || null };
+  if ($("finBgm").checked) {
+    if (!o.slidesJson) return "BGM を付けるには、2 スライド作成でスライドを選んでください（章の区切りに使います）。";
+    const tracks = {};
+    document.querySelectorAll("#finBgmList select[data-bgm]").forEach((sel) => { tracks[sel.dataset.bgm] = sel.value; });
+    if (!Object.keys(tracks).length) return "BGM の曲を調べ終わっていません。少し待ってから、もう一度押してください。";
+    const g = parseFloat($("finBgmGain").value);
+    const num = (id, d) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : d; };
+    o.bgm = { on: true, tracks, below: Number.isFinite(g) && g >= 0 ? g : ST.bgmBelow,
+              transition: num("finBgmTrans", ST.bgmTransition), fade: num("finBgmFade", ST.bgmFade),
+              fadeIn: num("finBgmFadeIn", ST.bgmFadeIn) };
+  }
+  if (!o.slidesVideo) return "スライドの動画を選んでください。";
+  if (Object.values(dialogues).some((v) => !v)) return "対話の動画を選んでください。";
+  return o;
+}
+$("btnFinish").onclick = () => {
+  const o = finishBody();
+  if (typeof o === "string") return toast(o);
+  if (!o.premiere && !o.mp4 && !o.burn) return toast("書き出すものを選んでください。");
+  if (o.burn && !o.telop) return toast("テロップ入りにするには、先にテロップを作ってください。");
+  runJob(o, "仕上げの書き出し");
+};
+
+// ---- 画像を入れるスライドを選ぶ ----
+// 選択は台本ごとに覚える（CARRY.imagePick = {台本のパス: [スライド番号]}）
+function imgMode() { return CARRY.imgMode === "pick" ? "pick" : "auto"; }
+function pickedFor(script) { return ((CARRY.imagePick || {})[script] || []).slice().sort((a, b) => a - b); }
+function videoFor(script) { return ((CARRY.videoPick || {})[script] || []).slice().sort((a, b) => a - b); }
+function diagramFor(script) { return ((CARRY.diagramPick || {})[script] || []).slice().sort((a, b) => a - b); }
+// 見せ方の判定（AI）：台本ごとに保存済みのものを1回だけ読みに行く（理由の表示用。選択は上書きしない）
+const VPLAN = {};
+function visualPlanFor(script) {
+  if (!(script in VPLAN)) {
+    VPLAN[script] = null;
+    api("/api/visualPlan", { script, cachedOnly: true })
+      .then((r) => { if (r.plan) { VPLAN[script] = r.plan; renderImagePick(); } }).catch(() => {});
+  }
+  return VPLAN[script];
+}
+async function runVisualPlan() {
+  const script = $("selScript").value;
+  if (!script) return;
+  const had = pickedFor(script).length + diagramFor(script).length > 1;
+  if (had && !confirm("今の選択を、AIの判定で置き換えます。よろしいですか？")) return;
+  const b = $("btnVisualPlan");
+  b.disabled = true; b.textContent = "判定しています…";
+  try {
+    const { plan } = await api("/api/visualPlan", { script });
+    VPLAN[script] = plan;
+    const by = (m) => plan.slides.filter((x) => x.mode === m).map((x) => x.n);
+    const none = $("selTaste").value === "none";
+    const img = none ? [] : by("image");
+    CARRY.imgMode = "pick";
+    CARRY.imagePick = { ...(CARRY.imagePick || {}), [script]: img };
+    CARRY.videoPick = { ...(CARRY.videoPick || {}), [script]: videoFor(script).filter((n) => img.includes(n)) };
+    CARRY.diagramPick = { ...(CARRY.diagramPick || {}), [script]: by("diagram") };
+    saveCarry();
+    refreshCosts();
+  } catch (e) { toast("見せ方を判定できませんでした：" + e.message); }
+  b.disabled = false; b.textContent = "AIで見せ方を判定";
+  renderImagePick();
+}
+$("btnVisualPlan").onclick = runVisualPlan;
+function renderImagePick() {
+  const none = $("selTaste").value === "none";
+  $("imgBox").style.opacity = none && imgMode() !== "pick" ? .45 : 1;
+  $("imgAuto").checked = imgMode() === "auto";
+  $("imgPickMode").checked = imgMode() === "pick";
+  $("numMax").disabled = imgMode() === "pick";
+  const pick = imgMode() === "pick";       // 画像なしでも、図解のスライドは選べる
+  $("imgPick").hidden = !pick;
+  $("imgCount").textContent = "";
+  if (!pick) {
+    // AIにおまかせ：台本の構成から推奨の枚数を出す（タイトル1枚 ＋ 本文のスライドのおよそ半分）
+    const sm0 = (PROJ && PROJ.scriptSummaries[$("selScript").value]) || {};
+    const sl = sm0.slides || [];
+    const content = sl.filter((x) => x.kind === "content").length, hasTitle = sl.some((x) => x.kind === "title");
+    if (!none && sl.length) {
+      const rec = (hasTitle ? 1 : 0) + Math.ceil(content * 0.5);
+      const cur = Number($("numMax").value) || 0;
+      $("imgCount").innerHTML = `推奨 <b>${rec}</b>枚（本文 ${content}枚の半分＋タイトル${C(`・約$${(rec * ST.imageCost).toFixed(2)}`)}）
+        ${cur !== rec ? `<button class="ghost small" id="btnImgRec">推奨にする</button>` : ""}`;
+      if ($("btnImgRec")) $("btnImgRec").onclick = () => { $("numMax").value = rec; $("numMax").dispatchEvent(new Event("change")); renderImagePick(); };
+    }
+    return;
+  }
+  const script = $("selScript").value;
+  const sm = (PROJ && PROJ.scriptSummaries[script]) || {};
+  const chosen = new Set(pickedFor(script)), vids = new Set(videoFor(script)), dgs = new Set(diagramFor(script));
+  const kinds = { title: "タイトル", chapter: "章扉", dialogue: "対話", content: "本文" };
+  const vp = visualPlanFor(script);
+  const ai = new Map(((vp && vp.slides) || []).map((x) => [x.n, x]));
+  const MODE_JA = { image: "画像", diagram: "図解", text: "文字" };
+  $("imgPick").innerHTML = (sm.slides || []).map((x) => {
+    const can = (x.kind === "title" && !none) || x.kind === "content";
+    const canImg = !none, canVideo = x.kind === "content" && !none;   // 動画は本文スライドの画像の枠にはめ込む
+    const canDiagram = x.kind === "content";
+    const mode = dgs.has(x.n) && canDiagram ? "diagram" : vids.has(x.n) && canVideo ? "video"
+      : chosen.has(x.n) && can && canImg ? "image" : "none";
+    const sel = can ? `<select data-media="${x.n}">
+        <option value="none" ${mode === "none" ? "selected" : ""}>なし</option>
+        ${canImg ? `<option value="image" ${mode === "image" ? "selected" : ""}>画像</option>` : ""}
+        ${canVideo ? `<option value="video" ${mode === "video" ? "selected" : ""}>動画</option>` : ""}
+        ${canDiagram ? `<option value="diagram" ${mode === "diagram" ? "selected" : ""}>図解</option>` : ""}</select>` : `<span class="pm"></span>`;
+    const a = ai.get(x.n);
+    const why = a ? `<span class="pai" title="${esc(a.reason)}">AI：${MODE_JA[a.mode]}${a.reason ? `（${esc(a.reason)}）` : ""}</span>` : "";
+    return `<label class="${can ? (mode === "video" ? "on vid" : mode === "diagram" ? "on dg" : mode === "image" ? "on" : "") : "off"}">${sel}
+      <span class="pn">スライド${x.n}</span><span class="pk">${kinds[x.kind] || x.kind}</span>${why}<span>${esc(x.label || "")}</span></label>`;
+  }).join("") || `<p class="note" style="padding:8px 12px">台本のスライド構成を読めませんでした。</p>`;
+  const nImg = none ? 0 : [...chosen].filter((n) => !vids.has(n)).length, nVid = none ? 0 : vids.size, nDg = dgs.size;
+  const usd = nImg * ST.imageCost + nVid * (ST.imageCost + ST.videoCost);
+  $("imgCount").textContent = `画像 ${nImg}枚・動画 ${nVid}本・図解 ${nDg}枚` + C(`（約$${usd.toFixed(2)}${nVid ? `／動画は1本 約$${ST.videoCost.toFixed(2)}` : ""}）`)
+    + (vp && vp.stale ? "　※AIの判定のあとで台本が変わりました" : "");
+}
+$("numMax").addEventListener("input", () => renderImagePick());     // 推奨と違うときだけ「推奨にする」を出す
+$("imgPick").addEventListener("change", (e) => {
+  const sel = e.target.closest("select[data-media]");
+  if (!sel) return;
+  const script = $("selScript").value, n = Number(sel.dataset.media);
+  const img = new Set(pickedFor(script)), vid = new Set(videoFor(script)), dg = new Set(diagramFor(script));
+  img.delete(n); vid.delete(n); dg.delete(n);
+  if (sel.value === "image") img.add(n);
+  if (sel.value === "video") { img.add(n); vid.add(n); }
+  if (sel.value === "diagram") dg.add(n);          // 図解は横幅いっぱいに描くので、画像とは一緒にしない
+  CARRY.imagePick = { ...(CARRY.imagePick || {}), [script]: [...img] };
+  CARRY.videoPick = { ...(CARRY.videoPick || {}), [script]: [...vid] };
+  CARRY.diagramPick = { ...(CARRY.diagramPick || {}), [script]: [...dg] };
+  saveCarry();
+  renderImagePick();
+});
+for (const id of ["imgAuto", "imgPickMode"]) {
+  $(id).addEventListener("change", () => {
+    CARRY.imgMode = $("imgPickMode").checked ? "pick" : "auto";
+    const script = $("selScript").value;
+    // 初めて選ぶときは、タイトルだけチェックした状態から始める
+    if (CARRY.imgMode === "pick" && !(CARRY.imagePick || {})[script]) {
+      const sm = (PROJ && PROJ.scriptSummaries[script]) || {};
+      const t = (sm.slides || []).find((x) => x.kind === "title");
+      CARRY.imagePick = { ...(CARRY.imagePick || {}), [script]: t ? [t.n] : [] };
+    }
+    saveCarry();
+    renderImagePick();
+  });
+}
+$("selTaste").addEventListener("change", renderImagePick);
+
+// 選び直したら引き継ぎも変える
+$("selTranscript").onchange = () => { CARRY.transcript = $("selTranscript").value; saveCarry(); renderTInfo(); };
+
+// ---- まとめて1本に：同じ講座の複数のトランスクリプトを、1本の台本に（1本＝1章・内容は全部残す。新しい動画フォルダに） ----
+$("btnMerge").onclick = async () => {
+  if (!PROJ) return;
+  const r = await api(`/api/mergeCandidates?dir=${encodeURIComponent(PROJ.dir)}`);
+  if (r.items.length < 2) return toast("この講座には、まとめられるトランスクリプトが2つ以上ありません。");
+  const picked = [];          // 選んだ順＝章の順
+  const fmt = (sec) => sec ? `${Math.floor(sec / 60)}分${String(Math.round(sec % 60)).padStart(2, "0")}秒` : "";
+  modal(`まとめて1本に：${r.courseName}`, `
+    <p class="note">選んだ順に、1本＝1章としてつなぎます（内容は全部残します）。台本は新しい動画フォルダにできます。元の動画フォルダはそのままです。</p>
+    <ul class="merge-list" id="mgList">${r.items.map((x, i) => `<li data-i="${i}"><input type="checkbox" data-mg="${i}"><span class="ord"></span>
+      <span class="nm">${esc(x.name)}${x.folder ? `<small>${esc(x.folder)}</small>` : ""}</span><span class="len">${fmt(x.sec)}・${x.chars.toLocaleString()}字</span></li>`).join("")}</ul>
+    <div class="row"><button class="ghost small" id="mgAll">全部を上から順に選ぶ</button><button class="ghost small" id="mgNone">選択を外す</button></div>
+    <div class="form-grid" style="margin-top:8px"><label>新しいフォルダの名前</label><input id="mgName" value="${esc("まとめ_" + r.courseName.replace(/^\d+\./, ""))}"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="note" id="mgSum"></span><button id="mgRun">まとめて台本を作る</button></div>`, true);
+  const update = () => {
+    document.querySelectorAll("#mgList li").forEach((li) => {
+      const k = picked.indexOf(Number(li.dataset.i));
+      li.querySelector(".ord").textContent = k >= 0 ? k + 1 : "";
+      li.querySelector("input").checked = k >= 0;
+    });
+    const sec = picked.reduce((a, i) => a + (r.items[i].sec || 0), 0);
+    $("mgSum").textContent = picked.length ? `${picked.length}本・合わせて約${fmt(sec)}（テキストの AI を約${picked.length * 3 + 5}回呼びます）` +
+      (sec > 1800 ? "　⚠ 30分を超えると、章を入れる工程から先で AI の出力が途中で切れることがあります" : "") : "";
+  };
+  $("mgList").onchange = (e) => {
+    const cb = e.target.closest("[data-mg]");
+    if (!cb) return;
+    const i = Number(cb.dataset.mg), k = picked.indexOf(i);
+    if (cb.checked && k < 0) picked.push(i);
+    if (!cb.checked && k >= 0) picked.splice(k, 1);
+    update();
+  };
+  $("mgAll").onclick = () => { picked.length = 0; r.items.forEach((_, i) => picked.push(i)); update(); };
+  $("mgNone").onclick = () => { picked.length = 0; update(); };
+  $("mgRun").onclick = async () => {
+    if (picked.length < 2) return toast("2つ以上選んでください。");
+    const outName = $("mgName").value.trim();
+    if (!outName) return toast("新しいフォルダの名前を入れてください。");
+    closeModal();
+    await runJob({ kind: "mergeScript", course: r.course, inputs: picked.map((i) => r.items[i].path), outName,
+                   project: r.course.replace(/[\\/]+$/, "") + "\\" + outName.replace(/[\\/:*?"<>|]/g, "_") }, "まとめて1本の台本にする");
+    JOB.onDone = async (j) => {
+      if (j.status !== "done" || !j.result || !j.result.mergedDir) return;
+      await browse(CUR_DIR ? CUR_DIR.dir : ST.root);
+      await openProject(j.result.mergedDir);
+      showTab("1");
+    };
+  };
+};
+
+// ---- トランスクリプトの概要（台本を作る前の下見）：長さはすぐ、内容の要約はボタンで AI に（保存して2回目からは無料） ----
+const mmss = (sec) => `${Math.floor(sec / 60)}分${String(Math.round(sec % 60)).padStart(2, "0")}秒`;
+async function renderTInfo() {
+  const path = $("selTranscript").value;
+  if (!path) { $("tInfo").innerHTML = ""; return; }
+  let r;
+  try { r = await api(`/api/transcriptInfo?path=${encodeURIComponent(path)}`); } catch (e) { $("tInfo").innerHTML = ""; return; }
+  if ($("selTranscript").value !== path) return;
+  const len = r.durationSec ? `動画の長さ <b>${mmss(r.durationSec)}</b>` : r.estSec ? `読むと約 <b>${mmss(r.estSec)}</b>` : "";
+  const sm = r.summary;
+  $("tInfo").innerHTML = `<div class="meta">${len}<span>本文 <b>${r.chars.toLocaleString()}</b>字</span><span class="spacer"></span>
+      ${sm ? `<span class="sub">概要：${esc(sm.madeAt || "")}</span>` : `<button class="ghost small" id="btnTSum">AI で概要を見る${C(`（${esc(r.summaryCost)}）`)}</button>`}</div>
+    ${sm ? `<p>${esc(sm.overview)}</p><ul>${(sm.points || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      <div class="sub">受講者：${esc(sm.audience)}　話し方：${esc(sm.tone)}</div>` : ""}`;
+  if ($("btnTSum")) $("btnTSum").onclick = async () => {
+    $("btnTSum").disabled = true; $("btnTSum").textContent = "概要を作っています…";
+    try { await api("/api/transcriptSummary", { path }); refreshCosts(); } catch (e) { toast("概要を作れませんでした：" + e.message); }
+    renderTInfo();
+  };
+}
+$("selScript").onchange = () => goTab("2", { script: $("selScript").value });
+$("selSlideHtml").onchange = () => {
+  const sd = slideOf($("selSlideHtml").value);
+  goTab("3", { slideDir: sd.path, timeline: matchTimeline(sd) || CARRY.timeline });
+};
+$("selTimeline").onchange = () => goTab("3", { timeline: $("selTimeline").value, dialogue: null });
+$("selDialogue").onchange = () => goTab("4", { dialogue: $("selDialogue").value });
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-act]");
+  if (!b) return;
+  const path = b.dataset.path;
+  if (b.dataset.act === "open") return openPath(path);
+  if (b.dataset.act === "watch") return watchVideo(path);
+  if (b.dataset.act === "view") {
+    const r = await api(`/api/text?path=${encodeURIComponent(path)}`);
+    return modal(baseName(path), `<pre class="text">${esc(r.text)}</pre>`);
+  }
+  if (b.dataset.act === "preview") return previewSlides(path);
+  if (b.dataset.act === "rebuild") {
+    return runJob({ kind: "rebuild", slidesJson: path, theme: b.dataset.theme || $("selTheme").value, telop: $("chkTelop").checked },
+                  "HTMLの作り直し");
+  }
+  if (b.dataset.act === "addVideos") return addVideosDialog(slideOf(path));
+  if (b.dataset.act === "partial") return partialDialog(slideOf(path));
+  if (b.dataset.act === "applyScript") return applyScriptChanges(slideOf(path));
+  if (b.dataset.act === "editScript") return openScriptEditor(path);
+  if (b.dataset.act === "toSlides") return goTab("2", { script: path });
+  if (b.dataset.act === "toVideo") return goTab("3", { slideDir: path, timeline: matchTimeline(slideOf(path)) || CARRY.timeline });
+});
+
+// ---- 費用（API を呼んだぶん。費用の記録.jsonl から集計） ----
+const usd = (v) => `$${(v || 0).toFixed(v >= 1 ? 2 : 3)}`;
+const yen = (v) => `約${Math.round((v || 0) * 150).toLocaleString()}円`;
+let COSTS = null;
+async function refreshCosts() {
+  if ($("railCost")) $("railCost").hidden = !IS_ADMIN();
+  $("btnCostMonth").hidden = $("btnCostProj").hidden = !IS_ADMIN();
+  if (!IS_ADMIN()) return;
+  try {
+    COSTS = await api(`/api/costs?dir=${encodeURIComponent(PROJ ? PROJ.dir : "")}`);
+    $("btnCostMonth").textContent = `今月 ${usd(COSTS.month)}` + (COSTS.monthTts ? `＋音声 ${usd(COSTS.monthTts)}` : "");
+    $("btnCostProj").textContent = `この動画 ${usd(COSTS.project ? COSTS.project.total : 0)}` +
+      (COSTS.project && COSTS.project.tts ? `＋音声 ${usd(COSTS.project.tts)}` : "");
+  } catch (e) { /* 集計できなくても作業には影響しない */ }
+}
+function showCosts(focusProject) {
+  if (!COSTS) return;
+  const p = COSTS.project;
+  const projPart = p && focusProject ? `
+    <div class="sec">この動画（${esc(PROJ.name)}）：${usd(p.total)}（${yen(p.total)}）${p.tts ? `　＋ MiniMax（音声）${usd(p.tts)}（${yen(p.tts)}）` : ""}</div>
+    <table class="cost-table"><tr><th>種類</th><th class="num">費用</th></tr>
+      ${Object.entries(p.byKind).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${usd(v)}</td></tr>`).join("") || `<tr><td colspan="2">まだ記録がありません</td></tr>`}</table>
+    <table class="cost-table"><tr><th>日時</th><th>作業</th><th class="num">API の呼び出し</th><th class="num">費用</th></tr>
+      ${p.jobs.map((j) => `<tr><td>${esc(j.ts.replace("T", " "))}</td><td>${esc(j.job || "（スタジオ外）")}</td><td class="num">${j.calls}回</td><td class="num">${usd(j.usd)}</td></tr>`).join("")}</table>` : "";
+  modal("API の費用", `${projPart}
+    <div class="sec">今月（${esc(COSTS.monthLabel)}）：${usd(COSTS.month)}（${yen(COSTS.month)}）${COSTS.monthTts ? `　＋ MiniMax（音声）${usd(COSTS.monthTts)}（${yen(COSTS.monthTts)}）` : ""}</div>
+    <table class="cost-table"><tr><th>動画フォルダ</th><th class="num">費用</th></tr>
+      ${COSTS.byProject.map(([d, v]) => `<tr><td>${esc(d.split(/[\\/]/).slice(-2).join(" / "))}</td><td class="num">${usd(v)}</td></tr>`).join("") || `<tr><td colspan="2">まだ記録がありません</td></tr>`}</table>
+    <p class="note">これまでの合計：${usd(COSTS.all)}（${yen(COSTS.all)}）。1ドル150円で換算。<br>
+      API を呼んだ量（トークン・枚数・秒数）と公開料金から計算した目安です。キャッシュを使ったぶんは含みません。
+      Gemini は無料枠の範囲なら実際は0円です。MiniMax（音声）など、スタジオの外の費用は含みません。<br>
+      記録：script_pipeline\\費用の記録.jsonl</p>`, true);
+}
+// 費用ダッシュボード（グラフと表）。動画フォルダの見出しから開くと、その動画に絞った状態で開く
+function openDashboard(proj) {
+  modal("費用ダッシュボード", `<iframe class="dash-frame" src="/static/costs.html?t=${encodeURIComponent(TOKEN)}${
+    proj ? `&proj=${encodeURIComponent(proj)}` : ""}"></iframe>`, true);
+}
+$("btnCostMonth").onclick = () => openDashboard("");
+$("railCost").onclick = () => openDashboard("");
+$("railHome").onclick = () => { if (PROJ) showView("project"); };
+// 進行状況ダッシュボード（全部の動画の段階・担当・完成の推移）。中の動画をクリックすると、その動画を開く
+$("btnProgress").onclick = () => modal("進行状況", `<iframe class="dash-frame" src="/static/progress.html?t=${encodeURIComponent(TOKEN)}"></iframe>`, true);
+addEventListener("message", async (e) => {
+  if (e.origin !== location.origin || !e.data || e.data.type !== "openProject") return;
+  closeModal();
+  await browse(e.data.dir.replace(/[\\/][^\\/]+$/, ""));
+  await openProject(e.data.dir);
+});
+$("btnCostProj").onclick = () => openDashboard(PROJ ? PROJ.dir : "");
+
+// ---- 2 音声（MiniMax TTS。TTS UI と同じ形のファイルを作る） ----
+let TTS = null;
+const KIND_TTS = { narration: "ナレーション", dialogue: "対話", silent: "無音" };
+function ttsVoiceOptions(sel, cur) {
+  const known = ST.ttsVoices.some(([id]) => id === cur);
+  sel.innerHTML = ST.ttsVoices.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("")
+    + `<option value="__custom">（カスタムの ID）</option>`;
+  sel.value = known ? cur : "__custom";
+}
+function renderTtsSettings() {
+  const t = ST.tts;
+  $("ttsModel").innerHTML = ST.ttsModels.map(([id, l]) => `<option value="${id}">${esc(l)}</option>`).join("");
+  $("ttsModel").value = t.model;
+  const cur = t.voiceMode === "custom" ? t.voiceIdCustom : t.voicePresetId;
+  ttsVoiceOptions($("ttsVoice"), cur);
+  $("ttsVoiceCustom").value = t.voiceMode === "custom" ? t.voiceIdCustom : "";
+  $("ttsVoiceCustom").hidden = $("ttsVoice").value !== "__custom";
+  $("ttsSpeed").value = t.speed; $("ttsVol").value = t.vol; $("ttsPitch").value = t.pitch;
+  $("ttsEmotion").innerHTML = ST.ttsEmotions.map((e) => `<option value="${e}">${e || "おまかせ"}</option>`).join("");
+  $("ttsEmotion").value = t.emotion || "";
+  $("ttsSplit").checked = t.splitSentences !== false;
+  $("ttsAutoReadCheck").checked = t.autoReadCheck !== false;
+  $("ttsSplitGap").value = t.splitGapSec; $("ttsDlgGap").value = t.dialogueGapSec;
+  $("ttsLead").value = t.videoLeadSec; $("ttsTail").value = t.videoTailSec; $("ttsFps").value = t.videoFps;
+  renderTtsSpeakers();
+}
+function renderTtsSpeakers() {
+  const map = Object.fromEntries((ST.tts.speakerMap || []).map((x) => [x.speaker, x]));
+  const names = [...new Set([...(TTS ? TTS.speakers : []), ...Object.keys(map)])];
+  $("ttsSpeakers").innerHTML = names.map((n) => `<div class="spk-row" data-spk="${esc(n)}"><b>${esc(n)}</b>
+      <select data-spk-voice></select><span class="note">速さ</span>
+      <input type="number" data-spk-speed step="0.05" min="0.5" max="2" style="width:70px" value="${(map[n] || {}).speed ?? 1}"></div>`).join("")
+    || `<span class="note">この台本に対話はありません</span>`;
+  document.querySelectorAll("#ttsSpeakers .spk-row").forEach((row) => {
+    const m = map[row.dataset.spk] || {};
+    const sel = row.querySelector("[data-spk-voice]");
+    sel.innerHTML = ST.ttsVoices.map(([id, l]) => `<option value="${esc(id)}">${esc(l)}</option>`).join("");
+    sel.value = m.voiceId || ST.tts.voicePresetId;
+  });
+}
+function collectTtsSettings() {
+  const v = $("ttsVoice").value;
+  const num = (id) => parseFloat($(id).value);
+  return {
+    model: $("ttsModel").value, voiceMode: v === "__custom" ? "custom" : "preset",
+    voicePresetId: v === "__custom" ? ST.tts.voicePresetId : v, voiceIdCustom: v === "__custom" ? $("ttsVoiceCustom").value.trim() : "",
+    speed: num("ttsSpeed"), vol: num("ttsVol"), pitch: num("ttsPitch"), emotion: $("ttsEmotion").value,
+    splitSentences: $("ttsSplit").checked, splitGapSec: num("ttsSplitGap"), dialogueGapSec: num("ttsDlgGap"),
+    autoReadCheck: $("ttsAutoReadCheck").checked,
+    videoLeadSec: num("ttsLead"), videoTailSec: num("ttsTail"), videoFps: num("ttsFps"),
+    speakerMap: [...document.querySelectorAll("#ttsSpeakers .spk-row")].map((row) => ({
+      speaker: row.dataset.spk, voiceMode: "preset", voiceId: row.querySelector("[data-spk-voice]").value,
+      speed: parseFloat(row.querySelector("[data-spk-speed]").value) || 1 })),
+  };
+}
+async function saveTtsSettings(quiet) {
+  ST.tts = await api("/api/ttsSettings", { settings: collectTtsSettings() });
+  if (!quiet) toast("音声の設定を保存しました。");
+}
+let TTS_JUST_MADE = false;      // 音声を作り終えた直後（案内を目立たせる）
+async function loadTts() {
+  if (!PROJ) return;
+  opt($("ttsScript"), PROJ.scripts.map((x) => [x, relName(x)]));
+  if (CARRY.script) $("ttsScript").value = CARRY.script;
+  if (!$("ttsScript").value) {
+    TTS = null;
+    $("ttsItems").innerHTML = `<p class="note">完成台本がありません。</p>`;
+    $("ttsName").value = ""; $("ttsMmxp").innerHTML = ""; $("ttsCost").textContent = "";
+    mark("mv", "", "");
+    return;
+  }
+  const nameKey = `${PROJ.dir}|${$("ttsScript").value}`;
+  const name = ((CARRY.ttsName || {})[nameKey]) || "";
+  TTS = await api(`/api/tts?dir=${encodeURIComponent(PROJ.dir)}&script=${encodeURIComponent($("ttsScript").value)}&name=${encodeURIComponent(name)}`);
+  $("ttsName").value = TTS.name;
+  if (DICT === null) { DICT = TTS.dict || []; renderDict(); }
+  if (PAUSES === null) { PAUSES = TTS.pauses || []; renderPauses(); }
+  $("ttsWhere").textContent = `キー：${TTS.keySource}`;
+  if (!$("ttsModel").options.length) renderTtsSettings(); else renderTtsSpeakers();
+  $("ttsMmxp").innerHTML = TTS.mmxps.map((m) => `<option value="${esc(m)}">${esc(relName(m).length > 60 ? baseName(m) : relName(m))}</option>`).join("");
+  const done = TTS.items.filter((x) => x.done).length, all = TTS.items.filter((x) => x.kind !== "silent").length;
+  const rcStale = Object.values(TTS.readCheck || {}).filter((r) => r.stale).length;
+  $("ttsCost").innerHTML = (TTS.todoChars
+    ? `<b class="warn">まだ・台本や読みが変わったスライド ${TTS.items.filter((x) => x.kind !== "silent" && !x.done).length}枚</b>（${TTS.todoChars}文字${C(`・約$${TTS.todoCost}`)}）`
+    : `<b class="ok">✓ 全部の音声ができています</b>（${done}/${all}枚）`)
+    + (rcStale ? `<span class="sep">／</span>読みのチェックが前の音声のもの：${rcStale}枚` : "");
+  mark("mv", done === all && all ? "ok" : done ? "warn" : "", done === all && all ? "✓" : done ? `${done}/${all}` : "");
+  $("ttsItems").innerHTML = TTS.items.map((x) => `<div class="item tts-item ${x.done ? "" : x.changed ? "is-changed" : "is-todo"}">
+      <input type="checkbox" data-tts-pick="${x.n}" ${x.kind === "silent" ? "disabled" : ""} title="チェックした音声だけ作り直せます">
+      <b class="sn">スライド${x.n}</b><span class="pk">${KIND_TTS[x.kind] || x.kind}</span>
+      <span class="txt" title="${esc(x.say)}">${esc(x.text.replace(/<#[\d.]+#>/g, "").replace(/\n/g, " "))}
+        ${x.readingFrom === "reading" ? `<span class="rd">読みを修正</span>` : x.readingFrom === "dict" ? `<span class="rd">辞書で読み替え・間</span>` : ""}
+        ${x.staleReading ? `<span class="rd warn">台本が変わったので読みの修正を確認</span>` : ""}</span>
+      <span class="tags">${x.done ? "" : x.changed ? `<span class="tag warn" title="台本の文か、読み（辞書・読みの修正）が、音声を作ったときと違います">台本・読みが変わった</span>` : `<span class="tag">まだ</span>`}${rcTag(x)}</span>
+      ${x.kind === "silent" ? `<span></span>` : `<button class="ghost small" data-tts-read="${x.n}">読み</button>`}
+      ${x.audio ? `<button class="play-btn" data-play-src="${fileUrl(x.audio, x.done ? 1 : Date.now())}">▶ ${x.seconds ? x.seconds + "秒" : "再生"}</button>` : `<span></span>`}
+      ${rcRow(x)}
+    </div>`).join("");
+  renderRcNext(TTS_JUST_MADE);
+  TTS_JUST_MADE = false;
+}
+$("ttsScript").addEventListener("change", () => { CARRY.script = $("ttsScript").value; saveCarry(); loadTts(); });
+// 読み替え辞書
+let DICT = null;
+function renderDict() {
+  $("ttsDict").innerHTML = (DICT || []).map((e, i) => `<div class="dict-row">
+      <input data-dict-from="${i}" value="${esc(e.from)}" placeholder="表記（例：報連相）"> →
+      <input data-dict-to="${i}" value="${esc(e.to)}" placeholder="読み（例：ほうれんそう）">
+      <button class="ghost small" data-dict-del="${i}">消す</button></div>`).join("")
+    || `<p class="note">まだ登録がありません。</p>`;
+}
+function readDict() {
+  return (DICT || []).map((_, i) => ({ from: document.querySelector(`[data-dict-from="${i}"]`).value,
+                                       to: document.querySelector(`[data-dict-to="${i}"]`).value }));
+}
+$("ttsDictAdd").onclick = () => { DICT = [...readDict(), { from: "", to: "" }]; renderDict(); };
+$("ttsDict").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-dict-del]");
+  if (!b) return;
+  DICT = readDict().filter((_, i) => i !== Number(b.dataset.dictDel));
+  renderDict();
+});
+$("ttsDictSave").onclick = async () => {
+  try {
+    DICT = (await api("/api/ttsDict", { dict: readDict() })).dict;
+    renderDict();
+    await loadTts();
+    const n = TTS.items.filter((x) => x.readingFrom === "dict" && !x.done).length;
+    toast("辞書を保存しました。" + (n ? `辞書の言葉を含むスライド ${n}枚が「作り直しが必要」になりました。` : ""));
+  } catch (err) { toast(err.message); }
+};
+// 間の登録
+let PAUSES = null;
+function renderPauses() {
+  $("ttsPauses").innerHTML = (PAUSES || []).map((e, i) => `<div class="dict-row">
+      <input data-pz-word="${i}" value="${esc(e.word)}" placeholder="言葉（例：まず）" style="width:180px">
+      <select data-pz-where="${i}"><option value="after" ${e.where !== "before" ? "selected" : ""}>の後に</option>
+        <option value="before" ${e.where === "before" ? "selected" : ""}>の前に</option></select>
+      <input type="number" data-pz-sec="${i}" value="${e.sec ?? 0.3}" step="0.1" min="0.1" max="5" style="width:70px"><span class="note">秒</span>
+      <button class="ghost small" data-pz-del="${i}">消す</button></div>`).join("")
+    || `<p class="note">まだ登録がありません。</p>`;
+}
+function readPauses() {
+  return (PAUSES || []).map((_, i) => ({ word: document.querySelector(`[data-pz-word="${i}"]`).value,
+    where: document.querySelector(`[data-pz-where="${i}"]`).value, sec: parseFloat(document.querySelector(`[data-pz-sec="${i}"]`).value) }));
+}
+$("ttsPauseAdd").onclick = () => { PAUSES = [...readPauses(), { word: "", where: "after", sec: 0.3 }]; renderPauses(); };
+$("ttsPauses").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pz-del]");
+  if (!b) return;
+  PAUSES = readPauses().filter((_, i) => i !== Number(b.dataset.pzDel));
+  renderPauses();
+});
+$("ttsPauseSave").onclick = async () => {
+  try {
+    PAUSES = (await api("/api/ttsPauses", { pauses: readPauses() })).pauses;
+    renderPauses();
+    await loadTts();
+    const n = TTS.items.filter((x) => x.readingFrom === "dict" && !x.done).length;
+    toast("間を保存しました。" + (n ? `間の入るスライド ${n}枚が「作り直しが必要」になりました。` : ""));
+  } catch (err) { toast(err.message); }
+};
+
+// スライド1枚の読み上げ用の文章
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tts-read]");
+  if (!b || !TTS) return;
+  const x = TTS.items.find((i) => String(i.n) === b.dataset.ttsRead);
+  modal(`スライド${x.n}の読み上げ用の文章`, `
+    <p class="note">音声を作るときだけ、この文章で読みます（台本・スライドの文字は変わりません）。読み方をひらがなにする、間・感情・サウンドを入れる、などに使います。
+      「。」の数は台本と同じにしてください（文に合わせた登場がずれないように）。</p>
+    <div class="note">台本の文章</div><pre class="text" style="background:#f6f8fa;padding:8px;border-radius:8px">${esc(x.text)}</pre>
+    <div class="note" style="margin-top:8px">読み上げ用の文章${x.readingFrom === "dict" ? "（いまは辞書で読み替えた文章）" : ""}</div>
+    <div class="row" style="margin:6px 0"><span class="note" style="min-width:150px">間（カーソルの位置）：</span>
+      ${[0.3, 0.5, 1].map((v) => `<button class="ghost small" data-rd-pause="${v}">${v}秒</button>`).join("")}</div>
+    <div class="row" style="margin:6px 0"><span class="note" style="min-width:150px">感情（選んだ範囲。無ければ全体）：</span>
+      ${Object.entries(ST.ttsEmotionJa).map(([k, v]) => `<button class="ghost small" data-rd-emo="${k}">${esc(v)}</button>`).join("")}
+      <button class="ghost small" data-rd-emo="">感情を外す</button></div>
+    <div class="row" style="margin:6px 0"><span class="note" style="min-width:150px">サウンド（カーソルの位置）：</span>
+      ${ST.ttsSounds.map(([k, v]) => `<button class="ghost small" data-rd-sound="${k}">${esc(v)}</button>`).join("")}</div>
+    <textarea id="rdText" rows="${Math.max(4, x.say.split("\n").length + 2)}" style="font:14px/1.75 'Yu Gothic UI',sans-serif">${esc(x.say)}</textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button class="ghost" id="rdClear">修正を取り消す（台本と辞書で読む）</button><button id="rdSave">保存</button></div>`);
+  const save = async (reading) => {
+    try {
+      await api("/api/ttsReading", { dir: PROJ.dir, name: $("ttsName").value.trim(), n: x.n, base: x.text, reading });
+      closeModal(); await loadTts();
+      toast(reading ? "保存しました。このスライドは「作り直しが必要」になりました（「音声を作る」で作り直せます）。" : "取り消しました。");
+    } catch (err) { toast(err.message); }
+  };
+  document.querySelectorAll("[data-rd-pause]").forEach((pb) => pb.addEventListener("click", () => {
+    const ta = $("rdText"), tag = `<#${pb.dataset.rdPause}#>`;
+    const a = ta.selectionStart, z = ta.selectionEnd;
+    ta.value = ta.value.slice(0, a) + tag + ta.value.slice(z);
+    ta.focus(); ta.selectionStart = ta.selectionEnd = a + tag.length;
+  }));
+  // 感情：選んだ範囲を {emotion:x}…{/emotion} で包む（範囲が無ければ全体。「感情を外す」は範囲内の印を消す）
+  document.querySelectorAll("[data-rd-emo]").forEach((eb) => eb.addEventListener("click", () => {
+    const ta = $("rdText");
+    let a = ta.selectionStart, z = ta.selectionEnd;
+    if (a === z) { a = 0; z = ta.value.length; }
+    const inner = ta.value.slice(a, z).replace(/\{\/?emotion(?::[a-z]+)?\}/g, "");
+    const wrapped = eb.dataset.rdEmo ? `{emotion:${eb.dataset.rdEmo}}${inner}{/emotion}` : inner;
+    ta.value = ta.value.slice(0, a) + wrapped + ta.value.slice(z);
+    ta.focus(); ta.selectionStart = a; ta.selectionEnd = a + wrapped.length;
+  }));
+  // サウンド：カーソルの位置に (breath) などを入れる
+  document.querySelectorAll("[data-rd-sound]").forEach((sb) => sb.addEventListener("click", () => {
+    const ta = $("rdText"), tag = `(${sb.dataset.rdSound})`;
+    const a = ta.selectionStart, z = ta.selectionEnd;
+    ta.value = ta.value.slice(0, a) + tag + ta.value.slice(z);
+    ta.focus(); ta.selectionStart = ta.selectionEnd = a + tag.length;
+  }));
+  $("rdSave").onclick = () => save($("rdText").value);
+  $("rdClear").onclick = () => save(null);
+});
+$("ttsName").addEventListener("change", () => {
+  const key = `${PROJ.dir}|${$("ttsScript").value}`;
+  CARRY.ttsName = { ...(CARRY.ttsName || {}), [key]: $("ttsName").value.trim() };
+  saveCarry(); loadTts();
+});
+$("ttsVoice").addEventListener("change", () => { $("ttsVoiceCustom").hidden = $("ttsVoice").value !== "__custom"; });
+$("ttsSaveSet").onclick = () => saveTtsSettings(false);
+$("ttsImport").onclick = async () => {
+  if (!$("ttsMmxp").value) return;
+  ST.tts = await api("/api/ttsSettings", { mmxp: $("ttsMmxp").value });
+  renderTtsSettings();
+  toast("TTS UI のプロジェクトの設定を読み込みました。");
+};
+async function runTts(only) {
+  await saveTtsSettings(true);
+  const pick = only || null;
+  const chars = pick ? TTS.items.filter((x) => pick.includes(x.n)).reduce((t, x) => t + x.chars, 0) : TTS.todoChars;
+  if (!chars) return toast("作る音声はありません（全部できています）。動画用の書き出しだけなら「動画用に書き出し直す」を押してください。");
+  const usd = chars * (ST.ttsPrice[ST.tts.model] || 100) / 1e6;
+  const n = pick ? pick.length : TTS.items.filter((x) => x.kind !== "silent" && !x.done).length;
+  if (!await ask({ service: "MiniMax", title: "ナレーションの音声を作ります", usd,
+                   rows: [["作るスライド", pick ? `スライド${pick.join("・")}` : `まだ・台本が変わったスライド ${n}枚`],
+                          ["文字数", `${chars.toLocaleString("ja-JP")}文字`], ["声", `${ST.tts.model}`]],
+                   note: ST.tts.autoReadCheck !== false ? `生成後に、作った音声の読みも自動で確認します（Gemini${C("・確認にも少額の費用がかかります")}）。` : "",
+                   ok: "音声を作る" })) return;
+  await runJob({ kind: "tts", dir: PROJ.dir, name: $("ttsName").value.trim(), script: $("ttsScript").value, only: pick }, "音声を作る");
+  if (JOB) JOB.onDone = (j) => { if (j.status === "done") { TTS_JUST_MADE = true; loadTts(); } };   // できたら読みのチェックへ案内
+}
+$("btnTts").onclick = () => runTts(null);
+$("btnTtsSel").onclick = () => {
+  const pick = [...document.querySelectorAll("input[data-tts-pick]:checked")].map((c) => Number(c.dataset.ttsPick));
+  if (!pick.length) return toast("作り直す音声にチェックを入れてください。");
+  runTts(pick);
+};
+// ---- 読みのチェック（Gemini に音声を聞かせる）。結果はスライドの行の下に出し、辞書の登録・読みの修正へ進める ----
+let PLAYER = null, PLAYING = null;
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-play-src]");
+  if (!b) return;
+  if (PLAYING === b) { PLAYER.pause(); return; }
+  if (PLAYER) PLAYER.pause();
+  PLAYER = new Audio(b.dataset.playSrc);
+  const label = b.textContent;
+  const a = PLAYER;
+  PLAYING = b;
+  b.classList.add("on");
+  b.textContent = "■ 停止";
+  // 鳴っている間だけ、行の下にシークバー（つまみを動かすとその位置から）
+  const row = b.closest(".item") || b.parentNode;
+  const bar = document.createElement("div");
+  bar.className = "seek";
+  bar.innerHTML = `<input type="range" min="0" max="1000" value="0" step="1"><span class="t">0:00 / 0:00</span>`;
+  row.insertBefore(bar, row.querySelector(".rc"));
+  const rng = bar.querySelector("input"), tm = bar.querySelector(".t");
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  let drag = false;
+  const show = () => {
+    const d = a.duration || 0;
+    if (!drag && d) rng.value = Math.round(a.currentTime / d * 1000);
+    tm.textContent = `${mmss(drag && d ? rng.value / 1000 * d : a.currentTime)} / ${mmss(d)}`;
+  };
+  a.ontimeupdate = a.onloadedmetadata = show;
+  rng.oninput = () => { drag = true; show(); };
+  rng.onchange = () => { if (a.duration) a.currentTime = rng.value / 1000 * a.duration; drag = false; show(); };
+  const done = () => { b.classList.remove("on"); b.textContent = label; bar.remove(); if (PLAYING === b) PLAYING = null; };
+  a.onended = a.onpause = done;
+  a.play().catch(done);
+});
+function rcTag(x) {
+  const r = (TTS.readCheck || {})[String(x.n)];
+  if (!r) return x.done ? `<span class="tag">読み未チェック</span>` : "";
+  if (r.stale) return `<span class="tag old" title="音声を作り直したので、前のチェック結果は古くなりました">チェックは前の音声</span>`;
+  if (r.error) return `<span class="tag warn">読みの確認未完了</span>`;
+  if (!r.issues.length) return `<span class="tag ok">読み OK</span>`;
+  return `<span class="tag warn">読み ${r.issues.length}件</span>`;
+}
+function rcRow(x) {
+  const r = (TTS.readCheck || {})[String(x.n)];
+  if (r && !r.stale && r.error) return `<div class="rc">⚠ 読みを確認できませんでした：${esc(r.error)}</div>`;
+  if (!r || r.stale || !r.issues.length) return "";
+  return `<div class="rc">⚠ 読みのチェック：${r.issues.length}件<ul>${r.issues.map((i) => `<li>「${esc(i.word)}」
+      正しい読み <b>${esc(i.expected)}</b> ／ 聞こえた読み <b>${esc(i.heard)}</b>${i.note ? `（${esc(i.note)}）` : ""}
+      <button class="ghost small" data-rc-dict="${esc(i.word)}" data-rc-to="${esc(i.expected)}">辞書に登録</button>
+      <button class="ghost small" data-tts-read="${x.n}">このスライドの読みを直す</button>
+      ${i.sentence ? `<div class="snt">${esc(i.sentence)}</div>` : ""}</li>`).join("")}</ul></div>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-rc-dict]");
+  if (!b) return;
+  DICT = [...readDict(), { from: b.dataset.rcDict, to: b.dataset.rcTo }];
+  renderDict();
+  $("ttsDictBox").open = true;
+  $("ttsDictBox").scrollIntoView({ behavior: "smooth", block: "center" });
+  toast(`読み替え辞書に「${b.dataset.rcDict} → ${b.dataset.rcTo}」を足しました。必要なら直してから「辞書を保存」を押し、そのスライドの音声を作り直してください。`);
+});
+const rcYen = (items) => {
+  const sec = items.reduce((a, x) => a + (x.seconds || 0), 0);
+  return Math.max(1, Math.round((sec * 32 * 1.0 / 1e6 + items.length * 400 * 2.5 / 1e6) * 150));
+};
+async function startReadCheck(items, label) {
+  if (!items.length) return toast("チェックできる音声がありません（先に音声を作ってください）。");
+  const sec = items.reduce((a, x) => a + (x.seconds || 0), 0);
+  if (!await ask({ service: "Google Gemini", title: "音声の読みをチェックします", yen: rcYen(items),
+                   rows: [["対象", `${label}（${items.length}枚）`], ["音声の長さ", `約${Math.max(1, Math.round(sec / 60))}分`]],
+                   ok: "チェックする" })) return;
+  runJob({ kind: "readCheck", dir: PROJ.dir, name: $("ttsName").value.trim(), script: $("ttsScript").value,
+           only: items.map((x) => x.n) }, "音声の読みのチェック");
+  JOB.onDone = () => loadTts();
+}
+$("btnReadCheck").onclick = () => {
+  const picked = [...document.querySelectorAll("[data-tts-pick]:checked")].map((cb) => Number(cb.dataset.ttsPick));
+  const items = TTS.items.filter((x) => x.kind !== "silent" && x.audio && (!picked.length || picked.includes(x.n)));
+  startReadCheck(items, picked.length ? "チェックしたスライド" : "全部のスライド");
+};
+// 音声を作ったら、まだ読みのチェックをしていないスライドを数えて、次にチェックするよう案内する
+function renderRcNext(flash) {
+  const box = $("rcNext");
+  if (!TTS) { box.hidden = true; return; }
+  const rc = TTS.readCheck || {};
+  const todo = TTS.items.filter((x) => x.kind !== "silent" && x.audio && x.done && (!rc[String(x.n)] || rc[String(x.n)].stale || rc[String(x.n)].error));
+  const issues = Object.values(rc).filter((r) => !r.stale).reduce((a, r) => a + r.issues.length, 0);
+  if (!todo.length) {
+    box.hidden = !issues;
+    box.innerHTML = issues ? `⚠ 読みのチェックで <b>${issues}件</b> 気になる所があります。下のスライドの「⚠ 読みのチェック」を見て、辞書に登録するか読みを直してください。` : "";
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = `<span>次は <b>読みのチェック</b>：まだチェックしていない音声が <b>${todo.length}枚</b> あります${C(`（約${rcYen(todo)}円）`)}。
+    一日（いちにち／ついたち）のような読み違いを探します。</span>
+    <button class="small" id="btnRcNext">この${todo.length}枚の読みをチェック</button>`;
+  $("btnRcNext").onclick = () => startReadCheck(todo, "まだチェックしていない音声");
+  if (flash) { box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash"); box.scrollIntoView({ behavior: "smooth", block: "center" }); }
+}
+
+$("btnTtsExport").onclick = async () => {
+  await saveTtsSettings(true);
+  runJob({ kind: "ttsExport", dir: PROJ.dir, name: $("ttsName").value.trim(), script: $("ttsScript").value }, "動画用に書き出す");
+};
+
+// ---- 台本の確認・修正（手直しと AI への指示） ----
+let ED = null;     // {path, slides:[{n, kind, text, ...}], orig:{n: text}}
+const KIND_JA = { title: "タイトル", chapter: "章扉", dialogue: "対話", content: "本文" };
+const CHARS_PER_SEC = 7;
+
+async function openScriptEditor(path) {
+  if (ED && ED.path !== path && edDirty().length && !confirm("保存していない修正があります。破棄して別の台本を開きますか？")) return;
+  const d = await api(`/api/script?path=${encodeURIComponent(path)}`);
+  ED = { path, slides: d.slides, orig: Object.fromEntries(d.slides.map((x) => [x.n, x.text])) };
+  CARRY.script = path; saveCarry();
+  renderScriptEditor();
+  $("scriptEditor").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function edDirty() { return ED ? ED.slides.filter((x) => x.text !== ED.orig[x.n]) : []; }
+function speakChars(x) {
+  const body = x.kind === "dialogue" ? x.text.split("\n").slice(1).map((l) => l.replace(/^[^：:]{1,12}[：:]/, "")).join("") : x.text;
+  return body.replace(/\s/g, "").length;
+}
+function edMeta(x) {
+  const c = speakChars(x);
+  const sents = x.kind === "content" ? (x.text.match(/。/g) || []).length : 0;
+  return x.kind === "content" || x.kind === "dialogue"
+    ? `${sents ? `${sents}文・` : ""}${c}字・約${Math.round(c / CHARS_PER_SEC)}秒` : "";
+}
+function renderScriptEditor() {
+  const box = $("scriptEditor");
+  if (!ED) { box.hidden = true; return; }
+  box.hidden = false;
+  const total = ED.slides.reduce((t, x) => t + (["content", "dialogue"].includes(x.kind) ? speakChars(x) : 0), 0);
+  const dirty = edDirty().length;
+  box.innerHTML = `
+    <div class="ed-head"><h4>台本の確認・修正：${esc(relName(ED.path))}</h4>
+      <span class="note" id="edTotal">${ED.slides.length}枚・ナレーション約${Math.round(total / CHARS_PER_SEC / 60 * 10) / 10}分</span>
+      <span class="spacer"></span>
+      <span class="note" id="edDirty">${dirty ? `未保存の修正 ${dirty}枚` : ""}</span>
+      <button class="ghost small" id="edReload">読み直す</button>
+      <button class="small" id="edSave" ${dirty ? "" : "disabled"}>保存</button>
+      <button class="ghost small" id="edClose">閉じる</button></div>
+    <div class="ai-box">
+      <textarea id="edAsk" rows="2" placeholder="AI への指示（例：スライド4をもっと短く／専門用語をやさしい言葉に／語尾を「です・ます」にそろえる）"></textarea>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button class="small" id="edAI">AI に直してもらう</button>
+        <span class="note">チェックしたスライドだけ（無ければ全部）</span></div></div>
+    ${ED.slides.map((x) => `
+      <div class="ed-slide k-${x.kind} ${x.text !== ED.orig[x.n] ? "dirty" : ""}" data-n="${x.n}">
+        <div class="ed-top"><input type="checkbox" data-pick-ed="${x.n}"><b>スライド${x.n}</b>
+          <span class="pk">${KIND_JA[x.kind] || x.kind}</span><span class="meta" data-meta="${x.n}">${edMeta(x)}</span>
+          ${x.text !== ED.orig[x.n] ? `<span class="fv">修正あり</span>` : ""}</div>
+        <textarea data-ed="${x.n}" rows="${Math.max(2, x.text.split("\n").length + Math.ceil(x.text.length / 70))}">${esc(x.text)}</textarea>
+      </div>`).join("")}`;
+  $("edClose").onclick = () => { if (!edDirty().length || confirm("保存していない修正を破棄して閉じますか？")) { ED = null; renderScriptEditor(); } };
+  $("edReload").onclick = () => { if (!edDirty().length || confirm("保存していない修正を破棄して読み直しますか？")) openScriptEditor(ED.path); };
+  $("edSave").onclick = saveScript;
+  $("edAI").onclick = reviseScript;
+}
+document.addEventListener("input", (e) => {
+  const ta = e.target.closest("textarea[data-ed]");
+  if (!ta || !ED) return;
+  const x = ED.slides.find((s) => String(s.n) === ta.dataset.ed);
+  x.text = ta.value;
+  ta.closest(".ed-slide").classList.toggle("dirty", x.text !== ED.orig[x.n]);
+  document.querySelector(`[data-meta="${x.n}"]`).textContent = edMeta(x);
+  const dirty = edDirty().length;
+  $("edDirty").textContent = dirty ? `未保存の修正 ${dirty}枚` : "";
+  $("edSave").disabled = !dirty;
+});
+async function saveScript() {
+  const used = PROJ.slideDirs.filter((d) => d.source === ED.path).length;
+  const tts = PROJ.checks.some((c) => c.script === ED.path && !c.issues.length);
+  if ((used || tts) && !confirm(`この台本から、${used ? `スライド（${used}件）` : ""}${used && tts ? "と" : ""}${tts ? "音声" : ""}をもう作っています。`
+      + "台本を変えると、それらは作り直しが必要になります（前の版は「台本の履歴」に残ります）。保存しますか？")) return;
+  try {
+    const r = await api("/api/scriptSave", { path: ED.path, slides: ED.slides.map((x) => ({ n: x.n, text: x.text })) });
+    if (!r.saved) return toast("変更はありませんでした。");
+    toast("保存しました。" + (r.warnings.length ? "\n注意：\n" + r.warnings.join("\n") : "") + `\n前の版：${baseName(r.backup)}`);
+    await openProject(PROJ.dir);
+    await openScriptEditor(ED.path);
+  } catch (e) { toast(e.message); }
+}
+async function reviseScript() {
+  const ask = $("edAsk").value.trim();
+  if (!ask) return toast("AI への指示を書いてください。");
+  const targets = [...document.querySelectorAll("input[data-pick-ed]:checked")].map((c) => Number(c.dataset.pickEd));
+  await runJob({ kind: "reviseScript", slides: ED.slides.map((x) => ({ n: x.n, text: x.text })), instruction: ask, targets },
+               "台本を AI で直す");
+  if (JOB) JOB.onDone = (j) => { if (j.status === "done" && j.result) showRevision(j.result); };
+}
+// 前後の違い：文（「。」と改行で区切る）ごとに、消えた文・増えた文に色を付ける
+function diffHtml(a, b) {
+  const sp = (t) => t.split(/(?<=。)|\n/).map((x) => x.trim()).filter(Boolean);
+  const A = sp(a), Bs = sp(b), setA = new Set(A), setB = new Set(Bs);
+  return [A.map((x) => setB.has(x) ? esc(x) : `<del>${esc(x)}</del>`).join("\n"),
+          Bs.map((x) => setA.has(x) ? esc(x) : `<ins>${esc(x)}</ins>`).join("\n")];
+}
+function showRevision(r) {
+  if (!r.changes.length) return toast("AI からの修正案はありませんでした。" + (r.note ? "\n" + r.note : ""));
+  modal("AI の修正案", `
+    ${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}
+    ${r.warnings && r.warnings.length ? `<p class="issue">注意：${r.warnings.map(esc).join("／")}</p>` : ""}
+    ${r.changes.map((c, i) => { const [a, b] = diffHtml(c.before, c.after); return `
+      <div class="diff-item"><label class="chk" style="color:var(--ink)"><input type="checkbox" data-adopt="${i}" checked>
+        <b>スライド${c.n}</b>　この案を使う</label>
+        <div class="diff" style="margin-top:6px"><div><div class="note">前</div><pre>${a}</pre></div><div><div class="note">後</div><pre>${b}</pre></div></div>
+      </div>`; }).join("")}
+    <div class="row" style="justify-content:flex-end"><button class="ghost" id="rvNo">使わない</button><button id="rvYes">選んだ案を台本に入れる</button></div>`, true);
+  $("rvNo").onclick = closeModal;
+  $("rvYes").onclick = () => {
+    document.querySelectorAll("input[data-adopt]:checked").forEach((cb) => {
+      const c = r.changes[Number(cb.dataset.adopt)];
+      const x = ED.slides.find((s) => s.n === c.n);
+      if (x) x.text = c.after;
+    });
+    closeModal();
+    renderScriptEditor();
+    toast("台本に入れました。内容を確かめて「保存」を押してください。");
+  };
+}
+
+// 台本を直したあと：変わった本文スライドだけ AI で組み直し、タイトル・章扉・対話は台本からそのまま直す
+async function applyScriptChanges(sd) {
+  const ch = sd.scriptChanges;
+  const media = sd.slidesMedia || [];
+  const imgs = media.filter((m) => m.media !== "none").map((m) => m.n);
+  const vids = media.filter((m) => m.media === "video").map((m) => m.n);
+  const reImg = ch.content.filter((n) => imgs.includes(n));
+  const usd = reImg.length * ST.imageCost + ch.content.filter((n) => vids.includes(n)).length * ST.videoCost;
+  const rows = [];
+  if (ch.content.length) rows.push(["AI で組み直す", `本文スライド${ch.content.join("・")}（画像があれば作り直し）`]);
+  if (ch.changed.length > ch.content.length) rows.push(["そのまま直す", "タイトル・章扉・対話のスライド（費用なし）"]);
+  if (!await ask({ service: "OpenAI", title: "台本の変更をスライドに反映します", usd, rows,
+                   note: "ほかのスライドと画像・動画はそのまま使います。", ok: "反映する" })) return;
+  runJob({ kind: "slidesPartial", slidesJson: sd.slidesJson, imageSlides: imgs, videoSlides: vids, targets: ch.content,
+           review: $("chkReview").checked }, "台本の変更を反映");
+}
+
+// できたスライドの画像・動画を変えて作り直す（変えたスライドだけ。画像を足すスライドは AI で組み直す）
+function partialDialog(sd) {
+  const TYPE_JA = { title: "タイトル", chapter: "章扉", dialogue: "対話", content: "本文" };
+  modal(`画像・動画を変えて作り直す：${sd.name}`, `
+    <p class="note">スライドごとに「なし／画像／動画」を選んで「作り直す」を押してください。変えていないスライドの画像・動画はそのまま使います。<br>
+      画像を新しく入れるスライドは、画像の幅に合わせて AI が構成を組み直します（文章の中身は前回を元にします）。「構成も作り直す」にチェックしたスライドも組み直します。</p>
+    <div class="pick-list" style="max-height:52vh">${sd.slidesMedia.map((m) => {
+      const can = m.type === "title" || m.type === "content", canVideo = m.type === "content";
+      return `<label class="${m.media === "video" ? "on vid" : m.media === "image" ? "on" : can ? "" : "off"}">
+        ${can ? `<select data-pm="${m.n}" data-orig="${m.media}">
+          <option value="none" ${m.media === "none" ? "selected" : ""}>なし</option>
+          <option value="image" ${m.media === "image" ? "selected" : ""}>画像</option>
+          ${canVideo ? `<option value="video" ${m.media === "video" ? "selected" : ""}>動画</option>` : ""}</select>` : `<span class="pm"></span>`}
+        <span class="pn">スライド${m.n}</span><span class="pk">${TYPE_JA[m.type] || m.type}</span>
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.title)}</span>
+        ${m.type === "content" ? `<label class="chk" style="padding:0;border:0;background:none;flex:none"><input type="checkbox" data-pr="${m.n}">構成も作り直す</label>` : ""}
+      </label>`; }).join("")}</div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="note" id="pmCost"></span><button id="pmRun">作り直す</button></div>`, true);
+  const plan = () => {
+    const sel = [...document.querySelectorAll("select[data-pm]")];
+    const imgs = sel.filter((x) => x.value !== "none").map((x) => Number(x.dataset.pm));
+    const vids = sel.filter((x) => x.value === "video").map((x) => Number(x.dataset.pm));
+    const newImg = sel.filter((x) => x.value !== "none" && x.dataset.orig === "none").map((x) => Number(x.dataset.pm));
+    const newVid = sel.filter((x) => x.value === "video" && x.dataset.orig !== "video").map((x) => Number(x.dataset.pm));
+    const recompose = [...new Set([...newImg, ...[...document.querySelectorAll("input[data-pr]:checked")].map((c) => Number(c.dataset.pr))])];
+    const changed = sel.some((x) => x.value !== x.dataset.orig) || recompose.length;
+    return { imgs, vids, newImg, newVid, recompose, changed };
+  };
+  const update = () => {
+    const p = plan();
+    const reimg = p.recompose.filter((n) => p.imgs.includes(n)).length;      // 組み直したスライドの画像は作り直す
+    const usd = reimg * ST.imageCost + p.newVid.length * ST.videoCost;
+    $("pmCost").textContent = p.changed ? `組み直し ${p.recompose.length}枚・新しい画像 ${reimg}枚・新しい動画 ${p.newVid.length}本${C(`（約$${usd.toFixed(2)}）`)}` : "変更はありません";
+  };
+  document.querySelectorAll("select[data-pm], input[data-pr]").forEach((el) => el.addEventListener("change", update));
+  update();
+  $("pmRun").onclick = async () => {
+    const p = plan();
+    if (!p.changed) return toast("変更がありません。");
+    if (!await ask({ service: "OpenAI・Google", title: `スライド「${sd.name}」を作り直します`,
+                     rows: [["内容", $("pmCost").textContent]],
+                     note: "前の HTML・slides.json は上書きされます。", ok: "作り直す" })) return;
+    closeModal();
+    runJob({ kind: "slidesPartial", slidesJson: sd.slidesJson, imageSlides: p.imgs, videoSlides: p.vids, targets: p.recompose,
+             review: $("chkReview").checked }, "画像・動画を変えて作り直す");
+  };
+}
+
+// できたスライドに動画だけを足す
+function addVideosDialog(sd) {
+  modal(`動画を足す：${sd.name}`, `
+    <p class="note">画像のある本文スライドに、その画像を1コマ目にした8秒の動画を足します（Google Veo${C(`・1本 約$${ST.videoCost.toFixed(2)}`)}・数分）。
+      台本と画像は作り直しません。「動画あり」のスライドを選ぶと、画像はそのままで動画だけ作り直します。<br>
+      動きの欄を空にすると、そのスライドの台本（前後も参考に）から動きを書き直します。</p>
+    <div class="row" style="margin:6px 0"><button class="ghost small" id="avClear">選んだスライドの動きを空にする（台本から書き直す）</button></div>
+    <div class="pick-list">${sd.media.map((m) => `
+      <label class="${m.video ? "on vid" : ""}" style="flex-wrap:wrap">
+        <input type="checkbox" data-av="${m.n}" ${m.motion && !m.video ? "checked" : ""}>
+        <span class="pn">スライド${m.n}</span><span>${esc(m.label)}${m.video ? "（動画あり・作り直す）" : ""}</span>
+        <input data-avm="${m.n}" value="${esc(m.motion)}" placeholder="空欄なら台本から動きを書きます" style="flex-basis:100%;margin-top:4px">
+      </label>`).join("")}</div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="note" id="avCost"></span><button id="avRun">動画を作る</button></div>`, true);
+  const update = () => {
+    const n = document.querySelectorAll("input[data-av]:checked").length;
+    $("avCost").textContent = `${n}本` + C(`・約$${(n * ST.videoCost).toFixed(2)}`);
+  };
+  document.querySelectorAll("input[data-av]").forEach((cb) => cb.addEventListener("change", update));
+  update();
+  $("avClear").onclick = () => document.querySelectorAll("input[data-av]:checked").forEach((cb) => {
+    document.querySelector(`input[data-avm="${cb.dataset.av}"]`).value = "";
+  });
+  $("avRun").onclick = async () => {
+    const slides = [...document.querySelectorAll("input[data-av]:checked")].map((cb) => Number(cb.dataset.av));
+    if (!slides.length) return toast("動画にするスライドを選んでください。");
+    const motions = {};
+    slides.forEach((n) => { motions[n] = document.querySelector(`input[data-avm="${n}"]`).value.trim(); });
+    if (!await ask({ service: "Google Veo", title: `動画を ${slides.length}本 作ります`, usd: slides.length * ST.videoCost,
+                     rows: [["スライド", slides.join("・")], ["1本あたり", `約${Math.round(ST.videoCost * YEN_PER_USD)}円`]],
+                     note: "1本あたり数分かかります。", ok: "動画を作る" })) return;
+    closeModal();
+    runJob({ kind: "addVideos", slidesJson: sd.slidesJson, slides, motions, review: $("chkReview").checked }, "動画を足す");
+  };
+}
+
+// ---- テーマの見本（make_theme_samples.py で作った見本を見る・全部を見比べる） ----
+$("btnThemeSample").onclick = () => {
+  const f = (ST.themeSamples || {})[$("selTheme").value];
+  if (!f) return toast("このテーマの見本がまだありません（make_theme_samples.py を実行すると作れます）。");
+  previewSlides(f);
+};
+$("btnThemeGallery").onclick = () => {
+  const cur = $("selTheme").value, samples = ST.themeSamples || {};
+  modal("テーマを見比べる", `<p class="note">クリックするとそのテーマの見本を全部のスライドで見られます。「このテーマにする」でスライドのテーマに選びます。</p>
+    <div class="theme-gallery">${Object.entries(ST.themes).filter(([k]) => samples[k]).map(([k, v]) => `
+      <div class="theme-card ${k === cur ? "cur" : ""}" data-tsample="${esc(k)}">
+        <div class="thumbs"><div class="thumb"><iframe src="${fileUrl(samples[k])}" data-goto="1" tabindex="-1"></iframe></div>
+          <div class="thumb"><iframe src="${fileUrl(samples[k])}" data-goto="2" tabindex="-1"></iframe></div></div>
+        <div class="lbl"><span>${esc(v)}</span><button class="ghost small" data-tpick="${esc(k)}">このテーマにする</button></div>
+      </div>`).join("")}</div>`, true);
+  const fit = () => document.querySelectorAll(".theme-card .thumb").forEach((t) => { t.querySelector("iframe").style.transform = `scale(${t.clientWidth / 1920})`; });
+  fit(); setTimeout(fit, 50);
+  // 見本は章扉（2枚目）と本文（3枚目）を出す（タイトルは写真が全面なので、テーマの色の違いが分かりにくい）
+  document.querySelectorAll(".theme-card iframe[data-goto]").forEach((fr) => fr.addEventListener("load", () => {
+    const w = fr.contentWindow;
+    for (let i = 0; i < Number(fr.dataset.goto); i++) w.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight" }));
+  }));
+  $("modalBody").onclick = async (e) => {
+    const pick = e.target.closest("[data-tpick]");
+    if (pick) {
+      $("selTheme").value = pick.dataset.tpick;
+      $("selTheme").dispatchEvent(new Event("change"));
+      closeModal();
+      return toast(`テーマを「${ST.themes[pick.dataset.tpick]}」にしました（これから作るスライドに使います）。`);
+    }
+    const card = e.target.closest("[data-tsample]");
+    if (card) previewSlides(samples[card.dataset.tsample]);
+  };
+};
+
+function previewSlides(html) {
+  // スライドは 1920×1080 固定。その大きさで表示してから、枠の幅に合わせて丸ごと縮小する
+  modal(baseName(html), `<p class="note">スライドをクリックしてから、左右の矢印キーでページを送れます。</p>
+    <div class="stage16x9" id="pvStage"><iframe src="${fileUrl(html, Date.now())}" width="1920" height="1080"></iframe></div>`, true);
+  const st = $("pvStage"), fr = st.querySelector("iframe");
+  const fit = () => { fr.style.transform = `scale(${st.clientWidth / 1920})`; };
+  fit();
+  new ResizeObserver(fit).observe(st);
+  // 動画スライド：プレビューの中だけ、ファーストフレームの画像を動画に差し替えて再生する（ファイルは変えない）
+  fr.onload = () => {
+    const doc = fr.contentDocument;
+    if (!doc) return;
+    const dir = html.replace(/[\\/][^\\/]*$/, "");
+    doc.querySelectorAll("[data-video-slot]").forEach((slot) => {
+      if (slot.querySelector("video")) return;     // 動画を埋め込んだ HTML は、自分で再生する
+      const n = String(slot.dataset.videoSlot).padStart(2, "0");
+      const v = doc.createElement("video");
+      // 仕上げと同じ動き：既定は1回流してエンドフレームで止める
+      Object.assign(v, { src: fileUrl(`${dir}\\videos\\slide${n}.mp4`), autoplay: true, loop: ST.videoEnd === "loop",
+                         muted: true, playsInline: true });
+      v.style.cssText = "display:block;width:100%;height:100%;object-fit:cover";
+      const img = slot.querySelector("img");
+      if (img) img.replaceWith(v);
+    });
+  };
+}
+
+// ---- 作業 ----
+$("btnScript").onclick = () => runJob({ kind: "script", input: $("selTranscript").value }, "台本を作る");
+$("btnAll").onclick = () => runJob({ kind: "all", input: $("selTranscript").value, ...slideOpts() }, "台本からスライドまで");
+$("btnSlides").onclick = async () => {
+  const o = { kind: "slides", script: $("selScript").value, ...slideOpts() };
+  if (imgMode() === "pick") o.diagramSlides = diagramFor(o.script);
+  if (imgMode() === "pick" && $("selTaste").value !== "none") {
+    o.imageSlides = pickedFor(o.script);
+    o.videoSlides = videoFor(o.script);
+    if (!o.imageSlides.length && !confirm("画像を入れるスライドが選ばれていません。画像なしで作りますか？")) return;
+    if (o.videoSlides.length && !await ask({ service: "Google Veo", title: `動画を ${o.videoSlides.length}本 作ります`,
+        usd: ST.videoCost * o.videoSlides.length,
+        rows: [["スライド", o.videoSlides.join("・")], ["1本あたり", `約${Math.round(ST.videoCost * YEN_PER_USD)}円`]],
+        note: "画像とは別にかかります。1本あたり数分かかります。", ok: "スライドと動画を作る" })) return;
+  }
+  runJob(o, "スライドを作る");
+};
+function slideOpts() {
+  return { theme: $("selTheme").value, imageTaste: $("selTaste").value, maxImages: Number($("numMax").value),
+           telop: $("chkTelop").checked, review: $("chkReview").checked, outName: $("outName").value.trim() };
+}
+
+async function runJob(body, title) {
+  if (JOB) return toast("作業中です。終わってから実行してください。");
+  if (PROJ && !body.project) body.project = PROJ.dir;
+  const r = await api("/api/run", body);
+  JOB = { id: r.id, next: 0, title, kind: body.kind };
+  $("next1").hidden = $("next2").hidden = true;
+  $("logbar").hidden = false;
+  $("logbar").classList.remove("folded");
+  $("log").textContent = "";
+  $("jobTitle").textContent = title;
+  setButtons(true);
+  pollJob();
+}
+function setButtons(busy) {
+  for (const id of ["btnScript", "btnAll", "btnSlides"]) $(id).disabled = busy || (id === "btnSlides" ? !PROJ?.scripts.length : !PROJ?.transcripts.length);
+}
+
+async function pollJob() {
+  if (!JOB) return;
+  let j;
+  try { j = await api(`/api/job?id=${JOB.id}&since=${JOB.next}`); }
+  catch (e) { setTimeout(pollJob, 2000); return; }
+  if (j.logs.length) {
+    $("log").textContent += j.logs.join("\n") + "\n";
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+  JOB.next = j.next;
+  $("jobStatus").textContent = { queued: `順番待ち（${j.position || 1}番目）`, running: "実行中…", review: "画像の確認待ち",
+                                 done: "完了", error: "エラー" }[j.status];
+  if (j.status === "review") showReview(j);
+  else if (REVIEW_OPEN) closeModal();
+  if (j.status === "done" || j.status === "error") {
+    const done = JOB; JOB = null;
+    setButtons(false);
+    const r = j.status === "done" && j.result ? j.result : {};
+    // できたファイルを次の工程へ引き継ぐ
+    if (r.script) CARRY.script = r.script;
+    if (r.html && done.kind !== "tasteTest") CARRY.slideDir = r.outDir;
+    if (PROJ) await openProject(PROJ.dir);
+    refreshCosts();
+    if (TAB === "v") loadTts();
+    if (PROJ && (r.script || r.outDir) && done.kind !== "tasteTest") {
+      fixCarry();
+      if (r.outDir) CARRY.timeline = matchTimeline(slideOf(CARRY.slideDir)) || CARRY.timeline;
+      renderProject(); renderCarry(); saveCarry();
+      showNext(done.kind, r);
+    }
+    if (r.html && done.kind !== "tasteTest") previewSlides(r.html);
+    if (done.kind === "finish" && r.outDir) openPath(r.outDir);
+    if (done.onDone) done.onDone(j);
+    return;
+  }
+  setTimeout(pollJob, 1000);
+}
+// 作業が終わったら「次へ」を出す
+function showNext(kind, r) {
+  if (kind === "script") {
+    $("next1").innerHTML = `<span>✓ 完成台本ができました：<b>${esc(relName(r.script))}</b></span>
+      <button data-act="toSlides" data-path="${esc(r.script)}">スライド作成へ →</button>`;
+    $("next1").hidden = false;
+  } else if (r.outDir) {
+    const box = kind === "all" ? "next1" : "next2";
+    const tl = matchTimeline(slideOf(r.outDir));
+    $(box).innerHTML = `<span>✓ スライドができました：<b>${esc(relName(r.outDir))}</b>
+      ${tl ? "" : "<br><span class='note'>次に MiniMax TTS UI で、同じ完成台本から音声と timeline.json を作ってください（無くても html2video は開けます）</span>"}</span>
+      <button data-act="toVideo" data-path="${esc(r.outDir)}">html2video へ →</button>`;
+    $(box).hidden = false;
+  }
+}
+$("btnLogToggle").onclick = () => {
+  $("logbar").classList.toggle("folded");
+  $("btnLogToggle").textContent = $("logbar").classList.contains("folded") ? "ひらく" : "たたむ";
+};
+
+// ---- 画像の確認 ----
+let REVIEW_OPEN = false;
+// 確認画面：そのスライドの台本（見出しとナレーション）を画像の下に出す
+function rvScript(it) {
+  const sc = it.script || {};
+  if (!sc.head && !sc.text) return "";
+  return `<div class="rv-script">${sc.head ? `<b>${esc(sc.head)}</b>` : ""}${sc.text ? `<div>${esc(sc.text)}</div>` : ""}</div>`;
+}
+function showReview(j) {
+  const items = j.review.items;
+  if (j.review.kind === "video") return showVideoReview(j);
+  const html = `<p class="note">気になる画像は「作り直す」か「アイコンにする」を選んで、最後に「この内容で続ける」を押してください。
+    場面の説明を書き換えてから「作り直す」を押すと、その場面で作り直します${C("（1枚 約$0.015）")}。
+    ${items.some((i) => i.forVideo) ? "「動画のファーストフレーム」の画像は、このあと動かして動画にします（動きの始まりの姿になっているか見てください）。" : ""}</p>
+    ${j.review.cast ? `<p class="note">登場人物：${esc(j.review.cast)}</p>` : ""}
+    <div class="review-grid">${items.map((it) => `
+      <div class="review-item">
+        ${it.mode !== "icon" && it.file ? `<img src="${fileUrl(it.file, it.v)}">` : `<div class="ph">アイコン：${esc(it.icon || "users")}</div>`}
+        <div class="scene"><b>スライド${it.n}</b>（${esc(it.aspect)}）${it.forVideo ? `<span class="fv">動画のファーストフレーム</span>` : ""}</div>
+        ${rvScript(it)}
+        <textarea class="scene-edit" data-scene="${it.n}" rows="2" ${it.busy ? "disabled" : ""}>${esc(it.scene)}</textarea>
+        ${it.busy ? `<span class="note">作り直し中…</span>` : `
+          <button class="small" data-rv="redo" data-n="${it.n}">作り直す</button>
+          ${it.mode === "icon" ? (it.file ? `<button class="ghost small" data-rv="image" data-n="${it.n}">画像に戻す</button>` : "")
+                               : `<button class="ghost small" data-rv="icon" data-n="${it.n}">アイコンにする</button>`}`}
+      </div>`).join("")}</div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button data-rv="done">この内容で続ける</button></div>`;
+  const key = JSON.stringify(items.map((i) => [i.n, i.mode, i.v, i.busy, i.scene]));
+  if (REVIEW_OPEN && $("modalBody").dataset.key === key) return;
+  modal("画像の確認", html, true);
+  $("modalBody").dataset.key = key;
+  REVIEW_OPEN = true;
+}
+function showVideoReview(j) {
+  const items = j.review.items;
+  const html = `<p class="note">動画を再生して確かめてください。気になる動画は、動きの説明を書き換えて「作り直す」（${C(`1本 約$${ST.videoCost.toFixed(2)}・`)}数分）、
+    または「画像のままにする」を選び、最後に「この内容で続ける」を押してください。</p>
+    <div class="review-grid">${items.map((it) => `
+      <div class="review-item">
+        ${it.mode === "video" && it.video ? `<video src="${fileUrl(it.video, it.v)}" controls loop muted playsinline></video>`
+          : it.file ? `<img src="${fileUrl(it.file)}">` : `<div class="ph">画像</div>`}
+        ${rvScript(it)}
+        <div class="scene"><b>スライド${it.n}</b>（${it.mode === "video" ? "動画" : "画像のまま"}）動き：</div>
+        <textarea class="scene-edit" data-scene="${it.n}" rows="2" ${it.busy ? "disabled" : ""}>${esc(it.scene)}</textarea>
+        ${it.busy ? `<span class="note">作り直し中…（数分かかります）</span>` : `
+          <button class="small" data-rv="redo" data-n="${it.n}">作り直す</button>
+          ${it.mode === "video" ? `<button class="ghost small" data-rv="icon" data-n="${it.n}">画像のままにする</button>`
+                                : `<button class="ghost small" data-rv="image" data-n="${it.n}">動画に戻す</button>`}`}
+      </div>`).join("")}</div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button data-rv="done">この内容で続ける</button></div>`;
+  const key = "v" + JSON.stringify(items.map((i) => [i.n, i.mode, i.v, i.busy, i.scene]));
+  if (REVIEW_OPEN && $("modalBody").dataset.key === key) return;
+  modal("動画の確認", html, true);
+  $("modalBody").dataset.key = key;
+  REVIEW_OPEN = true;
+}
+$("modalBody").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-rv]");
+  if (!b || !JOB) return;
+  b.disabled = true;
+  const ta = document.querySelector(`textarea[data-scene="${b.dataset.n}"]`);
+  await api("/api/review", { id: JOB.id, action: b.dataset.rv, n: Number(b.dataset.n || 0), scene: ta ? ta.value : null })
+    .catch((err) => toast(err.message));
+  if (b.dataset.rv === "done") closeModal();
+});
+
+// ---- モーダル ----
+// 書き出した動画をスタジオの中で再生する（離れた PC からでも見られる。閉じると止まる）
+function watchVideo(path) {
+  modal(baseName(path), `<video class="watch-video" controls autoplay playsinline src="${esc(fileUrl(path, Date.now()))}"></video>`, true);
+}
+function modal(title, html, wide) {
+  $("modalTitle").textContent = title;
+  $("modalBody").innerHTML = html;
+  $("modalBody").dataset.key = "";
+  $("modalBox").classList.toggle("wide", !!wide);
+  $("modal").hidden = false;
+}
+function closeModal() { $("modal").hidden = true; $("modalBody").innerHTML = ""; $("modalBody").onclick = $("modalBody").onchange = null; REVIEW_OPEN = false; }
+$("modalClose").onclick = () => { if (!REVIEW_OPEN) closeModal(); else toast("「この内容で続ける」を押して確認を終えてください。"); };
+
+// ---- 設定 ----
+$("btnSettings").onclick = () => {
+  const c = ST.connections;
+  const conn = (role, cur) => Object.entries(c).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(v.label)}</option>`).join("");
+  const keyRows = Object.entries(c).map(([k, v]) => `
+    <label>${esc(v.label)} のキーファイル</label>
+    <div><input data-k="${k}" data-f="keyFile" value="${esc(v.keyFile)}" style="width:100%"><span class="note">${v.keyOk ? "✓ ファイルあり" : "✕ ファイルがありません"}</span></div>
+    ${k === "custom" ? `<label>カスタムの接続先URL</label><input data-k="custom" data-f="baseUrl" value="${esc(v.baseUrl)}">` : ""}`).join("");
+  const admin = IS_ADMIN();
+  modal("設定", (admin ? `
+    <div class="sec">テキスト（台本・スライドの構成）</div>
+    <div class="form-grid">
+      <label>API</label><select id="sTextConn">${conn("text", ST.textConnection)}</select>
+      <label>モデル</label><input id="sTextModel" list="dlText" value="${esc(c[ST.textConnection].model)}">
+    </div>
+    <div class="sec">画像</div>
+    <div class="form-grid">
+      <label>API</label><select id="sImgConn">${conn("image", ST.imageConnection)}</select>
+      <label>モデル</label><input id="sImgModel" list="dlImg" value="${esc(c[ST.imageConnection].imageModel)}">
+    </div>
+    <datalist id="dlText"></datalist><datalist id="dlImg"></datalist>` : `<p class="note">API キー・接続先・フォルダの場所は、管理者だけが変えられます。</p>`) + `
+    <div class="sec">動画（Google Veo・Gemini のキーを使います）</div>
+    <div class="form-grid">
+      <label>モデル</label><select id="sVidModel">${Object.entries(ST.videoModels).map(([k, v]) =>
+        `<option value="${k}" ${k === ST.videoModel ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+      <label>画質</label><select id="sVidRes"><option value="720p" ${ST.videoResolution === "720p" ? "selected" : ""}>720p</option>
+        <option value="1080p" ${ST.videoResolution === "1080p" ? "selected" : ""}>1080p</option></select>
+      <label>動画が終わったら</label><select id="sVidEnd">${Object.entries(ST.videoEndModes).map(([k, v]) =>
+        `<option value="${k}" ${k === ST.videoEnd ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+    </div>
+    ${admin ? `<div class="sec">APIキー（キーを1行書いたテキストファイルの場所）</div>
+    <div class="form-grid">${keyRows}</div>
+    <div class="sec">作品フォルダ</div>
+    <div class="form-grid"><label>一覧の起点</label><input id="sRoot" value="${esc(ST.root)}">
+      <label>BGM のフォルダ</label><input id="sBgmDir" value="${esc(ST.bgmDir)}">
+      <label>prproj のテンプレート</label><div><input id="sPrTemplate" value="${esc(ST.premiereTemplate)}" style="width:100%">
+        <span class="note">「Premiere プロジェクトも作る」で使う空のプロジェクト。空にすると同梱のもの（Premiere 26.2）に戻します</span></div>
+      <label>MiniMax のキーファイル</label><div><input id="sTtsKey" value="${esc(ST.ttsKeyFile)}" style="width:100%">
+        <span class="note">今のキー：${esc(ST.ttsKeySource)}（ファイルが無ければ環境変数 MINIMAX_API_KEY を使います）</span></div></div>` : ""}
+    <div class="row" style="justify-content:flex-end;margin-top:16px"><button id="sSave">保存</button></div>`);
+  $("sSave").onclick = async () => {        // ゲスト：動画の設定だけ
+    ST = await api("/api/settings", { videoModel: $("sVidModel").value, videoResolution: $("sVidRes").value, videoEnd: $("sVidEnd").value });
+    closeModal();
+  };
+  if (!admin) return;
+  const fillDl = () => {
+    $("dlText").innerHTML = c[$("sTextConn").value].models.map((m) => `<option value="${esc(m.split("（")[0])}">`).join("");
+    $("dlImg").innerHTML = c[$("sImgConn").value].imageModels.map((m) => `<option value="${esc(m)}">`).join("");
+  };
+  fillDl();
+  $("sTextConn").onchange = () => { $("sTextModel").value = c[$("sTextConn").value].model; fillDl(); };
+  $("sImgConn").onchange = () => { $("sImgModel").value = c[$("sImgConn").value].imageModel; fillDl(); };
+  $("sSave").onclick = async () => {
+    const conns = {};
+    document.querySelectorAll("[data-k]").forEach((el) => { (conns[el.dataset.k] ||= {})[el.dataset.f] = el.value; });
+    (conns[$("sTextConn").value] ||= {}).model = $("sTextModel").value;
+    (conns[$("sImgConn").value] ||= {}).imageModel = $("sImgModel").value;
+    const rootChanged = $("sRoot").value !== ST.root;
+    ST = await api("/api/settings", { textConnection: $("sTextConn").value, imageConnection: $("sImgConn").value,
+                                      connections: conns, root: $("sRoot").value,
+                                      videoModel: $("sVidModel").value, videoResolution: $("sVidRes").value,
+                                      videoEnd: $("sVidEnd").value, bgmDir: $("sBgmDir").value, ttsKeyFile: $("sTtsKey").value,
+                                      premiereTemplate: $("sPrTemplate").value.trim() === ST.premiereTemplateDefault ? "" : $("sPrTemplate").value.trim() });
+    renderConn(); closeModal();
+    if (rootChanged) changeRoot(await api("/api/setRoot", { root: ST.root }));
+  };
+};
+
+// ---- 画像テイスト ----
+let TASTES = null, TSEL = null;
+$("btnTastes").onclick = () => {
+  TASTES = JSON.parse(JSON.stringify(ST.tasteDefs));
+  TSEL = Object.keys(TASTES)[0];
+  modal("画像テイスト", `<div class="taste-wrap">
+    <div><ul class="taste-list" id="tList"></ul>
+      <div class="row"><button class="ghost small" id="tAdd">追加</button><button class="ghost small" id="tDup">複製</button><button class="ghost small" id="tDel">削除</button></div>
+      <button id="tSave" style="width:100%;margin-top:10px">保存</button></div>
+    <div>
+      <div class="form-grid">
+        <label>表示名</label><input id="tLabel">
+        <label>画風の指示</label><textarea id="tStyle" rows="5"></textarea>
+        <label></label><label class="chk" style="color:var(--ink)"><input type="checkbox" id="tPal"> テーマの色に合わせる（外すと自然な色。実写向け）</label>
+      </div>
+      <div class="sec">試し生成</div>
+      <div class="form-grid">
+        <label>場面</label><input id="tScene" value="オフィスの打ち合わせスペースで、先輩と後輩が机を挟んで穏やかに話している">
+        <label>登場人物</label><input id="tCast" value="先輩：30代女性、紺のカーディガン／後輩：20代男性、白いシャツ">
+        <label>比率</label><select id="tAspect"><option value="wide">横長</option><option value="square">正方形</option><option value="tall">縦長</option></select>
+      </div>
+      <div class="row"><button class="small" id="tTry">このテイストで試す</button><button class="ghost small" id="tRedo">作り直す</button>
+        <span class="note">画像のAPIで1枚生成します${C("（費用がかかります）")}</span></div>
+      <div id="tSample"></div>
+    </div></div>`, true);
+  renderTastes();
+  const commit = () => { const t = TASTES[TSEL]; t.label = $("tLabel").value; t.style = $("tStyle").value;
+    if ($("tPal").checked) delete t.usePalette; else t.usePalette = false; renderTasteList(); };
+  ["tLabel", "tStyle"].forEach((id) => $(id).addEventListener("input", commit));
+  $("tPal").addEventListener("change", commit);
+  $("tAdd").onclick = () => { const k = newKey(); TASTES[k] = { label: "新しいテイスト", style: "" }; TSEL = k; renderTastes(); };
+  $("tDup").onclick = () => { const k = newKey(); TASTES[k] = { ...TASTES[TSEL], label: TASTES[TSEL].label + "（コピー）" }; TSEL = k; renderTastes(); };
+  $("tDel").onclick = () => { if (Object.keys(TASTES).length <= 1) return; if (!confirm("削除しますか？")) return;
+    delete TASTES[TSEL]; TSEL = Object.keys(TASTES)[0]; renderTastes(); };
+  $("tSave").onclick = async () => { ST = await api("/api/tastes", { tastes: TASTES }); fillSlideOptions(); toast("保存しました"); };
+  const tryGen = (redo) => runJob({ kind: "tasteTest", key: TSEL, taste: TASTES[TSEL], scene: $("tScene").value,
+      cast: $("tCast").value, aspect: $("tAspect").value, theme: $("selTheme").value, redo }, "画像テイストの試し生成")
+    .then(() => { JOB.onDone = (j) => { if (j.result) $("tSample").innerHTML = `<img class="sample" src="${fileUrl(j.result.file, j.result.v)}">`; }; });
+  $("tTry").onclick = () => tryGen(false);
+  $("tRedo").onclick = () => tryGen(true);
+};
+function newKey() { let n = 1; while (TASTES[`custom${n}`]) n++; return `custom${n}`; }
+function renderTasteList() {
+  $("tList").innerHTML = Object.entries(TASTES).map(([k, v]) => `<li data-k="${k}" class="${k === TSEL ? "sel" : ""}">${esc(v.label || "（名前なし）")}</li>`).join("");
+}
+function renderTastes() {
+  renderTasteList();
+  const t = TASTES[TSEL];
+  $("tLabel").value = t.label; $("tStyle").value = t.style; $("tPal").checked = t.usePalette !== false;
+  $("tSample").innerHTML = "";
+}
+document.addEventListener("click", (e) => {
+  const li = e.target.closest("#tList li[data-k]");
+  if (li) { TSEL = li.dataset.k; renderTastes(); }
+});
+
+// ---- html2video / SkitScope（引き継いだファイルを自動で読み込ませる） ----
+async function fetchFile(path, type) {
+  const r = await fetch(fileUrl(path));
+  if (!r.ok) throw new Error(`読み込めません：${baseName(path)}`);
+  return new File([await r.blob()], baseName(path), { type: type || r.headers.get("Content-Type") || "" });
+}
+function putFile(doc, inputId, file) {
+  const input = doc.getElementById(inputId);
+  if (!input) throw new Error(`ツールの入力欄（${inputId}）が見つかりません`);
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  input.files = dt.files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+// ツールを開いてファイルを読み込ませる。引き継ぎが前回と同じなら開き直さない（編集中の内容を消さないため）
+function loadTool(frame, status, name, key, slot, force, onload) {
+  if (!key) { $(status).textContent = "読み込むファイルがありません"; return; }
+  if (!force && LOADED[slot] === key) return;
+  LOADED[slot] = key;
+  $(status).textContent = "読み込み中…";
+  const fr = $(frame);
+  fr.onload = async () => {
+    try {      // 見た目だけスタジオに合わせる（並びは変えない）
+      const doc = fr.contentDocument, link = doc.createElement("link");
+      link.rel = "stylesheet"; link.href = `/static/skin_${slot}.css`;
+      doc.head.appendChild(link);
+    } catch (e) {}
+    try { await onload(fr.contentWindow, fr.contentDocument); $(status).textContent = "ファイルを読み込みました"; }
+    catch (e) { $(status).textContent = "自動読み込みに失敗：" + e.message; }
+  };
+  fr.src = `/tools/${name}/index.html?studio=1`;     // スタジオの中：前回の編集の復元などはしない
+}
+// ファイルをサーバーに送る。トンネル（Cloudflare）は1回100MBまでなので、50MBずつに分けて送る
+const CHUNK = 50 * 1024 * 1024;
+async function uploadFile(blob, dest, onProgress) {
+  const parts = Math.max(1, Math.ceil(blob.size / CHUNK));
+  const uid = Math.random().toString(36).slice(2, 12);
+  for (let i = 0; i < parts; i++) {
+    const r = await fetch(`/api/upload?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(dest)}&part=${i}&parts=${parts}&uid=${uid}`,
+                          { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob.slice(i * CHUNK, (i + 1) * CHUNK) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    if (onProgress) onProgress(i + 1, parts);
+    if (i + 1 === parts) return j;           // 最後：保存した場所（別の名前にしたときは note に理由）
+  }
+}
+// 書き出した MP4 を 動画素材\ に保存する
+async function saveMaterial(blob, name, status) {
+  const dest = `${PROJ.dir}\\動画素材\\${name.replace(/[\\/:*?"<>|]/g, "_")}`;
+  $(status).textContent = "書き出した動画を「動画素材」に保存中…";
+  try {
+    const res = await uploadFile(blob, dest, (i, n) => { if (n > 1) $(status).textContent = `書き出した動画を「動画素材」に保存中…（${i}/${n}）`; });
+    $(status).textContent = res && res.note ? `⚠ ${res.note}（6 仕上げで使えます）`
+      : `「動画素材\\${baseName(dest)}」に保存しました（6 仕上げで使えます）`;
+    if (res && res.note) toast(res.note);
+    PROJ = await api(`/api/project?dir=${encodeURIComponent(PROJ.dir)}`);
+    fixCarry(); renderProject();
+  } catch (e) {
+    $(status).textContent = "動画素材への保存に失敗：" + e.message + "（ツールのダウンロードで保存してください）";
+  }
+}
+// html2video：完成するとダウンロードのリンクに動画が入る → それを拾う
+function hookH2VExport(win, doc, sd) {
+  const link = doc.getElementById("downloadLink");
+  if (!link) return;
+  let last = "";
+  new win.MutationObserver(async () => {
+    const href = link.getAttribute("href") || "";
+    if (!href.startsWith("blob:") || href === last) return;
+    last = href;
+    const blob = await (await win.fetch(href)).blob();
+    await saveMaterial(blob, `スライド_${sd.name.replace(/[\\/]/g, "_")}.mp4`, "h2vStatus");
+    const still = win.__h2vStillSlides || [];
+    if (still.length) {        // アニメが写っていないスライドがある（書き出し中に窓が隠れていたときなど）
+      const msg = `⚠ スライド${still.join("・")}でアニメーションが写っていない可能性があります。窓を前に出したまま、もう一度書き出してください。`;
+      $("h2vStatus").textContent = msg;
+      toast(msg);
+    }
+  }).observe(link, { attributes: true, attributeFilter: ["href"] });
+}
+// SkitScope：MP4 の保存ダイアログの代わりに、動画素材へ保存する（プロジェクト保存などはそのまま）
+function hookSkitExport(win, d) {
+  const orig = win.showSaveFilePicker ? win.showSaveFilePicker.bind(win) : null;
+  win.showSaveFilePicker = async (opts) => {
+    if (!opts || !/\.mp4$/i.test(opts.suggestedName || "")) {
+      if (orig) return orig(opts);
+      throw new DOMException("not supported", "AbortError");
+    }
+    const parts = [];
+    return { createWritable: async () => ({ write: async (b) => { parts.push(b); },
+                                            close: async () => saveMaterial(new Blob(parts, { type: "video/mp4" }),
+                                                                            `対話_スライド${d.slide}.mp4`, "skitStatus") }) };
+  };
+}
+// html2video / SkitScope の書き出し中は、タブにも「書き出し中 ○%」を出す（ほかのタブを見ていても分かるように）
+setInterval(() => {
+  for (const [frame, badge, pctId] of [["frH2V", "m3busy", "exportPct"], ["frSkit", "m4busy", "exportOverlayPct"]]) {
+    if (!$(badge)) continue;          // 合言葉なしで開いた画面（中身を差し替えた後）
+    let text = "";
+    try {
+      const d = $(frame).contentDocument, ov = d && d.getElementById("exportOverlay");
+      if (ov && !ov.hidden) {
+        const paused = d.getElementById("exportPaused");
+        text = paused && !paused.hidden ? "一時停止中" : `書き出し中 ${(d.getElementById(pctId) || {}).textContent || ""}`;
+      }
+    } catch (e) {}
+    $(badge).hidden = !text;
+    $(badge).textContent = text;
+  }
+}, 1000);
+
+function loadH2V(force) {
+  const sd = slideOf(CARRY.slideDir), tl = CARRY.timeline;
+  loadTool("frH2V", "h2vStatus", "html2video", sd ? `${sd.html}|${tl || ""}` : "", "h2v", force, async (win, doc) => {
+    const f = await fetchFile(sd.html, "text/html");
+    if (typeof win.setupFromHtml !== "function") throw new Error("html2video の読み込み口が見つかりません");
+    await win.setupFromHtml(await f.text(), f.name);
+    // 切り替えの既定：プッシュ・← 左へ・1秒（html2video は前回の設定を自動で戻すので、毎回ここで揃える）
+    for (const [id, v] of [["transitionType", "push"], ["transitionDir", "left"], ["transitionSec", "1"]]) {
+      const el = doc.getElementById(id);
+      if (el) { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
+    }
+    if (tl) putFile(doc, "timelineInput", await fetchFile(tl, "application/json"));
+    hookH2VExport(win, doc, sd);
+  });
+}
+function loadSkit(force) {
+  const d = dialoguesFor(CARRY.timeline).find((x) => x.timing === CARRY.dialogue);
+  loadTool("frSkit", "skitStatus", "skitscope", d ? d.timing : "", "skit", force, async (win, doc) => {
+    const [audio, timing] = await Promise.all([fetchFile(d.audio, "audio/mpeg"), fetchFile(d.timing, "application/json")]);
+    putFile(doc, "audioFile", audio);
+    putFile(doc, "timingFile", timing);
+    doc.getElementById("loadProjectBtn").click();
+    hookSkitExport(win, d);
+  });
+}
+$("btnH2V").onclick = () => { if (confirm("html2video を開き直して読み込み直します。編集中の内容は消えます。よろしいですか？")) loadH2V(true); };
+$("btnSkit").onclick = () => { if (confirm("SkitScope を開き直して読み込み直します。編集中の内容は消えます。よろしいですか？")) loadSkit(true); };
+function resetTools() {
+  for (const f of ["frH2V", "frSkit"]) { $(f).onload = null; $(f).src = "about:blank"; }
+  LOADED.h2v = LOADED.skit = "";
+  $("h2vStatus").textContent = $("skitStatus").textContent = "";
+}
+
+init().catch((e) => toast(e.message));
+$("finDialogues").addEventListener("change", () => renderReady());

@@ -1,0 +1,33 @@
+{
+  "name": "ダイナミック（チャコール×ティール）",
+  "style": "dynamic",
+  "imageTaste": "photo",
+  "font": "\"Yu Gothic UI\",\"Yu Gothic\",\"Meiryo\",sans-serif",
+  "radius": 6,
+  "shadow": "0 10px 26px rgba(34,38,45,.10)",
+  "colors": {
+    "ink": "#1d2026",
+    "muted": "#5b6068",
+    "muted2": "#c1c2c4",
+    "accent": "#14877f",
+    "accentSoft": "#deeeed",
+    "accent2": "#22262d",
+    "accent2Soft": "#e4e5e6",
+    "neutralSoft": "#ebebec",
+    "line": "#d3d4d5",
+    "card": "#ffffff",
+    "bg1": "#f2f2f2",
+    "bg2": "#ebebec",
+    "titleBg1": "#22262d",
+    "titleBg2": "#22262d",
+    "titleBg3": "#383c42",
+    "chapterNo": "#595c62",
+    "good": "#22262d",
+    "goodSoft": "#e4e5e6",
+    "goodLine": "#c1c2c4",
+    "warn": "#137f77",
+    "warnSoft": "#deeeed",
+    "warnLine": "#a6d1ce",
+    "navy": "#22262d"
+  }
+}

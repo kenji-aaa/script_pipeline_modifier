@@ -1,0 +1,31 @@
+{
+  "name": "ウォーム",
+  "imageTaste": "illustration",
+  "font": "\"Yu Gothic UI\",\"Yu Gothic\",\"Meiryo\",sans-serif",
+  "radius": 32,
+  "shadow": "0 14px 34px rgba(120,70,30,.09)",
+  "colors": {
+    "ink": "#3a2a20",
+    "muted": "#7a6455",
+    "muted2": "#d8c6b6",
+    "accent": "#c2622d",
+    "accentSoft": "#fdeee3",
+    "accent2": "#a8812a",
+    "accent2Soft": "#faf2dc",
+    "neutralSoft": "#f4eee8",
+    "line": "#eddccd",
+    "card": "#fffdfa",
+    "bg1": "#fffcf8",
+    "bg2": "#fbf1e6",
+    "titleBg1": "#fffaf4",
+    "titleBg2": "#fdeee3",
+    "titleBg3": "#faf2dc",
+    "chapterNo": "#f2cfb5",
+    "good": "#3f7d4a",
+    "goodSoft": "#eef6e8",
+    "goodLine": "#cfe3c4",
+    "warn": "#b5541f",
+    "warnSoft": "#fdeee3",
+    "warnLine": "#f2cbb0"
+  }
+}

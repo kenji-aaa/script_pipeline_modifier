@@ -1,0 +1,29 @@
+/* 紙芝居スタジオの中の SkitScope：並びはそのまま、明るい配色と文字の大きさだけスタジオに合わせる */
+:root{color-scheme:light}
+body{background:#f5f6f8;color:#111827;font-family:"Segoe UI Variable Text","Segoe UI","Yu Gothic UI","Meiryo",sans-serif;font-size:15px;-webkit-font-smoothing:antialiased}
+header{background:#0f172a;font-size:17px}
+#headerProjectStatus{color:#cbd5e1}
+#newProjectPanel,#savePanel{background:#fff;border:1px solid #e6e8ec;color:#111827;border-radius:12px;box-shadow:0 12px 32px rgba(16,24,40,.14)}
+#savePanel .save-option-desc{color:#64748b}
+.panel{background:#fff;border:1px solid #e6e8ec;border-radius:14px;box-shadow:0 1px 3px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04)}
+fieldset{border:1px solid #e6e8ec;border-radius:12px}
+legend{font-size:14px;color:#111827}
+.row label{color:#475569;font-size:13.5px}
+.row input[type=text],.row input[type=number],.row select,
+.override-row textarea,.override-row input[type=number]{background:#fff;color:#111827;border:1px solid #d6dae0;border-radius:10px;font-size:14px}
+.row input:focus,.row select:focus,.override-row textarea:focus{outline:none;border-color:#0f766e;box-shadow:0 0 0 3px rgba(15,118,110,.22)}
+input[type=checkbox],input[type=radio],input[type=range]{accent-color:#0f766e}
+button{background:#0f766e;border:1px solid #0f766e;color:#fff;font-size:14px;border-radius:10px;padding:8px 16px;box-shadow:0 1px 2px rgba(16,24,40,.08)}
+button:hover{background:#0b5e58;border-color:#0b5e58}
+button:disabled{background:#cbd5e1;border-color:#cbd5e1;color:#fff}
+.header-actions button{background:#1e293b;border-color:#334155}
+.header-actions button:hover{background:#334155}
+.scale-buttons button{background:#fff;color:#111827;border:1px solid #d6dae0}
+.scale-buttons button.active{background:#0f766e;border-color:#0f766e;color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(15,118,110,.3)}
+.speaker-block{border:1px solid #e6e8ec;border-radius:10px}
+.speaker-block h4{font-size:14px}
+.override-row .lineNo{color:#64748b}
+#progress{color:#475569}
+.hint{color:#64748b}
+#exportOverlay{background:rgba(15,23,42,.84);color:#fff}

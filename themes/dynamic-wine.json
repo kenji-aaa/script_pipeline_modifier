@@ -1,0 +1,33 @@
+{
+  "name": "ダイナミック（ワイン×ピーチ）",
+  "style": "dynamic",
+  "imageTaste": "photo",
+  "font": "\"Yu Gothic UI\",\"Yu Gothic\",\"Meiryo\",sans-serif",
+  "radius": 6,
+  "shadow": "0 10px 26px rgba(75,31,44,.10)",
+  "colors": {
+    "ink": "#401a25",
+    "muted": "#6e5d68",
+    "muted2": "#cdc0c4",
+    "accent": "#d0603f",
+    "accentSoft": "#f8e9e4",
+    "accent2": "#4b1f2c",
+    "accent2Soft": "#e9e4e6",
+    "neutralSoft": "#efebec",
+    "line": "#dbd2d5",
+    "card": "#ffffff",
+    "bg1": "#f4f2f2",
+    "bg2": "#efebec",
+    "titleBg1": "#4b1f2c",
+    "titleBg2": "#4b1f2c",
+    "titleBg3": "#5d3541",
+    "chapterNo": "#785761",
+    "good": "#4b1f2c",
+    "goodSoft": "#e9e4e6",
+    "goodLine": "#cdc0c4",
+    "warn": "#c45a3b",
+    "warnSoft": "#f8e9e4",
+    "warnLine": "#edc3b6",
+    "navy": "#4b1f2c"
+  }
+}

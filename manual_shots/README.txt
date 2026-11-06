@@ -1,0 +1,12 @@
+マニュアル（studio_web/manual）の画像を撮り直すスクリプト
+
+1. 開発用サーバーを起動する（ポート 8786・トークン devpreview）
+   STUDIO_PORT=8786 STUDIO_TOKEN=devpreview で python studio.py --no-open
+2. 順に実行する（Playwright と Edge が必要）
+   python shots_subtitle.py       … 字幕調整の画像（01〜11）
+   python shots_studio.py         … 全体の画像（g00〜g10）
+   python shots_studio_extra.py   … g05・g06b・g07 を印付きで撮り直す（shots_studio.py の後に）
+
+・画面はメンバーの表示（料金を出さない）で撮る。設定ファイル・メンバー登録は変えない
+・保存・書き出し・費用のかかるボタンは押さない（確認の窓はすべて「いいえ」）
+・テスト用の動画フォルダ（PROJ）は各スクリプトの先頭で指定

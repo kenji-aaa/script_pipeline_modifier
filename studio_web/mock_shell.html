@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>紙芝居スタジオ 全体の見本</title>
+<style>
+  :root{
+    --rail:#0f172a; --rail-ink:#94a3b8; --rail-on:#ffffff;
+    --bg:#f6f7f9; --panel:#fff; --ink:#0f172a; --sub:#64748b; --faint:#94a3b8; --line:#e8eaee;
+    --accent:#0f766e; --accent-2:#14b8a6; --accent-soft:#ecf7f5;
+    --warn:#b45309; --warn-soft:#fff7ea; --ok:#15803d; --ok-soft:#ecfdf3;
+    --r:14px; --sh:0 1px 3px rgba(15,23,42,.06),0 1px 2px rgba(15,23,42,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Segoe UI Variable Text","Segoe UI","Yu Gothic UI","Meiryo",sans-serif;-webkit-font-smoothing:antialiased;height:100vh;overflow:hidden}
+  button{font:inherit;cursor:pointer;border:0;white-space:nowrap}
+  .shell{display:grid;grid-template-columns:64px 272px 1fr;height:100vh}
+
+  /* 1. 細い帯：アプリ全体の行き先 */
+  .rail{background:var(--rail);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:6px}
+  .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--accent-2),var(--accent));margin-bottom:14px;box-shadow:0 4px 14px rgba(20,184,166,.35)}
+  .rail button{width:44px;height:44px;border-radius:12px;background:transparent;color:var(--rail-ink);display:grid;place-items:center;position:relative}
+  .rail button:hover{background:rgba(255,255,255,.07);color:#e2e8f0}
+  .rail button.on{background:rgba(20,184,166,.16);color:var(--rail-on)}
+  .rail button.on::before{content:"";position:absolute;left:-10px;top:12px;bottom:12px;width:3px;border-radius:3px;background:var(--accent-2)}
+  .rail svg{width:20px;height:20px}
+  .rail .tip{position:absolute;left:52px;background:#1e293b;color:#fff;font-size:12px;padding:4px 8px;border-radius:6px;opacity:0;pointer-events:none;transition:.12s;z-index:9}
+  .rail button:hover .tip{opacity:1}
+  .rail .grow{flex:1}
+  .rail .me{width:34px;height:34px;border-radius:50%;background:#334155;color:#e2e8f0;display:grid;place-items:center;font-size:12px;font-weight:700}
+
+  /* 2. 動画の一覧 */
+  .list{background:#fbfbfc;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .list-top{padding:16px 14px 10px}
+  .list-top h2{margin:0 0 10px;font-size:15px}
+  .search{width:100%;height:36px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--panel);font:inherit;box-shadow:var(--sh)}
+  .seg{display:flex;gap:4px;margin-top:10px;background:#eef0f3;border-radius:10px;padding:3px}
+  .seg button{flex:1;background:none;border-radius:8px;padding:4px 0;font-size:12px;color:var(--sub)}
+  .seg button.on{background:var(--panel);color:var(--ink);box-shadow:var(--sh);font-weight:600}
+  .vids{overflow:auto;padding:4px 8px 16px;flex:1}
+  .grp{font-size:11.5px;color:var(--faint);font-weight:700;letter-spacing:.04em;padding:12px 8px 4px}
+  .v{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;cursor:pointer}
+  .v:hover{background:#f0f2f5}
+  .v.sel{background:var(--panel);box-shadow:var(--sh)}
+  .v .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px}
+  .v .p{font-size:11px;color:var(--faint)}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .d-make{background:#cbd5e1}.d-edit{background:#3b82f6}.d-rev{background:#f59e0b}.d-done{background:#22c55e}.d-skip{background:transparent;border:1.5px solid #cbd5e1}
+  .mini{width:44px;height:4px;border-radius:4px;background:#e5e7eb;overflow:hidden;flex:none}
+  .mini i{display:block;height:100%;background:var(--accent-2)}
+
+  /* 3. 作業の場所 */
+  .work{display:flex;flex-direction:column;min-width:0;min-height:0}
+  .work-head{padding:22px 32px 0;display:flex;align-items:flex-start;gap:16px}
+  .crumb{font-size:12.5px;color:var(--faint);margin-bottom:4px}
+  h1{margin:0;font-size:26px;letter-spacing:-.01em;line-height:1.25}
+  .meta{display:flex;gap:10px;align-items:center;margin-top:8px;color:var(--sub);font-size:13px}
+  .pill{font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;background:#f1f5f9;color:#475569}
+  .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .btn{height:36px;padding:0 14px;border-radius:10px;font-weight:600}
+  .btn.pri{background:var(--accent);color:#fff;box-shadow:0 1px 2px rgba(15,118,110,.3)}
+  .btn.pri:hover{background:#0b5e58}
+  .btn.sec{background:var(--panel);border:1px solid #d6dae0;color:var(--ink);box-shadow:var(--sh);font-weight:500}
+  .btn.ghost{background:transparent;color:var(--sub);font-weight:500}
+  .btn.ghost:hover{background:#eef0f3;color:var(--ink)}
+
+  /* 工程：線でつながった進み具合 */
+  .stepper{display:flex;align-items:center;gap:0;margin:22px 32px 0;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh)}
+  .st{flex:1;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:none;text-align:left;color:var(--ink);min-width:0}
+  .st:hover{background:#f6f7f9}
+  .st.on{background:var(--accent-soft)}
+  .st .c{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;flex:none;background:#e5e7eb;color:#475569}
+  .st.ok .c{background:var(--ok);color:#fff}
+  .st.wr .c{background:#f59e0b;color:#fff}
+  .st.on .c{box-shadow:0 0 0 4px rgba(15,118,110,.15)}
+  .st b{display:block;font-size:13.5px;line-height:1.2}
+  .st small{display:block;font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .st.wr small{color:var(--warn);font-weight:600}
+  .bar{width:18px;height:2px;background:#e5e7eb;flex:none}
+  .bar.ok{background:#86efac}
+
+  /* 本文：左に作業、右に「この動画の状態」 */
+  .body{flex:1;min-height:0;overflow:auto;padding:20px 32px 40px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh)}
+  .card-h{display:flex;align-items:center;gap:10px;padding:16px 20px 0}
+  .card-h h3{margin:0;font-size:15px}
+  .card-b{padding:12px 20px 18px}
+  .status{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:var(--ok-soft);color:#14532d;font-size:13.5px}
+  .status .ic{width:28px;height:28px;border-radius:50%;background:var(--ok);color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+  .status .grow{flex:1}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .chip{height:30px;padding:0 12px;border:1px solid #d6dae0;border-radius:999px;background:var(--panel);font-size:12.5px;color:var(--ink);box-shadow:var(--sh)}
+  .rows{margin-top:6px}
+  .row{display:grid;grid-template-columns:24px 76px 1fr 120px 92px;align-items:center;gap:12px;padding:10px 4px;border-top:1px solid var(--line);font-size:13.5px}
+  .row:first-child{border-top:0}
+  .row .n{color:var(--faint);font-size:12px}
+  .row .k{font-weight:600}
+  .row .tx{color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tag{font-size:11.5px;padding:1px 8px;border-radius:999px;justify-self:start}
+  .tag.ok{background:var(--ok-soft);color:var(--ok)}
+  .tag.old{background:#f1f5f9;color:#64748b}
+  .play{height:28px;border-radius:999px;background:#f1f5f9;color:var(--ink);font-size:12px;padding:0 12px}
+  input[type=checkbox]{accent-color:var(--accent)}
+
+  .side .card + .card{margin-top:14px}
+  .kv{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+  .kv:first-child{border-top:0}
+  .kv span{color:var(--sub)}
+  .fresh{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+  .fresh:first-child{border-top:0}
+  .fresh i{width:8px;height:8px;border-radius:50%;margin-top:7px;flex:none}
+  .fresh small{display:block;color:var(--faint)}
+  .next{background:linear-gradient(135deg,#0f766e,#115e59);color:#fff;border:0}
+  .next .card-b{padding:16px 18px}
+  .next p{margin:4px 0 12px;color:#ccfbf1;font-size:13px}
+  .next button{background:#fff;color:#0f766e;height:34px;border-radius:10px;padding:0 14px;font-weight:700}
+  .note{color:var(--faint);font-size:12px;margin:14px 32px 0}
+  @media (max-width:1100px){.body{grid-template-columns:1fr}.shell{grid-template-columns:64px 230px 1fr}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="rail">
+    <div class="logo" title="紙芝居スタジオ"></div>
+    <button class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4-2.5z" fill="currentColor"/></svg><span class="tip">動画</span></button>
+    <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="tip">動画の一覧</span></button>
+    <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span class="tip">進行状況</span></button>
+    <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.5c0-1 1-1.5 2.5-1.5s2.5.6 2.5 1.6-1 1.4-2.5 1.4-2.5.5-2.5 1.5 1 1.5 2.5 1.5 2.5-.5 2.5-1.5"/></svg><span class="tip">費用（管理者）</span></button>
+    <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16l5-5 4 4 7-7"/><circle cx="7" cy="7" r="2"/></svg><span class="tip">画像テイスト</span></button>
+    <div class="grow"></div>
+    <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span class="tip">設定</span></button>
+    <div class="me" title="管理者">管</div>
+  </nav>
+
+  <aside class="list">
+    <div class="list-top">
+      <h2>動画</h2>
+      <input class="search" placeholder="番号・名前で探す">
+      <div class="seg"><button class="on">すべて</button><button>担当</button><button>対応中</button></div>
+    </div>
+    <div class="vids">
+      <div class="grp">23 さわやかな自己表現法</div>
+      <div class="v"><i class="dot d-done"></i><span class="t">23.さわやかな自己表現法</span><span class="mini"><i style="width:100%"></i></span></div>
+      <div class="grp">32 共感して聴く</div>
+      <div class="v"><i class="dot d-rev"></i><span class="t">32_01.共感するとは</span><span class="mini"><i style="width:90%"></i></span></div>
+      <div class="v"><i class="dot d-make"></i><span class="t">32_02.表情で聴く</span><span class="mini"><i style="width:70%"></i></span></div>
+      <div class="v sel"><i class="dot d-make"></i><span class="t">32_03.口で聴く</span><span class="mini"><i style="width:60%"></i></span></div>
+      <div class="v"><i class="dot d-skip"></i><span class="t" style="color:#94a3b8">32_04.感情移入する</span><span class="p">対応不要</span></div>
+      <div class="v"><i class="dot d-skip"></i><span class="t" style="color:#94a3b8">32_05.ライフラインチャート</span><span class="p">対応不要</span></div>
+      <div class="grp">33 タイムマネジメント</div>
+      <div class="v"><i class="dot d-edit"></i><span class="t">33_01.時間の見える化</span><span class="mini"><i style="width:80%"></i></span></div>
+      <div class="v"><i class="dot d-make"></i><span class="t">33_02.優先順位のつけ方</span><span class="mini"><i style="width:20%"></i></span></div>
+    </div>
+  </aside>
+
+  <main class="work">
+    <div class="work-head">
+      <div>
+        <div class="crumb">32 共感して聴く</div>
+        <h1>32_03.口で聴く</h1>
+        <div class="meta"><span class="pill">素材作成中</span><span>担当なし</span><span>·</span><span>更新 10/26 15:03</span></div>
+      </div>
+      <div class="acts">
+        <button class="btn ghost">フォルダ</button>
+        <button class="btn ghost">ファイルを入れる</button>
+        <button class="btn sec">素材一式</button>
+        <button class="btn pri">編集を始める</button>
+      </div>
+    </div>
+
+    <div class="stepper" id="stepper">
+      <button class="st ok"><span class="c">✓</span><span><b>台本</b><small>管理者・確定</small></span></button><i class="bar ok"></i>
+      <button class="st ok on"><span class="c">✓</span><span><b>音声</b><small>10/10枚</small></span></button><i class="bar ok"></i>
+      <button class="st ok"><span class="c">✓</span><span><b>スライド</b><small>10枚・確定</small></span></button><i class="bar ok"></i>
+      <button class="st ok"><span class="c">✓</span><span><b>動画化</b><small>書き出し済み</small></span></button><i class="bar"></i>
+      <button class="st wr"><span class="c">!</span><span><b>対話</b><small>要書き出し</small></span></button><i class="bar"></i>
+      <button class="st wr"><span class="c">!</span><span><b>仕上げ</b><small>テロップを作り直す</small></span></button>
+    </div>
+
+    <div class="body">
+      <section>
+        <div class="card">
+          <div class="card-h"><h3>音声</h3><span style="color:var(--faint);font-size:12.5px">反応が会話を動かす ・ MiniMax</span></div>
+          <div class="card-b">
+            <div class="status"><span class="ic">✓</span><span class="grow"><b>全部の音声ができています</b>（10/10枚・201秒）<br><span style="color:#166534;font-size:12.5px">読みのチェックが前の音声のもの：6枚</span></span>
+              <button class="btn sec" style="height:32px">読みをチェック</button></div>
+            <div class="chips"><button class="chip">声と間の設定 ▾</button><button class="chip">読み替え辞書 ▾</button><button class="chip">間の登録 ▾</button>
+              <span style="flex:1"></span><button class="btn ghost" style="height:30px">動画用に書き出し直す</button><button class="btn pri" style="height:30px">音声を作る</button></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div class="card-h"><h3>スライドごとの音声</h3><span style="color:var(--faint);font-size:12.5px">チェックしたスライドだけ作り直せます</span></div>
+          <div class="card-b rows">
+            <div class="row"><input type="checkbox"><span class="k">スライド1</span><span class="tx">反応が会話を動かす 相槌とオウム返しの聞き方</span><span class="tag old">チェックは前の音声</span><button class="play">▶ 5.2秒</button></div>
+            <div class="row"><input type="checkbox"><span class="k">スライド2</span><span class="tx">第1章 反応が支える会話</span><span class="tag ok">読み OK</span><button class="play">▶ 3.5秒</button></div>
+            <div class="row"><input type="checkbox"><span class="k">スライド3</span><span class="tx">職場で報告や相談をしているとき、聞き手の反応が少ないと…</span><span class="tag old">チェックは前の音声</span><button class="play">▶ 29.6秒</button></div>
+            <div class="row"><input type="checkbox"><span class="k">スライド4</span><span class="tx">たとえば、同僚から「今日の作業は、予定より時間がかかりそうです」…</span><span class="tag old">チェックは前の音声</span><button class="play">▶ 25.1秒</button></div>
+            <div class="row"><input type="checkbox"><span class="k">スライド8</span><span class="tx">［対話］後輩：あの、資料の件なんですが…</span><span class="tag ok">読み OK</span><button class="play">▶ 95秒</button></div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side">
+        <div class="card next"><div class="card-b">
+          <b>次にやること</b>
+          <p>スライド8の対話を作り直したので、SkitScope で書き出し直してください。</p>
+          <button>対話へ →</button>
+        </div></div>
+        <div class="card"><div class="card-h"><h3>この動画の状態</h3></div><div class="card-b">
+          <div class="kv"><span>段階</span><b>素材作成中</b></div>
+          <div class="kv"><span>音声の担当</span><b>管理者</b></div>
+          <div class="kv"><span>確定</span><b>台本・スライド</b></div>
+          <div class="kv"><span>この動画の費用</span><b>約20円</b></div>
+        </div></div>
+        <div class="card"><div class="card-h"><h3>素材の新しさ</h3></div><div class="card-b">
+          <div class="fresh"><i style="background:#22c55e"></i><div>スライドの動画<small>10/26 14:30・音声と合っている</small></div></div>
+          <div class="fresh"><i style="background:#f59e0b"></i><div>対話の動画（スライド8）<small>音声より前に書き出し</small></div></div>
+          <div class="fresh"><i style="background:#f59e0b"></i><div>テロップ<small>前の音声で作ったもの</small></div></div>
+        </div></div>
+      </aside>
+    </div>
+  </main>
+</div>
+<script>
+  document.getElementById("stepper").addEventListener("click", (e) => {
+    const s = e.target.closest(".st"); if (!s) return;
+    document.querySelectorAll(".st").forEach((x) => x.classList.toggle("on", x === s));
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+[
+ {
+  "key": "dynamic-charcoal",
+  "label": "ダイナミック（チャコール×ティール）",
+  "html": "C:\\Users\\user\\Desktop\\ClaudeCode\\script_pipeline\\theme_samples\\dynamic-charcoal\\training_animated.html"
+ },
+ {
+  "key": "dynamic-green",
+  "label": "ダイナミック（深緑×ゴールド）",
+  "html": "C:\\Users\\user\\Desktop\\ClaudeCode\\script_pipeline\\theme_samples\\dynamic-green\\training_animated.html"
+ },
+ {
+  "key": "dynamic-navy",
+  "label": "ダイナミック（紺×オレンジ）",
+  "html": "C:\\Users\\user\\Desktop\\ClaudeCode\\script_pipeline\\theme_samples\\dynamic-navy\\training_animated.html"
+ },
+ {
+  "key": "dynamic-purple",
+  "label": "ダイナミック（紫×ローズ）",
+  "html": "C:\\Users\\user\\Desktop\\ClaudeCode\\script_pipeline\\theme_samples\\dynamic-purple\\training_animated.html"
+ },
+ {
+  "key": "dynamic-royal",
+  "label": "ダイナミック（ロイヤルブルー×アンバー）",
+  "html": "C:\\Users\\user\\Desktop\\ClaudeCode\\script_pipeline\\theme_samples\\dynamic-royal\\training_animated.html"
+ },
+ {
+  "key": "dynamic-teal",
+  "label": "ダイナミック（深いティール×コーラル）",
+  "html": "C:\\Users\\user\\Desktop\\ClaudeCode\\script_pipeline\\theme_samples\\dynamic-teal\\training_animated.html"
+ },
+ {
+  "key": "dynamic-wine",
+  "label": "ダイナミック（ワイン×ピーチ）",
+  "html": "C:\\Users\\user\\Desktop\\ClaudeCode\\script_pipeline\\theme_samples\\dynamic-wine\\training_animated.html"
+ },
+ {
+  "key": "light-blue",
+  "label": "ライト・ブルー",
+  "html": "C:\\Users\\user\\Desktop\\ClaudeCode\\script_pipeline\\theme_samples\\light-blue\\training_animated.html"
+ },
+ {
+  "key": "light-teal",
+  "label": "ライト・ティール",
+  "html": "C:\\Users\\user\\Desktop\\ClaudeCode\\script_pipeline\\theme_samples\\light-teal\\training_animated.html"
+ },
+ {
+  "key": "warm",
+  "label": "ウォーム",
+  "html": "C:\\Users\\user\\Desktop\\ClaudeCode\\script_pipeline\\theme_samples\\warm\\training_animated.html"
+ }
+]

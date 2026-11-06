@@ -1,0 +1,33 @@
+{
+  "name": "ダイナミック（紫×ローズ）",
+  "style": "dynamic",
+  "imageTaste": "photo",
+  "font": "\"Yu Gothic UI\",\"Yu Gothic\",\"Meiryo\",sans-serif",
+  "radius": 6,
+  "shadow": "0 10px 26px rgba(42,28,73,.10)",
+  "colors": {
+    "ink": "#24183e",
+    "muted": "#5f5b75",
+    "muted2": "#c3bfcc",
+    "accent": "#c64a74",
+    "accentSoft": "#f7e6ec",
+    "accent2": "#2a1c49",
+    "accent2Soft": "#e5e4e9",
+    "neutralSoft": "#ecebef",
+    "line": "#d4d2db",
+    "card": "#ffffff",
+    "bg1": "#f2f1f4",
+    "bg2": "#ecebef",
+    "titleBg1": "#2a1c49",
+    "titleBg2": "#2a1c49",
+    "titleBg3": "#3f335b",
+    "chapterNo": "#5f5576",
+    "good": "#2a1c49",
+    "goodSoft": "#e5e4e9",
+    "goodLine": "#c3bfcc",
+    "warn": "#ba466d",
+    "warnSoft": "#f7e6ec",
+    "warnLine": "#e9baca",
+    "navy": "#2a1c49"
+  }
+}

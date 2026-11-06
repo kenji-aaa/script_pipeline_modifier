@@ -1,0 +1,2361 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+紙芝居スタジオ（統合GUI）
+────────────────────────────────────────────
+台本作成 → スライド生成 → 動画化（html2video / SkitScope）を、ブラウザの1画面で扱う。
+標準ライブラリだけで動く小さなローカルサーバー（127.0.0.1）＋ Edge のアプリ画面。
+
+  python studio.py            … サーバーを起動して画面を開く（start_studio.bat と同じ）
+  python studio.py --no-open  … 画面を開かない（開発用）
+
+- 画面を閉じると（応答が途絶えて1分たつと）、実行中の作業がなければ自動で終了する
+- 外部からは接続できない（127.0.0.1 のみ）。API とファイルの配信には起動ごとのトークンが必要
+"""
+
+import hashlib
+import json
+import mimetypes
+import os
+import re
+import secrets
+import tempfile
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.parse
+import urllib.error
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from collections import defaultdict
+
+import images
+import llm
+import pipeline as P
+import render
+import slides as SL
+import finish as FN
+import videos as VD
+import script_edit as SE
+import costs as CO
+import tts as TT
+import readcheck as RC
+
+BASE = Path(__file__).resolve().parent
+WEB = BASE / "studio_web"
+TOOLS = {
+    "html2video": BASE.parent / "html2video-web",
+    "skitscope": BASE.parent / "SkitScope",
+}
+MATERIAL_DIR = "動画素材"     # html2video / SkitScope で書き出した MP4 を自動で保存する場所
+FINISH_DIR = "完成"           # 仕上げ（Premiere 用 XML・MP4）の書き出し先
+_PROBE_CACHE = {}
+DEFAULT_ROOT = Path.home() / "Desktop" / "manebi再構築版動画"
+PORT = int(os.environ.get("STUDIO_PORT") or (8795 if "--server" in sys.argv else 8780))  # サーバーは普段のと別のポート（8790 はキキトルもん）
+TOKEN = os.environ.get("STUDIO_TOKEN") or secrets.token_urlsafe(16)   # 開発用に固定もできる
+HEARTBEAT_TIMEOUT = 30 * 60   # 画面から応答がこれだけ無ければ終了（念のため）。窓を最小化すると Edge はタイマーを
+                              # 止めたり1分おきにしたりするので、短くすると作業中に止まってしまう
+BYE_GRACE = 90                # 窓を閉じた合図（/api/bye）のあと、これだけ応答が無ければ終了（開き直し・別の窓を待つ）
+SERVER_MODE = "--server" in sys.argv       # みんなで使う（トンネル越し）。窓を開かず、閉じても止まらない
+TUNNEL = {"url": None, "proc": None}       # クイックトンネル（cloudflared）の共有用アドレス
+UPLOAD_EXTS = {".prproj", ".mp4", ".docx", ".txt", ".md", ".mp3", ".wav", ".m4a", ".srt", ".json", ".png", ".jpg", ".jpeg"}
+MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "reviewImages",
+                   "videoModel", "videoResolution", "videoEnd"}    # メンバーが変えてよい設定（キー・場所は不可）
+ROLES = {"admin": "管理者（確認・承認）", "member": "メンバー"}
+OWNER_NAME = "管理者"                         # サーバーの PC で開いた画面（起動時のトークン）の名前
+
+
+def members():
+    return llm.load_settings().get("server_users") or {}
+
+
+def save_members(m):
+    st = llm.load_settings()
+    st["server_users"] = m
+    llm.save_settings(st)
+
+
+def member_by_token(tok):
+    if not tok:
+        return None
+    for name, u in members().items():
+        if u.get("active", True) and secrets.compare_digest(str(u.get("token", "")), tok):
+            return name, u.get("role", "member")
+    return None
+
+
+def member_url(u):
+    return f"{TUNNEL['url']}/?t={u['token']}" if TUNNEL["url"] else None
+
+
+def member_list():
+    return [{"name": n, "role": u.get("role", "member"), "active": u.get("active", True), "created": u.get("created", ""),
+             "url": member_url(u), "localUrl": f"http://127.0.0.1:{PORT}/?t={u['token']}"} for n, u in members().items()]
+
+
+def member_action(body):
+    m, name = members(), str(body.get("name", "")).strip()[:40]
+    act = body.get("action")
+    if not name:
+        raise ValueError("名前を入れてください")
+    if act == "add":
+        if name in m:
+            raise ValueError(f"{name}さんはもういます")
+        m[name] = {"token": "m_" + secrets.token_urlsafe(18), "role": body.get("role") if body.get("role") in ROLES else "member",
+                   "active": True, "created": time.strftime("%Y-%m-%d")}
+    elif name not in m:
+        raise ValueError(f"{name}さんはいません")
+    elif act == "role":
+        m[name]["role"] = body.get("role") if body.get("role") in ROLES else "member"
+    elif act in ("disable", "enable"):
+        m[name]["active"] = act == "enable"
+    elif act == "reset":                      # アドレスが漏れたとき：作り直すと前のアドレスは使えなくなる
+        m[name]["token"] = "m_" + secrets.token_urlsafe(18)
+    elif act == "remove":
+        del m[name]
+    save_members(m)
+    return member_list()
+
+mimetypes.add_type("application/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("application/json", ".json")
+
+
+# ---- 設定 ------------------------------------------------------------------
+
+def get_root():
+    p = llm.load_settings().get("studio_root")
+    return Path(p) if p and Path(p).exists() else DEFAULT_ROOT
+
+
+def recent_roots():
+    """最近使った一覧の起点（今のものを先頭に、存在するものだけ）。"""
+    st = llm.load_settings()
+    out = [str(get_root())] + [r for r in st.get("recent_roots") or [] if r != str(get_root())]
+    return [r for r in dict.fromkeys(out) if Path(r).is_dir()][:8]
+
+
+def set_root(path):
+    """一覧の起点を変え、最近使ったフォルダに加える。"""
+    if not str(path or "").strip():
+        raise ValueError("フォルダが選ばれていません")
+    d = Path(path).resolve()
+    if not d.is_dir():
+        raise ValueError(f"フォルダが見つかりません：{path}")
+    prev = str(get_root())               # 変える前の起点も履歴に残す（戻れるように）
+    st = llm.load_settings()
+    st["studio_root"] = str(d)
+    old = [prev] + list(st.get("recent_roots") or [])
+    st["recent_roots"] = [str(d)] + [r for r in dict.fromkeys(old) if r != str(d)][:7]
+    llm.save_settings(st)
+    return str(d)
+
+
+PICK_FOLDER_PS = r"""
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false}
+$d = New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description = '紙芝居スタジオで見るフォルダを選んでください'
+$d.ShowNewFolderButton = $false
+$d.SelectedPath = $env:STUDIO_PICK_START
+if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }
+$owner.Dispose()
+"""
+
+
+def pick_folder(start=None):
+    """Windows のフォルダ選択の窓を出す（スタジオはこの PC で動いているので、窓はこの PC に出る）。"""
+    env = dict(os.environ, STUDIO_PICK_START=str(start or get_root()))
+    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", PICK_FOLDER_PS], capture_output=True,
+                       env=env, timeout=600, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    out = r.stdout.decode("utf-8", "ignore").strip()
+    return out.splitlines()[-1].strip() if out else None
+
+
+def allowed_path(p):
+    """配信・操作してよい場所か（作品フォルダと script_pipeline の中だけ）。"""
+    try:
+        rp = Path(p).resolve()
+    except OSError:
+        return False
+    for root in (get_root().resolve(), BASE.resolve()):
+        if rp == root or root in rp.parents:
+            return True
+    return False
+
+
+SERVABLE_SUBDIRS = ("cache", "output", "assets", "themes", "input", "studio_web", "theme_samples")
+
+
+def servable(p):
+    """画面に渡してよいファイルか。作品フォルダの中か、script_pipeline の中でも作ったもの（cache・output など）だけ。
+    キー（api_key.txt など）・settings.json は渡さない。"""
+    if not allowed_path(p):
+        return False
+    rp = Path(p).resolve()
+    if rp == get_root().resolve() or get_root().resolve() in rp.parents:
+        return True
+    return any((BASE / d).resolve() in rp.parents for d in SERVABLE_SUBDIRS)
+
+
+def in_root(p):
+    """作品フォルダの中か（アップロード・フォルダ作成はここだけ）。"""
+    try:
+        rp, root = Path(p).resolve(), get_root().resolve()
+    except OSError:
+        return False
+    return rp == root or root in rp.parents
+
+
+DONE_FILE = ".studio_done.json"       # 動画フォルダの「完了」の印（だれが・いつ）。ある間は変更できない
+
+
+SKIP_FILE = ".studio_skip.json"       # 「対応不要」の印（管理者が付ける）。講座フォルダに付けると中の動画も全部対応不要
+
+
+def skip_info(p):
+    """そのフォルダ（か、その上の講座フォルダ）が「対応不要」なら、その印の中身（{by, at, reason, dir}）。"""
+    try:
+        rp, root = Path(p).resolve(), get_root().resolve()
+    except (OSError, TypeError):
+        return None
+    for d in [rp] + list(rp.parents):
+        if d == root or root not in d.parents:
+            break
+        f = d / SKIP_FILE
+        if f.is_file():
+            try:
+                return {**json.loads(f.read_text(encoding="utf-8")), "dir": str(d)}
+            except ValueError:
+                return {"by": "?", "at": "", "reason": "", "dir": str(d)}
+    return None
+
+
+def done_info(p):
+    """そのファイル・フォルダを含む動画フォルダが「完了」なら、その印の中身（{by, at}）。"""
+    try:
+        rp, root = Path(p).resolve(), get_root().resolve()
+    except (OSError, TypeError):
+        return None
+    for d in [rp] + list(rp.parents):
+        if d == root or root not in d.parents:
+            break
+        f = d / DONE_FILE
+        if f.is_file():
+            try:
+                return {**json.loads(f.read_text(encoding="utf-8")), "dir": str(d)}
+            except ValueError:
+                return {"by": "?", "at": "", "dir": str(d)}
+    return None
+
+
+STATUS_FILE = ".studio_status.json"   # 動画フォルダの段階・担当・納品の版・やりとり
+DELIVER_DIR = "納品"
+STAGES = {"making": "素材作成中", "editing": "編集中", "review": "確認待ち", "done": "完成"}
+STATUS_LOCK = threading.Lock()
+
+
+def stage_info(d):
+    f = Path(d) / STATUS_FILE
+    try:
+        st = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st = {}
+    st.setdefault("stage", "done" if (Path(d) / DONE_FILE).is_file() else "making")
+    st.setdefault("editor", "")
+    st.setdefault("history", [])
+    st.setdefault("versions", [])
+    return st
+
+
+def latest_script(d):
+    scripts = sorted(Path(d).glob("*完成台本.txt"), key=lambda f: f.stat().st_mtime)
+    return scripts[-1] if scripts else None
+
+
+def stage_action(d, body, me, role):
+    """段階を進める。編集を始める → 納品（確認待ち）→ 承認で完成（鍵）／差し戻しで編集中に戻る。"""
+    d = Path(d)
+    act, comment = body.get("action"), str(body.get("comment") or "").strip()[:2000]
+    admin = role == "admin"
+    with STATUS_LOCK:
+        st = stage_info(d)
+        stage, editor = st["stage"], st["editor"]
+        now = time.strftime("%Y-%m-%d %H:%M")
+        entry = {"at": now, "by": me, "action": act, "comment": comment}
+        if act == "startEdit":
+            if stage not in ("making", "editing"):
+                raise ValueError(f"「{STAGES[stage]}」の動画は編集を始められません")
+            if stage == "editing" and editor and editor != me and not admin:
+                raise ValueError(f"{editor}さんが編集中です")
+            st.update(stage="editing", editor=me)
+        elif act == "submit":
+            if stage != "editing":
+                raise ValueError("編集中の動画だけ納品できます")
+            if editor and editor != me and not admin:
+                raise ValueError(f"納品は担当の{editor}さんか管理者だけができます")
+            n = int(body.get("version") or 0)
+            vdir = d / DELIVER_DIR / f"v{n}"
+            mp4s = sorted(vdir.glob("*.mp4")) if vdir.is_dir() else []
+            if n != len(st["versions"]) + 1 or not mp4s:
+                raise ValueError("完成動画（MP4）をアップロードしてから納品してください")
+            sc = latest_script(d)
+            if sc:
+                shutil.copy2(sc, vdir / sc.name)      # その時点の台本も一緒に残す
+            files = sorted(str(f) for f in vdir.iterdir() if f.is_file() and not f.name.endswith(".part"))
+            st["versions"].append({"v": n, "at": now, "by": me, "files": files, "comment": comment})
+            entry["version"] = n
+            st["stage"] = "review"
+        elif act in ("approve", "reject"):
+            if not admin:
+                raise ValueError("確認（承認・差し戻し）は管理者だけができます")
+            if stage != "review":
+                raise ValueError("確認待ちの動画ではありません")
+            if act == "reject":
+                if not comment:
+                    raise ValueError("差し戻しの理由を書いてください")
+                st["stage"] = "editing"
+            else:
+                st["stage"] = "done"
+                st["approved"] = {"by": me, "at": now, "version": len(st["versions"])}
+                (d / DONE_FILE).write_text(json.dumps({"by": me, "at": now}, ensure_ascii=False), encoding="utf-8")
+        elif act == "reopen":
+            if not admin:
+                raise ValueError("完成の取り消しは管理者だけができます")
+            if stage != "done":
+                raise ValueError("完成した動画ではありません")
+            (d / DONE_FILE).unlink(missing_ok=True)
+            st["stage"] = "editing"
+        elif act == "release":                        # 担当を外す（作成中に戻す）
+            if stage != "editing" or (editor != me and not admin):
+                raise ValueError("担当を外せません")
+            st.update(stage="making", editor="")
+        else:
+            raise ValueError("不明な操作です")
+        st["history"].append(entry)
+        st["updated"] = now
+        (d / STATUS_FILE).write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    return st
+
+
+# ---------- パート（工程）ごとの担当と確定 ----------
+# 確定は「印」だけ（変更は止めない）。確定したときのそのパートのファイルの指紋を残し、
+# あとでファイルが変わったら「確定のあとに変更あり」として知らせる。
+PARTS = {"script": "台本", "tts": "音声", "slides": "スライド", "h2v": "html2video", "skit": "SkitScope",
+         "finish": "仕上げ", "edit": "編集"}
+PART_OF_JOB = {"script": "script", "reviseScript": "script", "all": "slides", "slides": "slides", "rebuild": "slides",
+               "addVideos": "slides", "slidesPartial": "slides", "tts": "tts", "ttsExport": "tts",
+               "telop": "finish", "finish": "finish", "mergeScript": "script"}
+
+
+def part_files(d, part):
+    """そのパートで作る（変わる）ファイル。"""
+    d = Path(d)
+    pats = {"script": ["*完成台本.txt", "*/*完成台本.txt"],
+            "tts": ["*/video_export/timeline.json", "video_export/timeline.json", "*/audio/*.mp3", "audio/*.mp3",
+                    "*/audio/*.timing.json", "audio/*.timing.json"],
+            "slides": ["*/slides.json", "*/*/slides.json", "*/*.html", "*/*/*.html"],
+            "h2v": [f"{MATERIAL_DIR}/スライド_*.mp4"],
+            "skit": [f"{MATERIAL_DIR}/対話_*.mp4"],
+            "finish": [f"{FINISH_DIR}/*"],
+            "edit": [f"{DELIVER_DIR}/*/*"]}[part]
+    out = set()
+    for pat in pats:
+        out.update(f for f in d.glob(pat) if f.is_file() and not f.name.endswith(".part"))
+    return sorted(out)
+
+
+def part_sig(d, part):
+    h = hashlib.sha1()
+    for f in part_files(d, part):
+        stt = f.stat()
+        h.update(f"{f.relative_to(d)}|{stt.st_size}|{int(stt.st_mtime)}\n".encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+def parts_view(d, st):
+    """画面用：パートごとの担当・確定・確定のあとに変わったか。編集は段階（編集を始める・承認）と連動。"""
+    out = {}
+    for k, label in PARTS.items():
+        p = dict((st.get("parts") or {}).get(k) or {})
+        if k == "edit":
+            p["owner"] = st.get("editor") or p.get("owner") or ""
+            if st.get("stage") == "done" and st.get("approved"):
+                p["confirmed"] = {"by": st["approved"]["by"], "at": st["approved"]["at"]}
+        conf = p.get("confirmed")
+        stale = bool(conf and conf.get("sig") and conf["sig"] != part_sig(d, k))
+        out[k] = {"label": label, "owner": p.get("owner", ""), "confirmed": conf, "stale": stale,
+                  "hasFiles": bool(part_files(d, k))}
+    return out
+
+
+def part_action(d, body, me, role):
+    d, part, act = Path(d), body.get("part"), body.get("action")
+    admin = role == "admin"
+    if part not in PARTS or part == "edit":
+        raise ValueError("このパートはここでは変えられません（編集は上の帯の「編集を始める」「納品」で）")
+    with STATUS_LOCK:
+        st = stage_info(d)
+        parts = st.setdefault("parts", {})
+        p = parts.setdefault(part, {})
+        owner = p.get("owner", "")
+        now = time.strftime("%Y-%m-%d %H:%M")
+        if act == "take":
+            if owner and owner != me and not admin:
+                raise ValueError(f"{PARTS[part]}の担当は{owner}さんです")
+            p["owner"] = me
+        elif act == "assign":
+            if not admin:
+                raise ValueError("担当を決めるのは管理者だけができます")
+            name = str(body.get("name") or "").strip()
+            if name and name != OWNER_NAME and name not in members():
+                raise ValueError(f"{name}さんはメンバーにいません")
+            p["owner"] = name
+        elif act == "release":
+            if owner != me and not admin:
+                raise ValueError("担当を外せるのは本人か管理者だけです")
+            p["owner"] = ""
+        elif act == "confirm":
+            if owner and owner != me and not admin:
+                raise ValueError(f"確定できるのは担当の{owner}さんか管理者だけです")
+            if not part_files(d, part):
+                raise ValueError(f"{PARTS[part]}のファイルがまだありません")
+            if not owner:
+                p["owner"] = me
+            p["confirmed"] = {"by": me, "at": now, "sig": part_sig(d, part)}
+        elif act == "unconfirm":
+            if owner and owner != me and not admin:
+                raise ValueError("確定を取り消せるのは担当か管理者だけです")
+            p.pop("confirmed", None)
+        else:
+            raise ValueError("不明な操作です")
+        st["history"].append({"at": now, "by": me, "action": f"part:{act}", "part": part,
+                              "comment": str(body.get("name") or "") if act == "assign" else ""})
+        st["updated"] = now
+        (d / STATUS_FILE).write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    return parts_view(d, st)
+
+
+def auto_take_part(d, part, me):
+    """そのパートの作業を初めてした人を、担当がいなければ担当にする。"""
+    if not d or not part or not me or not in_root(d) or not Path(d).is_dir():
+        return
+    try:
+        with STATUS_LOCK:
+            st = stage_info(d)
+            p = st.setdefault("parts", {}).setdefault(part, {})
+            if p.get("owner"):
+                return
+            p["owner"] = me
+            (Path(d) / STATUS_FILE).write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def latest_mp4(st):
+    """いちばん新しい版の完成動画（MP4）。"""
+    for v in reversed(st.get("versions") or []):
+        for f in v.get("files") or []:
+            if f.lower().endswith(".mp4") and Path(f).is_file():
+                return f
+    return None
+
+
+# ---------- トランスクリプトの概要（台本を作る前に） ----------
+TS_RE = re.compile(r"(\d+):(\d+):(\d+(?:\.\d+)?)\s*-->\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
+
+
+def summary_path(path):
+    p = Path(path)
+    return p.with_name(p.stem + "_概要.json")
+
+
+def transcript_body(path):
+    """タイムスタンプの行を除いた本文と、最後のタイムスタンプ（秒）。"""
+    text = P.read_input(path)
+    end, lines = 0.0, []
+    for line in text.splitlines():
+        m = TS_RE.search(line)
+        if m:
+            h, mi, se = int(m.group(4)), int(m.group(5)), float(m.group(6))
+            end = max(end, h * 3600 + mi * 60 + se)
+            rest = TS_RE.sub("", line).strip()
+            if rest:
+                lines.append(rest)
+        elif line.strip():
+            lines.append(line.strip())
+    return "\n".join(lines), end
+
+
+def transcript_info(path):
+    body, end = transcript_body(path)
+    chars = len(re.sub(r"\s", "", body))
+    sp = summary_path(path)
+    summary = None
+    if sp.exists() and sp.stat().st_mtime >= Path(path).stat().st_mtime:
+        try:
+            summary = json.loads(sp.read_text(encoding="utf-8"))
+        except ValueError:
+            summary = None
+    return {"path": str(path), "chars": chars, "durationSec": round(end, 1) or None,
+            "estSec": round(chars / 6.5) if not end else None,          # タイムスタンプが無いときは読む速さから目安
+            "summary": summary, "summaryCost": "約0.1円"}
+
+
+def transcript_summary(path, user=""):
+    """AI に概要を書かせて、トランスクリプトの横に保存する（2回目からは費用なし）。"""
+    body, end = transcript_body(path)
+    system = ("研修動画のトランスクリプトを読み、台本を作る前の下見として概要をまとめる。"
+              "JSON で返す：{\"overview\": 2〜3文の要約, \"points\": 主な内容の箇条書き3〜6個, "
+              "\"audience\": 想定される受講者（1文）, \"tone\": 話し方・雰囲気（短く）}。日本語で、事実だけを書く。")
+    CO.begin(Path(path).parent, "トランスクリプトの概要", "", user)
+    try:
+        conn = llm.Connection(llm.current_connection_name("text"))
+        raw = llm.chat(conn, system, body[:24000], json_schema={
+            "type": "object", "additionalProperties": False, "required": ["overview", "points", "audience", "tone"],
+            "properties": {"overview": {"type": "string"}, "points": {"type": "array", "items": {"type": "string"}},
+                           "audience": {"type": "string"}, "tone": {"type": "string"}}})
+    finally:
+        CO.end()
+    m = re.search(r"\{.*\}", raw, re.S)
+    data = json.loads(m.group(0) if m else raw)
+    data["madeAt"] = time.strftime("%Y-%m-%d %H:%M")
+    summary_path(path).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return transcript_info(path)
+
+
+def natural_key(p):
+    """名前の中の数字を数として並べる（9 → 10 → 100 の順。文字のままだと 100 が 11 より前に来る）。"""
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t.lower()) for t in re.split(r"(\d+)", p.name) if t]
+
+
+def owners_of(d, st=None):
+    """対応中の担当（編集の担当と、パートの担当）。完成した動画・印の無い動画は空。"""
+    if (Path(d) / DONE_FILE).is_file():
+        return []
+    st = st or stage_info(d)
+    if st.get("stage") == "done":
+        return []
+    names = [st.get("editor") or ""] + [(p or {}).get("owner") or "" for p in (st.get("parts") or {}).values()]
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def video_dirs(root, depth=3):
+    """作品フォルダの中の動画フォルダ（台本や docx があるもの）。"""
+    out = []
+
+    def walk(d, lv):
+        try:
+            subs = [x for x in d.iterdir() if x.is_dir() and not x.name.startswith((".", "Adobe Premiere"))]
+        except OSError:
+            return
+        for x in sorted(subs, key=natural_key):
+            if looks_like_video(x):
+                out.append(x)
+            elif lv < depth:
+                walk(x, lv + 1)
+    walk(Path(root), 1)
+    return out
+
+
+COST_IN_LOG = [re.compile(r"\s*[/／]\s*約?\$\d[\d.,]*"),                 # 「/ 約$0.013」
+               re.compile(r"[（(]\s*約?\$\d[\d.,]*[^）)]*[）)]"),          # 「（約$0.13）」「（$0.40・…）」
+               re.compile(r"[（(]約?\d[\d,]*円[^）)]*[）)]"),                 # 「（約20円）」
+               re.compile(r"\s*約?\$\d[\d.,]*")]
+
+
+def hide_costs(lines):
+    """メンバー向けの作業の記録から、料金を消す（料金は管理者だけに見せる）。"""
+    out = []
+    for line in lines:
+        text = line if isinstance(line, str) else str(line)
+        if "この作業の費用" in text or text.lstrip().startswith("💰"):
+            continue
+        for rx in COST_IN_LOG:
+            text = rx.sub("", text)
+        out.append(text if isinstance(line, str) else line)
+    return out
+
+
+def overview():
+    root = get_root()
+    cost = defaultdict(float)
+    for r in CO._rows():
+        cost[str(Path(r.get("project") or ".").resolve()).lower()] += float(r.get("usd") or 0)
+    rows = []
+    for d in video_dirs(root):
+        st = stage_info(d)
+        sc = latest_script(d)
+        title = script_summary(sc).get("title") if sc else ""
+        rows.append({"dir": str(d), "name": d.name, "folder": str(d.parent.relative_to(root)) if d.parent != root else "",
+                     "title": title or "", "stage": st["stage"], "editor": st["editor"], "owners": owners_of(d, st),
+                     "versions": len(st["versions"]), "updated": st.get("updated") or time.strftime(
+                         "%Y-%m-%d %H:%M", time.localtime(d.stat().st_mtime)),
+                     "lastComment": next((h["comment"] for h in reversed(st["history"]) if h.get("comment")), ""),
+                     "usd": round(cost.get(str(d.resolve()).lower(), 0.0), 4),
+                     "latestMp4": latest_mp4(st), "skip": bool(skip_info(d)),
+                     "history": [{k: h.get(k) for k in ("at", "by", "action", "comment", "version", "part")} for h in st["history"]],
+                     "approvedAt": (st.get("approved") or {}).get("at") if st["stage"] == "done" else None,
+                     "parts": {k: {"owner": v["owner"], "confirmed": bool(v["confirmed"]), "stale": v["stale"],
+                                   "hasFiles": v["hasFiles"]} for k, v in parts_view(d, st).items()}})
+    return {"rows": rows, "stages": STAGES, "parts": PARTS, "target": llm.load_settings().get("progress_target"),
+            "now": time.strftime("%Y-%m-%d %H:%M")}
+
+
+# ---------- Premiere 一式（どの PC でも同じ場所に展開すれば、そのまま開ける） ----------
+EDIT_ROOT_DEFAULT = r"C:\紙芝居スタジオ\編集"
+
+
+KIT_FOLDERS = {"video": "映像", "voice": "音声", "bgm": "BGM", "telop": "テロップ"}
+
+
+def kit_category(src):
+    """素材一式の中のフォルダ：映像／音声（ナレーション・対話の音）／BGM／テロップ。"""
+    src = Path(src)
+    if src.parent.name == "BGM":
+        return KIT_FOLDERS["bgm"]
+    if src.suffix.lower() in (".mp3", ".wav", ".m4a", ".aac"):
+        return KIT_FOLDERS["voice"]
+    if src.suffix.lower() == ".srt":
+        return KIT_FOLDERS["telop"]
+    return KIT_FOLDERS["video"]
+
+
+def kit_sheet(xml_text, name):
+    """並べ方の表：シーケンスとトラックごとに、どの素材を何秒から何秒に置くか。"""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(xml_text)
+    tc = lambda fr, fps: f"{int(fr / fps // 3600):02d}:{int(fr / fps // 60 % 60):02d}:{fr / fps % 60:05.2f}"
+    lines = []
+    seqs = {sq.get("id"): sq for sq in root.iter("sequence") if sq.find("name") is not None}
+    for sq in seqs.values():
+        fps = float(sq.findtext("rate/timebase") or 30)
+        lines.append(f"■ シーケンス「{sq.findtext('name')}」（{tc(int(sq.findtext('duration') or 0), fps)}）")
+        for kind, label in (("video", "V"), ("audio", "A")):
+            for i, tr in enumerate(sq.findall(f"media/{kind}/track"), 1):
+                clips = tr.findall("clipitem")
+                if not clips:
+                    continue
+                lines.append(f"  {label}{i}")
+                for c in clips:
+                    nm = c.findtext("name") or ""
+                    st, en = int(c.findtext("start") or 0), int(c.findtext("end") or 0)
+                    lv = c.find("filter/effect/parameter[parameterid='level']/value")     # そのクリップ自身の音量だけ（入れ子の中は見ない）
+                    gain = ""
+                    if lv is not None:
+                        import math
+                        v = float(lv.text or 1)
+                        gain = f"　音量 {20 * math.log10(v):+.1f}dB" if v > 0 else ""
+                    inner = "（入れ子：下の「素材」シーケンス）" if c.find("sequence") is not None else ""
+                    lines.append(f"    {tc(st, fps)} 〜 {tc(en, fps)}　{nm}{inner}{gain}")
+        lines.append("")
+    return "\r\n".join([f"{name} の並べ方（XML を読み込むと、この形に並びます）", ""] + lines)
+
+
+def latest_prproj(d):
+    """いちばん新しい納品の版の Premiere の編集ファイル（.prproj）。無ければ None。"""
+    for v in reversed(stage_info(d).get("versions") or []):
+        for f in v.get("files") or []:
+            if f.lower().endswith(".prproj") and Path(f).is_file():
+                return Path(f)
+    return None
+
+
+def kit_materials(d):
+    """仕上げの XML が使っている素材と字幕を、種類ごとのフォルダ（映像・音声・BGM・テロップ）に分けたもの。
+    戻り値：({zip の中の場所: 元のファイル}, いちばん新しい XML または None)"""
+    d = Path(d)
+    xmls = sorted((d / FINISH_DIR).glob("*.xml"), key=lambda f: f.stat().st_mtime) if (d / FINISH_DIR).is_dir() else []
+    files = {}
+    if xmls:
+        for m in re.findall(r"<pathurl>file://localhost/([^<]+)</pathurl>", xmls[-1].read_text(encoding="utf-8")):
+            src = Path(urllib.parse.unquote(m))
+            files[f"{kit_category(src)}/{src.name}"] = src
+    if (d / FINISH_DIR).is_dir():
+        for srt in (d / FINISH_DIR).glob("*.srt"):
+            files[f"{KIT_FOLDERS['telop']}/{srt.name}"] = srt
+    return {r: f for r, f in files.items() if f.is_file()}, (xmls[-1] if xmls else None)
+
+
+def prproj_kit(d, prproj):
+    """納品された編集ファイル（.prproj）と、それが使っている素材を zip にする。
+    .prproj には素材の場所が「絶対パス」と「.prproj から見た相対パス（.\\動画素材\\…）」の両方で入っていて、
+    Premiere は絶対パスで見つからないと相対パスを探す。だから .prproj の周りに同じ並びで素材を置けば、
+    どの PC で展開してもそのまま開ける（XML は要らない）。"""
+    import gzip
+    import ntpath
+    import posixpath
+    import zipfile
+    d = Path(d)
+    text = gzip.open(prproj).read().decode("utf-8", "ignore")
+    abss = [Path(x) for x in dict.fromkeys(re.findall(r"<(?:ActualMediaFilePath|FilePath)>([A-Za-z]:\\[^<]+)</", text))]
+    rels = list(dict.fromkeys(re.findall(r"<RelativePath>(\.{1,2}\\[^<]+)</RelativePath>", text)))
+    by_name = {}
+    for a in abss:
+        by_name.setdefault(a.name, a)
+    files, missing = {}, []
+    for r in rels:
+        rel = posixpath.normpath(r.replace("\\", "/"))
+        name = ntpath.basename(r)
+        src = by_name.get(name)
+        if not src or not src.is_file():
+            cand = (d / rel)
+            src = cand if cand.is_file() else next((f for f in d.rglob(name) if f.is_file()), None)
+        if not src:
+            missing.append(name)
+            continue
+        if rel.startswith(".."):                      # .prproj より上の場所：相対パスでは届かないので、横の「外部素材」に置く
+            rel = f"外部素材/{name}"
+        files[rel] = src
+    linked = len(files)
+    # 編集ファイルが使っていなくても、素材はいつも種類ごとのフォルダで入れる（差し替え・追加の編集用）
+    have = {Path(f).resolve() for f in files.values()}
+    mats, _ = kit_materials(d)
+    for rel, src in mats.items():
+        if src.resolve() not in have:
+            files[rel] = src
+    tmp = Path(tempfile.gettempdir()) / f"kit_{secrets.token_hex(4)}.zip"
+    top = d.name
+    st = stage_info(d)
+    ver = next((v["v"] for v in reversed(st.get("versions") or []) if str(prproj) in (v.get("files") or [])), "?")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+        z.write(prproj, f"{top}/{prproj.name}")
+        for rel, src in files.items():
+            z.write(src, f"{top}/{rel}")
+        z.writestr(f"{top}/はじめにお読みください.txt", (
+            f"「{d.name}」の素材一式です（納品 v{ver} の編集ファイルつき）。\r\n\r\n"
+            "■ 使い方\r\n"
+            "  1. この zip をどこでもよいので展開する\r\n"
+            f"  2. {prproj.name} をダブルクリックで開く（素材はこのファイルの周りに同じ並びで入っているので、そのまま開けます）\r\n"
+            "  3. 編集が終わったら、紙芝居スタジオの「納品する」で完成動画（MP4）と .prproj を入れる\r\n\r\n"
+            "■ 素材\r\n"
+            "  映像\\ 音声\\ BGM\\ テロップ\\ に、スタジオで作った素材が種類ごとに入っています\r\n"
+            + ("" if linked else "  ※ この編集ファイルには素材がつながっていません（空のプロジェクト）。上のフォルダの素材を読み込んでください\r\n")
+            + "\r\n"
+            "素材が「オフライン」になったときは、どれか1つを右クリック →「メディアをリンク」で、このフォルダの中のファイルを選ぶと、\r\n"
+            "ほかの素材もまとめてつながります。\r\n"
+            + (f"\r\n見つからなかった素材：{'、'.join(missing)}\r\n" if missing else "")).encode("utf-8-sig"))
+    final = tmp.with_name(f"{d.name}_素材一式_v{ver}.zip")
+    if final.exists():
+        final.unlink()
+    tmp.replace(final)
+    return final
+
+
+def premiere_kit(d):
+    """素材一式（zip）。納品された編集ファイル（.prproj）があればそれと素材（prproj_kit）。
+    無ければ（最初の編集）、Premiere の XML ＋ 素材を種類ごとのフォルダ（映像・音声・BGM・テロップ）＋ 並べ方の表。
+    XML の素材の場所は「編集用の場所／動画名／フォルダ／ファイル」に書き換える（全員が同じ場所に展開すれば、
+    だれかが保存した .prproj もそのまま開ける）。"""
+    import zipfile
+    d = Path(d)
+    pr = latest_prproj(d)
+    if pr:
+        return prproj_kit(d, pr)
+    _, xml = kit_materials(d)
+    if not xml:
+        raise ValueError("Premiere 用の XML がありません（6 仕上げで書き出してください）")
+    title = xml.stem[:-len("_Premiere")] if xml.stem.endswith("_Premiere") else xml.stem
+    edit_root = Path(llm.load_settings().get("edit_root") or EDIT_ROOT_DEFAULT)
+    base = edit_root / d.name
+    text = xml.read_text(encoding="utf-8")
+    files = {}
+
+    def swap(m):
+        src = Path(urllib.parse.unquote(m.group(1)))
+        rel = f"{kit_category(src)}/{src.name}"
+        files[rel] = src
+        return "<pathurl>file://localhost/" + urllib.parse.quote(str(base / rel).replace("\\", "/"), safe="/:") + "</pathurl>"
+    text = re.sub(r"<pathurl>file://localhost/([^<]+)</pathurl>", swap, text)
+    tmp = Path(tempfile.gettempdir()) / f"kit_{secrets.token_hex(4)}.zip"
+    top = d.name
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+        z.writestr(f"{top}/{xml.name}", text.encode("utf-8"))
+        for srt in (d / FINISH_DIR).glob("*.srt"):
+            z.write(srt, f"{top}/{KIT_FOLDERS['telop']}/{srt.name}")
+        for rel, src in files.items():
+            if src.is_file():
+                z.write(src, f"{top}/{rel}")
+        try:
+            z.writestr(f"{top}/並べ方.txt", kit_sheet(text, title).encode("utf-8-sig"))
+        except Exception as e:
+            print("並べ方の表を作れませんでした:", e)
+        z.writestr(f"{top}/はじめにお読みください.txt", (
+            f"「{title}」の素材一式です。\r\n\r\n"
+            "■ 中身\r\n"
+            "  映像\\     スライドの動画・対話の動画・動画スライド\r\n"
+            "  音声\\     ナレーション（タイトル付きの名前）\r\n"
+            "  BGM\\      章ごとの BGM・ED\r\n"
+            "  テロップ\\ 字幕（SRT。完成の時間軸に合わせたもの）\r\n"
+            f"  {xml.name}  Premiere 用（読み込むと並んだ状態のシーケンスができる）\r\n"
+            "  並べ方.txt  どの素材をどのトラックの何秒から何秒に置くかの一覧\r\n\r\n"
+            "■ 使い方\r\n"
+            f"  1. この zip を {edit_root} に展開する（{base} ができます）\r\n"
+            f"  2. Premiere の「ファイル → 読み込み」で {xml.name} を選ぶ\r\n"
+            f"     「{title}_素材」（映像・ナレーション・対話）を「{title}」に入れ子で置き、その下に BGM が並びます\r\n"
+            "  3. 「ファイル → 名前を付けて保存」で、展開したフォルダに .prproj を保存する\r\n"
+            "  4. 字幕は テロップ\\ の SRT を読み込んでタイムラインに置く\r\n\r\n"
+            "全員が同じ場所に展開するので、保存した .prproj はほかの人の PC でもそのまま開けます。\r\n"
+            "編集が終わったら、紙芝居スタジオの「納品する」で完成動画（MP4）と .prproj を入れてください。\r\n").encode("utf-8-sig"))
+    final = tmp.with_name(f"{d.name}_素材一式.zip")
+    if final.exists():
+        final.unlink()
+    tmp.replace(final)
+    return final
+
+
+def done_message(info):
+    return f"この動画は完了済みのため変更できません（{info.get('by', '?')}さんが {info.get('at', '')[:10]} に完了）。"
+
+
+def list_files(d):
+    """フォルダの中のファイル（離れた場所からダウンロードするため）。"""
+    d = Path(d)
+    out = []
+    for f in sorted(d.rglob("*")):
+        if f.is_file() and len(f.relative_to(d).parts) <= 3 and not f.name.endswith(".part"):
+            out.append({"name": str(f.relative_to(d)), "path": str(f), "size": f.stat().st_size})
+        if len(out) >= 500:
+            break
+    return {"dir": str(d), "files": out}
+
+
+def state():
+    st = llm.load_settings()
+    conns = {}
+    for name, pr in llm.PRESETS.items():
+        conns[name] = {
+            "label": pr["label"], "baseUrl": llm.get_base_url(name),
+            "keyFile": str(llm.get_key_file(name)), "keyOk": llm.get_key_file(name).exists(),
+            "model": llm.get_model(name), "models": pr["models"],
+            "imageModel": llm.get_model(name, "image"), "imageModels": llm.IMAGE_MODELS[name],
+        }
+    images.reload_tastes()
+    return {
+        "root": str(get_root()), "recentRoots": recent_roots(),
+        "connections": conns,
+        "textConnection": llm.current_connection_name("text"),
+        "imageConnection": llm.current_connection_name("image"),
+        "themes": render.list_themes(),
+        "themeSamples": {k: str(BASE / "theme_samples" / k / "training_animated.html")
+                         for k in render.list_themes() if (BASE / "theme_samples" / k / "training_animated.html").exists()},
+        "theme": st.get("theme") or render.DEFAULT_THEME,
+        "tastes": {"theme": "テーマの既定", **{k: v["label"] for k, v in images.TASTES.items()},
+                   images.NO_IMAGE: "画像なし"},
+        "tasteDefs": images.TASTES,
+        "imageTaste": st.get("image_taste", "theme"),
+        "maxImages": int(st.get("max_images", SL.DEFAULT_MAX_IMAGES)),
+        "telopSafe": bool(st.get("telop_safe", True)),
+        "reviewImages": bool(st.get("review_images", True)),
+        "videoModels": {k: v["label"] for k, v in VD.MODELS.items()},
+        "videoModel": VD.settings()[0], "videoResolution": VD.settings()[1],
+        "videoCost": VD.cost(),                     # 動画1本（8秒）の費用の目安
+        "videoEnd": FN.video_end_mode(), "videoEndModes": FN.VIDEO_END_MODES,
+        "imageCost": 0.015,
+        "tts": TT.settings(), "ttsVoices": TT.VOICES, "ttsModels": TT.MODELS, "ttsEmotions": TT.EMOTIONS, "ttsEmotionJa": TT.EMOTION_JA, "ttsSounds": TT.SOUNDS,
+        "ttsKeySource": TT.key_source(), "ttsKeyFile": str(TT.key_file()), "ttsPrice": TT.PRICE_PER_M_CHARS,
+        "premiereTemplate": str(FN.prproj_template()), "premiereTemplateDefault": str(FN.DEFAULT_PRPROJ_TEMPLATE),
+        "bgmDir": str(FN.bgm_dir()), "bgmGain": FN.BGM_GAIN_DB, "bgmBelow": FN.BGM_BELOW_VOICE_DB, "narrationGain": FN.NARRATION_GAIN_DB,
+        "bgmTransition": FN.BGM_TRANSITION_SEC, "bgmFade": FN.BGM_FADE_OUT, "bgmFadeIn": FN.BGM_FADE_IN,
+    }
+
+
+def save_settings(body):
+    data = llm.load_settings()
+    for key, skey in (("theme", "theme"), ("imageTaste", "image_taste"), ("maxImages", "max_images"),
+                      ("telopSafe", "telop_safe"), ("reviewImages", "review_images"), ("root", "studio_root"),
+                      ("videoModel", "video_model"), ("videoResolution", "video_resolution"),
+                      ("videoEnd", "video_end"), ("bgmDir", "bgm_dir"), ("ttsKeyFile", "tts_key_file"),
+                      ("premiereTemplate", "premiere_template"),
+                      ("progressTarget", "progress_target")):
+        if key in body:
+            data[skey] = body[key]
+    llm.save_settings(data)
+    if "textConnection" in body:
+        llm.set_current_connection(body["textConnection"], "text")
+    if "imageConnection" in body:
+        llm.set_current_connection(body["imageConnection"], "image")
+    for name, c in (body.get("connections") or {}).items():
+        if name not in llm.PRESETS:
+            continue
+        vals = {}
+        for key, skey in (("model", "model"), ("imageModel", "image_model"), ("keyFile", "key_file"),
+                          ("baseUrl", "base_url")):
+            if key in c:
+                vals[skey] = str(c[key]).strip()
+        if vals:
+            llm.update_connection(name, **vals)
+
+
+# ---- プロジェクト（動画フォルダ）の状態 ----------------------------------------
+
+def browse(d):
+    d = Path(d) if d else get_root()
+    if not allowed_path(d) or not d.is_dir():
+        d = get_root()
+    dirs = []
+    for p in sorted(d.iterdir(), key=natural_key):
+        if p.is_dir() and not p.name.startswith(("Adobe Premiere", ".")):
+            video = looks_like_video(p)
+            row = {"name": p.name, "path": str(p), "isVideo": video,
+                   "done": (p / DONE_FILE).is_file(), "hasChildren": has_subdirs(p), "skip": skip_info(p)}
+            if video:
+                row["owners"] = owners_of(p)
+                row["progress"] = video_progress(p)
+            if not video and row["hasChildren"]:          # 中の動画が全部完了していたら、親のフォルダにも鍵（対応不要は数えない）
+                kids = [k for k in video_dirs(p, depth=2) if not skip_info(k)]
+                row["workingCount"] = sum(1 for k in kids if owners_of(k))
+                row["doneCount"], row["videoCount"] = sum((k / DONE_FILE).is_file() for k in kids), len(kids)
+                row["done"] = bool(kids) and row["doneCount"] == len(kids)
+            dirs.append(row)
+    parent = str(d.parent) if d != get_root() and allowed_path(d.parent) else None
+    return {"dir": str(d), "parent": parent, "dirs": dirs}
+
+
+def video_progress(d):
+    """左の一覧の進み具合（ファイルがあるかだけ見る・軽い）。{steps: [[名前, できたか]…], stage}"""
+    def has(pattern, base=None):
+        base = base or d
+        try:
+            return base.is_dir() and any(base.glob(pattern))
+        except OSError:
+            return False
+    steps = [["台本", has("*完成台本.txt")],
+             ["音声", has("*/video_export/timeline.json")],
+             ["スライド", has("*/training_animated.html")],
+             ["動画化", has("スライド_*.mp4", d / MATERIAL_DIR)],
+             ["仕上げ", has("*", d / FINISH_DIR)]]
+    try:
+        stage = stage_info(d).get("stage") or "making"
+    except Exception:
+        stage = "making"
+    if (d / DONE_FILE).is_file():
+        stage = "done"
+    return {"steps": steps, "stage": stage}
+
+
+def has_subdirs(p):
+    """中に（見せる）フォルダがあるか。左の一覧のツリーで ▸ を出すため。"""
+    try:
+        return any(x.is_dir() and not x.name.startswith((".", "Adobe Premiere")) for x in p.iterdir())
+    except OSError:
+        return False
+
+
+def looks_like_video(p):
+    try:
+        names = [x.name for x in p.iterdir()]
+    except OSError:
+        return False
+    return any(n.endswith(("_完成台本.txt", ".docx")) or n == "完成台本.txt" for n in names)
+
+
+def current_dialogue(timing, timeline):
+    """対話の timing.json が、今の音声のものか。台本を直して対話でなくなったスライドは、
+    同じ番号の音声がナレーションで作り直され、古い timing.json だけが残る（それを SkitScope に読ませない）。"""
+    mp3 = timing.with_name(timing.name.replace(".timing.json", ".mp3"))
+    if not mp3.exists() or timing.stat().st_mtime + 5 < mp3.stat().st_mtime:
+        return False                                     # 音声のほうが新しい＝対話の後に作り直された
+    m = re.search(r"_(\d+)\.timing\.json$", timing.name)
+    if m and timeline.exists():
+        try:
+            tl = json.loads(timeline.read_text(encoding="utf-8-sig"))
+            dlg = {int(n) for sg in tl.get("segments", []) if sg.get("kind") == "dialogue" for n in sg.get("slides", [])}
+            return int(m.group(1)) in dlg
+        except (ValueError, OSError, TypeError):
+            pass
+    return True
+
+
+def tts_projects(d):
+    """動画フォルダの中の TTS プロジェクト（.mmxp か audio/ と video_export/ を持つフォルダ）。"""
+    out = []
+    for p in [d] + [x for x in d.iterdir() if x.is_dir()]:
+        if any(p.glob("*.mmxp")) or (p / "audio").is_dir():
+            tl = p / "video_export" / "timeline.json"
+            audio = p / "audio"
+            dialogues = [t for t in sorted(audio.glob("*.timing.json")) if audio.is_dir() and current_dialogue(t, tl)] \
+                if audio.is_dir() else []
+            out.append({
+                "name": p.name, "path": str(p),
+                "timeline": str(tl) if tl.exists() else None,
+                "audioCount": len(list(audio.glob("*.mp3"))) if audio.is_dir() else 0,
+                "dialogues": [{"timing": str(t), "audio": str(t.with_name(t.name.replace(".timing.json", ".mp3"))),
+                               "audioMtime": t.with_name(t.name.replace(".timing.json", ".mp3")).stat().st_mtime,
+                               "slide": int(m.group(1)) if (m := re.search(r"_(\d+)\.timing\.json$", t.name)) else None}
+                              for t in dialogues],
+            })
+    return out
+
+
+def script_summary(path):
+    """完成台本のスライド構成（種類・文の数）。"""
+    try:
+        text = P.read_input(path)
+        parsed = SL.parse_script(text)
+    except Exception as e:
+        return {"error": str(e)}
+    # 台本の2行目（タイトルスライドの題名）。仕上げのファイル名に使う
+    lines = [re.sub(r"[*#]", "", l).strip() for l in text.splitlines() if l.strip()]
+    title = lines[1] if len(lines) > 1 else ""
+    def label(p):
+        if p["fixed"] == "title":
+            return p.get("title", "")
+        if p["fixed"] == "chapter":
+            return ("まとめ " if p.get("chapterNo") == 0 else f"第{p.get('chapterNo', '')}章 ") + p.get("chapterTitle", "")
+        if p["fixed"] == "dialogue":
+            return "対話シーン"
+        t = re.sub(r"<[^>]+>", "", p["sentences"][0]) if p["sentences"] else ""
+        return t[:46] + ("…" if len(t) > 46 else "")
+    return {"title": title,
+            "slides": [{"n": p["n"], "kind": p["fixed"] or "content", "sentences": len(p["sentences"]),
+                        "label": label(p)} for p in parsed]}
+
+
+def compare(script, timeline_path, label="台本"):
+    """台本と timeline.json の食い違い（枚数・対話の位置・文の数）。"""
+    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8"))
+    tls = {s["slide"]: s for s in tl.get("slides", [])}
+    issues = []
+    ss = script.get("slides", [])
+    if len(ss) != len(tls):
+        issues.append(f"枚数が違う（{label} {len(ss)}枚／音声 {len(tls)}枚）")
+    for s in ss:
+        t = tls.get(s["n"])
+        if not t:
+            continue
+        if (s["kind"] == "dialogue") != (t.get("kind") == "dialogue"):
+            issues.append(f"スライド{s['n']}：対話の位置が違う（{label} {s['kind']}／音声 {t.get('kind')}）")
+        elif s["kind"] == "content" and t.get("lines") is not None and len(t["lines"]) != s["sentences"]:
+            issues.append(f"スライド{s['n']}：文の数が違う（{label} {s['sentences']}文／音声 {len(t['lines'])}文）")
+    return issues
+
+
+def project(d):
+    d = Path(d)
+    if not allowed_path(d) or not d.is_dir():
+        raise ValueError("フォルダが見つかりません")
+    files = [p for p in d.iterdir() if p.is_file()]
+    transcripts = [str(p) for p in files if p.suffix.lower() in (".docx", ".txt")
+                   and not p.stem.endswith("完成台本") and p.name not in ("narration.txt",)]
+    scripts = [str(p) for p in files if p.name.endswith("完成台本.txt")]
+    for sub in d.iterdir():                      # gpt-6-luna版 のような一段下のフォルダの台本も拾う
+        if sub.is_dir():
+            scripts += [str(p) for p in sub.glob("*完成台本.txt")]
+    slide_dirs = []
+    for sj in list(d.glob("*/slides.json")) + list(d.glob("*/*/slides.json")):
+        try:
+            data = json.loads(sj.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        slide_dirs.append({
+            "path": str(sj.parent), "name": str(sj.parent.relative_to(d)),
+            "html": str(sj.parent / "training_animated.html") if (sj.parent / "training_animated.html").exists() else None,
+            "slidesJson": str(sj), "source": data.get("source"), "version": data.get("version", 1),
+            "theme": data.get("theme"), "count": len(data.get("slides", [])), "telopSafe": data.get("telopSafe", False),
+            "mtime": sj.stat().st_mtime,
+            # スライドそのもの（slides.json）と各 timeline.json の食い違い。元の台本が無くても確かめられる
+            # スライドを作ったあとに台本が変わったか（変わったスライドの番号）
+            "scriptChanges": script_changes_safe(sj),
+            # スライドごとの今の画像・動画（「画像・動画を変えて作り直す」画面用）
+            "slidesMedia": [{"n": x["n"], "type": x.get("type"), "title": (x.get("title") or "")[:40],
+                             "media": ("video" if isinstance(x.get("video"), dict) and x["video"].get("file")
+                                       else "image" if isinstance(x.get("image"), dict) and x["image"].get("mode") != "icon"
+                                       else "none")} for x in data.get("slides", [])],
+            # 動画を足せるスライド（画像のある本文スライド）
+            "media": [{"n": x["n"], "label": (x.get("title") or "")[:40],
+                       "motion": (x.get("image") or {}).get("motion") or "",
+                       "video": bool(isinstance(x.get("video"), dict) and x["video"].get("file"))}
+                      for x in data.get("slides", []) if x.get("type") == "content"
+                      and isinstance(x.get("image"), dict) and x["image"].get("mode") != "icon"
+                      and x["image"].get("file")],
+            "summary": {"slides": [{"n": x["n"], "kind": x["type"] if x["type"] in SL.FIXED_TYPES else "content",
+                                    "sentences": len(x.get("sentences", []))} for x in data.get("slides", [])]},
+        })
+    slide_dirs.sort(key=lambda x: -x["mtime"])
+    tts = tts_projects(d)
+    summaries = {s: script_summary(s) for s in scripts}
+    checks = []
+    for t in tts:
+        if not t["timeline"]:
+            continue
+        for s, summ in summaries.items():
+            if "slides" in summ:
+                checks.append({"script": s, "timeline": t["timeline"], "issues": compare(summ, t["timeline"])})
+    for sd in slide_dirs:
+        summ = sd.pop("summary")
+        sd["audio"] = {t["timeline"]: compare(summ, t["timeline"], "スライド") for t in tts if t["timeline"]}
+    videos = [str(p) for p in files if p.suffix.lower() == ".mp4"]
+    for t in tts:
+        if t["timeline"]:
+            try:
+                tl = json.loads(Path(t["timeline"]).read_text(encoding="utf-8-sig"))
+                t["totalSec"] = float(tl.get("totalSec") or 0)
+                t["timelineMtime"] = Path(t["timeline"]).stat().st_mtime   # 音声を書き出し直した時刻（スライドの動画より新しいか）
+                t["dialogueSlides"] = [n for sg in tl.get("segments", []) if sg.get("kind") == "dialogue"
+                                       for n in sg.get("slides", [])]
+                tp = FN.telop_path(t["timeline"])
+                t["telop"] = str(tp) if tp.exists() else None
+                t["telopMtime"] = tp.stat().st_mtime if tp.exists() else None   # 音声を書き出し直した後か
+                t["telopCost"] = round(FN.telop_cost(t["timeline"]), 3)
+            except (ValueError, OSError):
+                pass
+    materials = []
+    for f in sorted(set(list((d / MATERIAL_DIR).glob("*.mp4")) + [Path(v) for v in videos])):
+        materials.append({"path": str(f), "name": str(f.relative_to(d)), "duration": video_duration(f),
+                          "mtime": f.stat().st_mtime})
+    finished = sorted(str(f) for f in (d / FINISH_DIR).glob("*")
+                      if f.is_file() and not f.name.startswith(".")) if (d / FINISH_DIR).is_dir() else []
+    return {"materials": materials, "materialDir": str(d / MATERIAL_DIR), "finishDir": str(d / FINISH_DIR),
+            "finished": finished, "done": done_info(d), "skip": skip_info(d), "status": stage_info(d), "stages": STAGES,
+            "parts": parts_view(d, stage_info(d)),
+            "hasXml": bool(list((d / FINISH_DIR).glob("*.xml"))) if (d / FINISH_DIR).is_dir() else False,
+            "hasPrproj": bool(latest_prproj(d)),
+            "deliverDir": str(d / DELIVER_DIR),
+            "dir": str(d), "name": d.name, "transcripts": transcripts, "scripts": scripts,
+            "scriptSummaries": summaries, "slideDirs": slide_dirs, "tts": tts, "checks": checks, "videos": videos,
+            "audioState": {s: audio_state_safe(d, s) for s in scripts}}
+
+
+def video_duration(f):
+    """MP4 の長さ（秒）。ffprobe の結果は更新日時ごとに覚えておく。"""
+    key = (str(f), f.stat().st_mtime)
+    if key not in _PROBE_CACHE:
+        try:
+            _PROBE_CACHE[key] = round(FN.probe(f)["duration"], 2)
+        except Exception:
+            _PROBE_CACHE[key] = None
+    return _PROBE_CACHE[key]
+
+
+# ---- 作業（台本・スライド）をバックグラウンドで ------------------------------------
+
+JOBS = {}
+JOBS_LOCK = threading.Lock()
+
+
+JOB_SLOTS = threading.Semaphore(2 if SERVER_MODE else 4)   # 同時に動かす作業の数（ほかは順番待ち）
+
+
+class Job:
+    def __init__(self, kind, project=None, user=""):
+        self.id = secrets.token_hex(6)
+        self.kind = kind
+        self.project = str(project or "")
+        self.user = user or ""
+        self.created = time.time()
+        self.logs = []
+        self.status = "running"         # running / review / done / error
+        self.result = None
+        self.error = None
+        self.review = None              # 画像の確認：{"items": [...]}
+        self.review_done = threading.Event()
+        self.regen = None
+        self.lock = threading.Lock()
+
+    def log(self, msg):
+        with self.lock:
+            self.logs.append(msg)
+
+    def to_json(self, since=0):
+        with self.lock:
+            pos = 0
+            if self.status == "queued":
+                pos = 1 + sum(1 for j in JOBS.values() if j.status == "queued" and j.created < self.created)
+            return {"id": self.id, "kind": self.kind, "status": self.status, "logs": self.logs[since:],
+                    "position": pos, "user": self.user,
+                    "next": len(self.logs), "result": self.result, "error": self.error, "review": self.review}
+
+
+JOB_TITLES = {"script": "台本を作る", "all": "台本からスライドまで", "slides": "スライドを作る",
+              "rebuild": "HTMLの作り直し", "tasteTest": "画像テイストの試し生成", "telop": "テロップを作る",
+              "finish": "仕上げの書き出し", "addVideos": "動画を足す", "reviseScript": "台本を AI で直す",
+              "tts": "音声を作る", "ttsExport": "動画用に書き出す", "slidesPartial": "画像・動画を変えて作り直す",
+              "mergeScript": "まとめて1本の台本にする", "readCheck": "音声の読みのチェック"}
+
+
+def start_job(kind, fn, project=None, user=""):
+    with JOBS_LOCK:
+        if project:      # 同じ動画で、ほかの作業が動いている・待っているときは始めない
+            busy = next((j for j in JOBS.values() if j.project == str(project)
+                         and j.status in ("queued", "running", "review")), None)
+            if busy:
+                who = f"{busy.user}さんの" if busy.user else ""
+                raise ValueError(f"この動画では{who}「{JOB_TITLES.get(busy.kind, busy.kind)}」が動いています。終わってから実行してください。")
+        job = Job(kind, project, user)
+        job.status = "queued"
+        JOBS[job.id] = job
+
+    def run():
+        if not JOB_SLOTS.acquire(blocking=False):
+            job.log("    ほかの作業が終わるのを待っています …")
+            JOB_SLOTS.acquire()
+        job.status = "running"
+        CO.begin(project, JOB_TITLES.get(kind, kind), job.id, user)
+        try:
+            job.result = fn(job)
+            total = CO.end()
+            if total:
+                job.log(CO.describe(total))
+            job.status = "done"
+        except (P.PipelineError, SL.SlideError, llm.LLMError, images.ImageError, ValueError, TT.TTSError) as e:
+            job.error = str(e)
+            total = CO.end()
+            if total:
+                job.log(CO.describe(total))
+            job.status = "error"
+            job.log(f"❌ {e}")
+        except Exception as e:
+            job.error = f"想定外のエラー：{e}"
+            job.status = "error"
+            job.log(f"❌ 想定外のエラー：{e}")
+            job.log(traceback.format_exc())
+        finally:
+            JOB_SLOTS.release()
+    threading.Thread(target=run, daemon=True).start()
+    return job
+
+
+def review_script(sl):
+    """確認画面に出す、そのスライドの台本（見出しとナレーション）。"""
+    head = " ".join(str(sl.get(k) or "") for k in ("kicker", "title") if sl.get(k)).strip()
+    return {"head": head, "text": SL.narration_of(sl)}
+
+
+def review_items(out, data, kind="image"):
+    items = []
+    for sl in data["slides"]:
+        img = sl.get("image") if isinstance(sl.get("image"), dict) else None
+        if kind == "video":
+            v = sl.get("video") if isinstance(sl.get("video"), dict) else None
+            if img and (v or sl.get("_videoDropped")):
+                f = out / v["file"] if v else None
+                pic = out / img["file"] if img.get("file") else None
+                items.append({"n": sl["n"], "type": sl["type"], "kind": "video", "scene": img.get("motion") or "",
+                              "aspect": img.get("aspect"), "mode": "video" if v else "image",
+                              "video": str(f) if f and f.exists() else None,
+                              "file": str(pic) if pic and pic.exists() else None,
+                              "v": int(f.stat().st_mtime) if f and f.exists() else 0, "busy": False,
+                              "script": review_script(sl)})
+            continue
+        if img:
+            f = out / img["file"] if img.get("file") else None
+            items.append({"n": sl["n"], "type": sl["type"], "scene": img.get("scene", ""),
+                          "aspect": img.get("aspect"), "mode": img.get("mode"), "icon": img.get("icon"),
+                          "forVideo": bool(img.get("forVideo")),
+                          "file": str(f) if f and f.exists() else None,
+                          "v": int(f.stat().st_mtime) if f and f.exists() else 0, "busy": False,
+                          "script": review_script(sl)})
+    return items
+
+
+def make_review(job):
+    """slides.generate の review 引数：画面で確認が終わるまで待つ。"""
+    def review(out, data, regenerate, kind="image"):
+        job.review = {"items": review_items(out, data, kind), "cast": data.get("cast"), "kind": kind}
+        job._review_ctx = (out, data, regenerate, kind)
+        job.review_done.clear()
+        job.status = "review"
+        job.log("    画像の確認を待っています（画面の「画像の確認」で選んでください）")
+        job.review_done.wait()
+        job.review = None
+        job.status = "running"
+    return review
+
+
+def review_action(job, action, n, scene=None):
+    out, data, regenerate, kind = job._review_ctx
+    if kind == "video":
+        return video_review_action(job, out, data, regenerate, action, n, scene)
+    sl = next((s for s in data["slides"] if s["n"] == n), None)
+    if action == "done":
+        job.review_done.set()
+        return
+    if not sl or not isinstance(sl.get("image"), dict):
+        return
+    if action in ("icon", "image"):
+        sl["image"]["mode"] = action
+        job.log(f"    スライド{n}：{'アイコン' if action == 'icon' else '画像'}に切り替えた")
+        job.review["items"] = review_items(out, data)
+    elif action == "redo":
+        if scene and scene.strip() and scene.strip() != sl["image"].get("scene"):
+            sl["image"]["scene"] = scene.strip()      # 場面を書き換えて作り直す
+            job.log(f"    スライド{n}：場面を変えて作り直す（{scene.strip()}）")
+        for it in job.review["items"]:
+            if it["n"] == n:
+                it["busy"] = True
+
+        def work():
+            regenerate(sl)
+            job.review["items"] = review_items(out, data)
+        threading.Thread(target=work, daemon=True).start()
+
+
+def video_review_action(job, out, data, regenerate, action, n, motion=None):
+    """動画の確認：作り直す（動きの説明を書き換えて）／画像のままにする／動画に戻す。"""
+    sl = next((s for s in data["slides"] if s["n"] == n), None)
+    if action == "done":
+        for s in data["slides"]:
+            s.pop("_videoDropped", None)
+        job.review_done.set()
+        return
+    if not sl:
+        return
+    if action == "icon":                       # 画像のままにする（動画は使わない）
+        sl["_videoDropped"] = sl.pop("video", None) or True
+        job.log(f"    スライド{n}：動画を使わず画像のままにした")
+    elif action == "image":                    # 動画に戻す
+        prev = sl.pop("_videoDropped", None)
+        if isinstance(prev, dict):
+            sl["video"] = prev
+    elif action == "redo":
+        if motion and motion.strip():
+            sl["image"]["motion"] = motion.strip()
+            job.log(f"    スライド{n}：動きを変えて動画を作り直す（{motion.strip()}）")
+        for it in job.review["items"]:
+            if it["n"] == n:
+                it["busy"] = True
+
+        def work():
+            regenerate(sl)
+            sl.pop("_videoDropped", None)
+            job.review["items"] = review_items(out, data, "video")
+        threading.Thread(target=work, daemon=True).start()
+        return
+    job.review["items"] = review_items(out, data, "video")
+
+
+def run_script(job, body):
+    conn = llm.Connection(llm.current_connection_name("text"))
+    final = P.run_pipeline(body["input"], conn, log=job.log)
+    return {"script": str(final)}
+
+
+def merge_candidates(d):
+    """まとめられるトランスクリプト：この動画フォルダの講座フォルダ（1つ上）の中の動画フォルダにある docx/txt。"""
+    d = Path(d)
+    course = d.parent if d.parent != get_root() and in_root(d.parent) else d
+    items = []
+    for v in [course] + video_dirs(course, depth=2):
+        for f in sorted([x for x in v.iterdir() if x.is_file() and x.suffix.lower() in (".docx", ".txt")
+                         and not x.stem.endswith("完成台本") and x.name not in ("narration.txt", "まとめの元.txt")],
+                        key=natural_key):
+            info = transcript_info(f)
+            items.append({"path": str(f), "folder": v.name if v != course else "", "name": f.name,
+                          "sec": info["durationSec"] or info["estSec"], "chars": info["chars"]})
+    return {"course": str(course), "courseName": course.name, "items": items}
+
+
+def run_merge_script(job, body):
+    """複数のトランスクリプトを1本の完成台本にまとめる（新しい動画フォルダに）。"""
+    course = Path(body["course"])
+    name = re.sub(r'[\\/:*?"<>|]', "_", str(body.get("outName") or "").strip()) or f"まとめ_{course.name}"
+    out = course / name
+    if out.exists() and any(out.glob("*完成台本.txt")):
+        raise ValueError(f"「{name}」にはもう完成台本があります。別の名前にしてください。")
+    conn = llm.Connection(llm.current_connection_name("text"))
+    final = P.run_pipeline_merge(body["inputs"], out, name, conn, log=job.log)
+    return {"script": str(final), "mergedDir": str(out)}
+
+
+def run_slides(job, body):
+    st = state()
+    conn = llm.Connection(llm.current_connection_name("text"))
+    theme = body.get("theme") or st["theme"]
+    taste = body.get("imageTaste", st["imageTaste"])
+    max_images = int(body.get("maxImages", st["maxImages"]))
+    img_conn = None
+    image_slides = body.get("imageSlides")          # 人が選んだ画像のスライド（None ならおまかせ）
+    if image_slides is not None:
+        image_slides = [int(n) for n in image_slides]
+    video_slides = [int(n) for n in body.get("videoSlides") or []]   # 動画にするスライド（Veo）
+    if video_slides:
+        image_slides = sorted(set(image_slides or []) | set(video_slides))
+    t2, m2 = SL.image_settings(theme, taste, max_images)
+    if image_slides is not None:
+        m2 = len(image_slides)
+    if t2 != images.NO_IMAGE and m2 > 0:
+        img_conn = llm.Connection(llm.current_connection_name("image"), role="image")
+    out_dir = None
+    if body.get("outName"):
+        name = re.sub(r'[\\/:*?"<>|]', "_", body["outName"].strip())
+        out_dir = Path(body["script"]).parent / name
+    review = make_review(job) if body.get("review", st["reviewImages"]) and img_conn else None
+    out = SL.generate(body["script"], conn, theme=theme, log=job.log, image_conn=img_conn, taste=taste,
+                      max_images=max_images, review=review, telop=bool(body.get("telop", st["telopSafe"])),
+                      out_dir=out_dir, image_slides=image_slides, video_slides=video_slides,
+                      diagram_slides=_ints(body.get("diagramSlides")))
+    return {"outDir": str(out), "html": str(out / "training_animated.html")}
+
+
+def _ints(v):
+    return None if v is None else [int(n) for n in v]
+
+
+def visual_plan(script, user=""):
+    """スライドごとの見せ方（画像・図解・文字）を AI に決めさせる（費用：テキストの AI 1回）。"""
+    CO.begin(Path(script).parent, "見せ方の判定", "", user)
+    try:
+        return SL.plan_visuals(script, llm.Connection(llm.current_connection_name("text")))
+    finally:
+        CO.end()
+
+
+def run_all(job, body):
+    r = run_script(job, body)
+    body = dict(body, script=r["script"])
+    return {**r, **run_slides(job, body)}
+
+
+def run_slides_partial(job, body):
+    """できたスライドを元に、画像・動画を足す・外す。画像を足すスライドと選んだスライドだけ AI で組み直す。"""
+    sj = Path(body["slidesJson"])
+    data = json.loads(sj.read_text(encoding="utf-8"))
+    script = data.get("source")
+    if not script or not Path(script).exists():
+        raise ValueError("このスライドの元の完成台本が見つかりません（作り直せません）。")
+    st = state()
+    conn = llm.Connection(llm.current_connection_name("text"))
+    taste = body.get("imageTaste") or next((x["image"].get("taste") for x in data["slides"]
+                                            if isinstance(x.get("image"), dict) and x["image"].get("taste")), None) \
+        or st["imageTaste"]
+    img_conn = llm.Connection(llm.current_connection_name("image"), role="image")
+    review = make_review(job) if body.get("review", st["reviewImages"]) else None
+    out = SL.generate(script, conn, theme=data.get("theme"), log=job.log, image_conn=img_conn, taste=taste,
+                      review=review, telop=data.get("telopSafe"), base=sj,
+                      image_slides=[int(n) for n in body.get("imageSlides") or []],
+                      video_slides=[int(n) for n in body.get("videoSlides") or []],
+                      targets=[int(n) for n in body.get("targets") or []],
+                      diagram_slides=_ints(body.get("diagramSlides")))
+    return {"outDir": str(out), "html": str(Path(out) / "training_animated.html")}
+
+
+def run_add_videos(job, body):
+    """できたスライドに動画だけを足す（Veo の費用がかかる）。"""
+    review = make_review(job) if body.get("review", True) else None
+    motions = {int(k): v for k, v in (body.get("motions") or {}).items() if v}
+    out = SL.add_videos(body["slidesJson"], [int(n) for n in body["slides"]], log=job.log, review=review,
+                        motions=motions, rewrite=True)
+    return {"outDir": str(out), "html": str(Path(out) / "training_animated.html")}
+
+
+def run_rebuild(job, body):
+    out = SL.rebuild_html(body["slidesJson"], theme=body.get("theme"), log=job.log,
+                          telop=body.get("telop"))
+    return {"outDir": str(out), "html": str(Path(out) / "training_animated.html")}
+
+
+def run_telop(job, body):
+    """テロップ（SRT）を作る（transcribe_srt の align_srt。Whisper の費用がかかる）。"""
+    out = FN.make_telop(body["timeline"], llm.get_api_key("openai"), log=job.log, script_path=body.get("script"))
+    return {"telop": str(out)}
+
+
+def run_finish(job, body):
+    """仕上げ：Premiere 用 XML・1本の MP4・テロップ入り MP4。"""
+    d = Path(body["dir"])
+    if not allowed_path(d):
+        raise ValueError("フォルダが見つかりません")
+    name = re.sub(r'[\\/:*?"<>|]', "_", body.get("name") or d.name)
+    made = FN.finish(body["timeline"], body["slidesVideo"], {int(k): v for k, v in body.get("dialogues", {}).items()},
+                     d / FINISH_DIR, name, telop_srt=body.get("telop"), premiere=bool(body.get("premiere")),
+                     mp4=bool(body.get("mp4")), burn=bool(body.get("burn")), log=job.log,
+                     narration_gain=body.get("narrationGain"),
+                     slides_json=body.get("slidesJson"), bgm=body.get("bgm"),
+                     premiere_project=bool(body.get("premiere")) and bool(body.get("premiereProject")))
+    return {"files": made, "outDir": str(d / FINISH_DIR)}
+
+
+def telop_info(d):
+    """字幕調整の画面：完成フォルダのテロップ（SRT）ごとに、確認に使うテロップなしの MP4・行・調整済みか。"""
+    fd = Path(d) / FINISH_DIR
+    items = []
+    for srt in sorted(fd.glob("*_テロップ.srt")) if fd.is_dir() else []:
+        name = srt.name[: -len("_テロップ.srt")]
+        video, burned = fd / f"{name}.mp4", fd / f"{name}_テロップ入り.mp4"
+        rec = FN.load_edits(srt).get(srt.name) or {}
+        items.append({"name": name, "srt": str(srt),
+                      "video": str(video) if video.exists() else None,
+                      "videoMtime": video.stat().st_mtime if video.exists() else None,
+                      "mix": FN.load_mix(video) if video.exists() else None,
+                      "burned": str(burned) if burned.exists() else None,
+                      "burnedMtime": burned.stat().st_mtime if burned.exists() else None,
+                      "srtMtime": srt.stat().st_mtime, "edited": bool(rec.get("savedAt")),
+                      "entries": [[round(a, 3), round(b, 3), t] for a, b, t in FN.read_srt(srt)]})
+    return {"items": items, "style": FN.telop_style(), "defaultStyle": FN.TELOP_STYLE_DEFAULT,
+            "fonts": FN.available_fonts(), "noBold": sorted(FN.NO_BOLD_FONTS), "ratios": FN.bundled_ratios(),
+            "weights": [[k, v[0], v[1], v[2]] for k, v in FN.TELOP_WEIGHTS.items()], "width": FN.WIDTH, "height": FN.HEIGHT}
+
+
+def telop_save(body):
+    """字幕調整の画面で直したテロップを保存（仕上げをやり直しても、元のテロップが同じなら残る）。"""
+    srt = Path(body["srt"])
+    if srt.parent.name != FINISH_DIR or not srt.name.endswith("_テロップ.srt") or not in_root(srt):
+        raise ValueError("このファイルは保存できません")
+    entries = []
+    for e in body.get("entries") or []:
+        a, b, t = float(e[0]), float(e[1]), str(e[2]).replace("\r", "").strip()
+        if t and b > a >= 0:
+            entries.append((a, b, t))
+    entries.sort(key=lambda x: x[0])
+    FN.write_srt(entries, srt)
+    video = srt.with_name(srt.name[: -len("_テロップ.srt")] + ".mp4")
+    FN.mark_edited(srt, FN.probe(video)["duration"] if video.exists() else None)
+    return {"ok": True, "count": len(entries)}
+
+
+def run_telop_burn(job, body):
+    """字幕調整の画面から：テロップなしの MP4 に、今のテロップと見た目で焼き込む。"""
+    srt = Path(body["srt"])
+    name = srt.name[: -len("_テロップ.srt")]
+    video = srt.with_name(f"{name}.mp4")
+    if srt.parent.name != FINISH_DIR or not in_root(srt) or not video.exists():
+        raise ValueError("テロップなしの MP4 が見つかりません。仕上げで「1本の MP4」を書き出してください。")
+    entries = FN.read_srt(srt)
+    if not entries:
+        raise ValueError("テロップが空です")
+    job.log(f"[字幕調整] {video.name} に {len(entries)}行のテロップを焼き込みます")
+    out = FN.burn_telop(video, entries, srt.with_name(f"{name}_テロップ入り.mp4"), job.log)
+    job.log(f"✅ テロップ入り MP4：{out}")
+    return {"files": [str(out)], "outDir": str(srt.parent), "burned": str(out)}
+
+
+def bgm_plan(body):
+    """仕上げの BGM：章ごとの区切りと、自動で割り当てた曲（画面で変えられる）。"""
+    tracks, ed = FN.bgm_tracks()
+    names = [str(t) for t in tracks] + ([str(ed)] if ed else [])
+    if not names:
+        return {"tracks": [], "sections": [], "dir": str(FN.bgm_dir()),
+                "error": f"BGM のフォルダに曲がありません：{FN.bgm_dir()}"}
+    try:
+        plan = FN.build_plan(body["timeline"], body["slidesVideo"],
+                             {int(k): v for k, v in (body.get("dialogues") or {}).items()})
+        secs = FN.assign_bgm(FN.bgm_sections(plan, body["timeline"], body["slidesJson"]), tracks, ed)
+    except Exception as e:
+        return {"tracks": names, "sections": [], "dir": str(FN.bgm_dir()), "error": str(e)}
+    return {"tracks": names, "dir": str(FN.bgm_dir()), "ed": str(ed) if ed else None,
+            "sections": [{"label": sc["label"], "track": sc["track"], "seconds": round(sc["end"] - sc["start"], 1),
+                          "slides": f"スライド{sc['first']}" + (f"〜{sc['last']}" if sc["last"] != sc["first"] else "")}
+                         for sc in secs]}
+
+
+def run_revise_script(job, body):
+    """台本を AI で直す案を作る（保存はしない。採用は画面で選ぶ）。"""
+    conn = llm.Connection(llm.current_connection_name("text"))
+    return SE.revise(body["slides"], body["instruction"], body.get("targets") or [], conn, log=job.log)
+
+
+def script_changes_safe(sj):
+    try:
+        return SL.script_changes(sj)
+    except Exception as e:      # 台本が読めない等：黙って「変わっていない」にせず、画面に出す
+        return {"changed": [], "content": [], "structural": False, "error": str(e) or type(e).__name__}
+
+
+def audio_state_safe(d, script):
+    try:
+        return TT.audio_state(d, tts_name_for(d, script), script)
+    except Exception as e:
+        return {"changed": [], "missing": [], "error": str(e) or type(e).__name__}
+
+
+def tts_name_for(d, script):
+    """音声のフォルダ名：動画フォルダにある TTS のプロジェクト（.mmxp）があればそれ、無ければ台本の2行目（題名）。"""
+    d = Path(d)
+    top = sorted(m.stem for m in d.glob("*.mmxp"))           # 動画フォルダの直下（TTS UI でそう作った動画）
+    if top:
+        return top[0]
+    found = sorted({m.stem for m in d.glob("*/*.mmxp")})
+    if found:
+        return found[0]
+    title = (script_summary(script) or {}).get("title") or Path(script).stem.replace("_完成台本", "")
+    return re.sub(r'[\\/:*?"<>|]', "_", title).strip() or "音声"
+
+
+def tts_info(q):
+    d, script = q.get("dir", [""])[0], q.get("script", [""])[0]
+    name = q.get("name", [""])[0] or tts_name_for(d, script)
+    items = TT.status(d, name, script)
+    st = TT.settings()
+    speakers = sorted({l.split("：", 1)[0].strip() for it in items if it["kind"] == "dialogue"
+                       for l in it["text"].split("\n")[1:] if "：" in l})
+    todo = [it for it in items if it["kind"] != "silent" and not it["done"]]
+    chars = sum(it["chars"] for it in todo)
+    mmxps = [str(m) for m in sorted(get_root().glob("**/*.mmxp"))][:40]
+    return {"name": name, "items": items, "speakers": speakers, "todoChars": chars, "dict": TT.load_dict(), "pauses": TT.load_pauses(),
+            "todoCost": round(chars * TT.PRICE_PER_M_CHARS.get(st["model"], 100.0) / 1e6, 3),
+            "allChars": sum(it["chars"] for it in items if it["kind"] != "silent"), "mmxps": mmxps,
+            "exportDir": str(Path(d) / name / "video_export"), "keySource": TT.key_source(),
+            "readCheck": read_check_view(d, name, items)}
+
+
+def read_check_view(d, name, items):
+    """スライドごとの読みのチェックの結果（音声を作り直したあとの結果は「古い」）。"""
+    data = RC.load(TT.project_paths(d, name)[0])
+    out = {}
+    for it in items:
+        r = data.get(str(it["n"]))
+        if not r:
+            continue
+        a = it.get("audio")
+        stale = not a or not Path(a).exists() or abs(Path(a).stat().st_mtime - r.get("audioMtime", 0)) > 1
+        out[str(it["n"])] = {"issues": r.get("issues") or [], "at": r.get("at"), "stale": stale,
+                             "error": r.get("error")}
+    return out
+
+
+def run_tts(job, body):
+    """台本から音声を作り、動画用に書き出す（MiniMax の費用がかかる）。"""
+    only = [int(n) for n in body["only"]] if body.get("only") else None
+    check_reading = bool(body.get("checkReading", TT.settings().get("autoReadCheck", True)))
+    targets = [it["n"] for it in TT.status(body["dir"], body["name"], body["script"])
+               if it["kind"] != "silent" and (it["n"] in only if only is not None
+                   else bool(body.get("force")) or not it["done"])] if check_reading else []
+    out = TT.generate(body["dir"], body["name"], body["script"], only=only, force=bool(body.get("force")),
+                      log=job.log)
+    result = {"exportDir": str(out)}
+    if targets:
+        job.log("    作った音声の読みも確認します（自動判定。気になる所は再生して確かめてください）")
+        try:
+            result["readCheck"] = run_read_check(job, dict(body, only=targets))
+        except (RC.CheckError, llm.LLMError, ValueError) as e:
+            job.log(f"    ⚠ 音声は保存済みですが、読みのチェックは完了していません：{e}")
+            result["readCheck"] = {"found": 0, "checked": 0, "failed": len(targets), "error": str(e)}
+    return result
+
+
+def run_read_check(job, body):
+    """音声の読みのチェック（Gemini に聞かせる。費用：Gemini の音声の入力）。"""
+    d, name, script = body["dir"], body["name"], body["script"]
+    only = {int(n) for n in body["only"]} if body.get("only") else None
+    proj = TT.project_paths(d, name)[0]
+    items = [it for it in TT.status(d, name, script) if it["kind"] in ("narration", "dialogue") and it.get("audio")
+             and Path(it["audio"]).exists() and (only is None or it["n"] in only)]
+    if not items:
+        raise ValueError("チェックできる音声がありません（先に音声を作ってください）。")
+    data = RC.load(proj)
+    found = checked = failed = 0
+    job.log(f"[読みのチェック] {len(items)}枚（Gemini に音声を聞かせます）")
+    for it in items:
+        try:
+            script_text, say_text = it["text"], it.get("say") or it["text"]
+            if it["kind"] == "dialogue":
+                script_text = "\n".join(text for _, text in TT.display_lines(script_text))
+                say_text = "\n".join(TT.strip_tags(text) for _, text in TT.dialogue_lines(say_text))
+            issues = RC.check_audio(it["audio"], script_text, say_text, log=job.log, kind=it["kind"])
+        except (RC.CheckError, llm.LLMError) as e:
+            failed += 1
+            data[str(it["n"])] = {"issues": [], "error": str(e),
+                                  "audioMtime": Path(it["audio"]).stat().st_mtime,
+                                  "at": time.strftime("%Y-%m-%d %H:%M")}
+            RC.save(proj, data)
+            job.log(f"    ⚠ スライド{it['n']}：{e}")
+            continue
+        checked += 1
+        data[str(it["n"])] = {"issues": issues, "audioMtime": Path(it["audio"]).stat().st_mtime,
+                              "at": time.strftime("%Y-%m-%d %H:%M")}
+        RC.save(proj, data)
+        found += len(issues)
+        job.log(f"    スライド{it['n']}：" + ("問題なし" if not issues else "、".join(
+            f"「{x.get('word')}」{x.get('expected')}→{x.get('heard')}" for x in issues)))
+    prefix = "⚠" if failed else "✅"
+    job.log(f"{prefix} 読みのチェック：{checked}/{len(items)}枚を確認・気になる所 {found}件・確認できなかった音声 {failed}枚")
+    return {"found": found, "checked": checked, "failed": failed}
+
+
+def run_tts_export(job, body):
+    out = TT.export_video(body["dir"], body["name"], body["script"], log=job.log)
+    return {"exportDir": str(out)}
+
+
+def run_taste_test(job, body):
+    """画像テイストの試し生成（保存前の指示で試せる）。"""
+    key = body["key"]
+    t = body["taste"]
+    saved = images.TASTES.get(key)
+    images.TASTES[key] = {"label": t.get("label", key), "style": t["style"],
+                          **({"usePalette": False} if t.get("usePalette") is False else {})}
+    try:
+        c = render.load_theme(body.get("theme") or render.DEFAULT_THEME)["colors"]
+        prompt = images.build_prompt(key, body.get("scene") or "オフィスの打ち合わせスペースで、先輩と後輩が穏やかに話している",
+                                     body.get("cast", ""), f"{c['accent']}, {c['accent2']}, {c['bg2']}, {c['ink']}")
+    finally:
+        if saved is None:
+            images.TASTES.pop(key, None)
+        else:
+            images.TASTES[key] = saved
+    conn = llm.Connection(llm.current_connection_name("image"), role="image")
+    dst = BASE / "cache" / "taste_samples" / f"{key}.jpg"
+    images.generate(conn, prompt, body.get("aspect", "wide"), dst, log=job.log, use_cache=not body.get("redo"))
+    return {"file": str(dst), "v": int(time.time())}
+
+
+# ---- HTTP -------------------------------------------------------------------
+
+LAST_PING = [0.0]
+LAST_BYE = [0.0]
+SERVER = [None]
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Studio/1.0"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _file(self, path, download=False):
+        path = Path(path)
+        if not path.is_file():
+            return self._send(404, {"error": "not found"})
+        ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype += "; charset=utf-8"
+        size = path.stat().st_size
+        start, end = 0, size - 1
+        m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range") or "")
+        if m and size and not download:            # 動画の途中から再生（シーク）できるよう、一部だけ返す
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            elif m.group(2):
+                start = max(0, size - int(m.group(2)))
+            if start > end or start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        partial = bool(m) and not download and size > 0
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(end - start + 1 if size else 0))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "no-store")
+        if partial:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        if download:
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(path.name))
+        self.end_headers()
+        left = end - start + 1 if size else 0
+        try:
+            with path.open("rb") as f:
+                f.seek(start)
+                while left > 0:
+                    chunk = f.read(min(left, 1 << 20))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (ConnectionError, OSError):
+            pass                                    # 再生を止めた・シークしたときは途中で切れる
+
+    # ---- だれが・どこから ----
+    def _who(self, q):
+        """(名前, 役割)。起動時のトークン＝サーバーの PC の管理者、メンバーの合言葉＝その人。"""
+        t = self.headers.get("X-Token") or q.get("t", [""])[0]
+        if t and secrets.compare_digest(t, TOKEN):
+            return OWNER_NAME, "admin"
+        if SERVER_MODE:
+            return member_by_token(t)
+        return None
+
+    def _role(self, q):
+        w = self._who(q)
+        return w[1] if w else None
+
+    def _authed(self, q):
+        return self._who(q) is not None
+
+    def _remote(self):
+        """トンネル越しのアクセスか（Cloudflare が付ける目印で見分ける）。"""
+        return bool(self.headers.get("Cf-Ray") or self.headers.get("Cf-Connecting-Ip"))
+
+    def _ok_path(self, q, path):
+        """読み書きしてよい場所か。サーバーの PC の管理者は作品フォルダと script_pipeline の中、
+        それ以外（メンバー・トンネル越し）は作品フォルダの中だけ（プログラム側のファイルを触らせない）。"""
+        if self._role(q) == "admin" and not self._remote():
+            return allowed_path(path)
+        return in_root(path)
+
+    def _user(self, q):
+        w = self._who(q)
+        return w[0] if w else ""
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(u.query)
+        path = urllib.parse.unquote(u.path)
+        if path in ("/", "/index.html"):
+            return self._file(WEB / "index.html")
+        if path.startswith("/static/"):
+            f = (WEB / path[len("/static/"):]).resolve()
+            return self._file(f) if WEB.resolve() in f.parents else self._send(403, {"error": "forbidden"})
+        if path.startswith("/fonts/"):                 # 同梱フォント（字幕調整のプレビュー用。OFL のフォントだけ）
+            f = (FN.FONTS_DIR / path[len("/fonts/"):]).resolve()
+            if FN.FONTS_DIR.resolve() not in f.parents or f.suffix.lower() not in (".ttf", ".otf"):
+                return self._send(403, {"error": "forbidden"})
+            return self._file(f)
+        for name, root in TOOLS.items():
+            pre = f"/tools/{name}/"
+            if path.startswith(pre):
+                f = (root / path[len(pre):]).resolve()
+                if root.resolve() not in f.parents:
+                    return self._send(403, {"error": "forbidden"})
+                return self._file(f)
+        if not self._authed(q):
+            return self._send(403, {"error": "この画面は前に起動したスタジオのものです。窓を閉じて start_studio.bat から開き直してください。"})
+        try:
+            if path == "/files":
+                p = q.get("path", [""])[0]
+                if not servable(p):
+                    return self._send(403, {"error": "forbidden"})
+                return self._file(p, download=q.get("dl", [""])[0] == "1")
+            if path == "/api/files":                   # フォルダの中のファイル一覧（ダウンロード用）
+                d = q.get("dir", [""])[0]
+                if not in_root(d) or not Path(d).is_dir():
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, list_files(d))
+            if path == "/api/state":
+                st = state()
+                role = self._role(q)
+                st.update({"serverMode": SERVER_MODE, "role": role, "remote": self._remote(), "user": self._user(q)})
+                if SERVER_MODE and role == "admin":
+                    st["tunnelUrl"] = TUNNEL["url"]
+                st["roles"] = ROLES
+                st["parts"] = PARTS
+                if role == "admin":
+                    st["memberNames"] = [OWNER_NAME] + [n for n, u in members().items() if u.get("active", True)]
+                return self._send(200, st)
+            if path == "/api/members":                 # メンバーの一覧（管理者だけ。合言葉入りのアドレスが見える）
+                if self._role(q) != "admin":
+                    return self._send(403, {"error": "管理者だけが見られます"})
+                return self._send(200, {"members": member_list(), "tunnelUrl": TUNNEL["url"]})
+            if path == "/api/overview":                # 全部の動画の段階・担当・費用（一覧の画面）
+                data = overview()
+                if self._role(q) != "admin":           # 料金は管理者だけ
+                    for r in data.get("rows", []) if isinstance(data, dict) else data:
+                        r.pop("usd", None)
+                return self._send(200, data)
+            if path == "/api/premiereKit":             # Premiere 一式（zip）
+                d = Path(q.get("dir", [""])[0])
+                if not in_root(d) or not d.is_dir():
+                    return self._send(403, {"error": "forbidden"})
+                z = premiere_kit(d)
+                try:
+                    return self._file(z, download=True)
+                finally:
+                    z.unlink(missing_ok=True)
+            if path == "/api/browse":
+                return self._send(200, browse(q.get("dir", [""])[0]))
+            if path == "/api/project":
+                return self._send(200, project(q.get("dir", [""])[0]))
+            if path == "/api/job":
+                job = JOBS.get(q.get("id", [""])[0])
+                if not job:
+                    return self._send(404, {"error": "作業が見つかりません"})
+                out = job.to_json(int(q.get("since", ["0"])[0]))
+                if self._role(q) != "admin":           # 料金は管理者だけ
+                    out["logs"] = hide_costs(out.get("logs") or [])
+                return self._send(200, out)
+            if path == "/api/tts":                     # 音声：スライドごとの状態・話者・費用の目安
+                if not self._ok_path(q, q.get("dir", [""])[0]):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, tts_info(q))
+            if path in ("/api/costRows", "/api/costs") and self._role(q) != "admin":
+                return self._send(403, {"error": "費用は管理者だけが見られます"})
+            if path == "/api/costRows":                # 費用の記録の全部（ダッシュボードで集計する）
+                return self._send(200, {"rows": CO._rows(), "kinds": CO.KIND_JA})
+            if path == "/api/costs":                   # 費用の集計（今月・この動画）
+                d = q.get("dir", [""])[0]
+                return self._send(200, CO.summary(d or None))
+            if path == "/api/script":                  # 台本をスライドごとに（確認・修正の画面）
+                p = q.get("path", [""])[0]
+                if not self._ok_path(q, p):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, SE.load(p))
+            if path == "/api/mergeCandidates":         # まとめて1本にできるトランスクリプト（同じ講座の中）
+                d = q.get("dir", [""])[0]
+                if not in_root(d) or not Path(d).is_dir():
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, merge_candidates(d))
+            if path == "/api/telop":                   # 字幕調整の画面：完成フォルダのテロップと動画
+                d = q.get("dir", [""])[0]
+                if not in_root(d) or not Path(d).is_dir():
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, telop_info(d))
+            if path == "/api/transcriptInfo":          # トランスクリプトの長さ・保存済みの概要
+                p = q.get("path", [""])[0]
+                if not servable(p) or not Path(p).is_file():
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, transcript_info(p))
+            if path == "/api/text":
+                p = q.get("path", [""])[0]
+                if not servable(p):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, {"text": P.read_text_any(Path(p))})
+        except Exception as e:
+            return self._send(500, {"error": str(e)})
+        self._send(404, {"error": "not found"})
+
+    def _upload(self, q, n):
+        """ファイルを動画フォルダに保存する（体はそのままのバイト列）。トンネルは1回100MBまでなので、
+        part / parts / uid で分けて送ってもらい、順につなげる。ツールの MP4（動画素材\）はピクセル比も直す。"""
+        dest = Path(q.get("path", [""])[0])
+        info = done_info(dest.parent)
+        if info:
+            self.rfile.read(n)
+            return self._send(423, {"error": done_message(info)})
+        part, parts = int(q.get("part", ["0"])[0]), int(q.get("parts", ["1"])[0])
+        uid = re.sub(r"[^A-Za-z0-9]", "", q.get("uid", ["x"])[0])[:24] or "x"
+        if dest.suffix.lower() not in UPLOAD_EXTS or not in_root(dest.parent) or ".." in dest.parts:
+            self.rfile.read(n)
+            return self._send(403, {"error": "保存できない場所・種類です"})
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + f".{uid}.part")
+        if part == 0 and tmp.exists():
+            tmp.unlink()
+        with tmp.open("ab") as f:
+            left = n
+            while left > 0:
+                chunk = self.rfile.read(min(left, 1 << 20))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        if left:
+            tmp.unlink(missing_ok=True)
+            return self._send(400, {"error": "途中で切れました"})
+        if part + 1 < parts:
+            return self._send(200, {"part": part, "received": tmp.stat().st_size})
+        note = ""
+        for k in range(8):           # 前のファイルを Premiere などが開いていると置き換えられない → 少し待って何度か試す
+            try:
+                tmp.replace(dest)
+                break
+            except PermissionError:
+                time.sleep(0.5)
+        else:                        # まだ開かれている：別の名前で保存して知らせる（前のファイルは残る）
+            alt = dest.with_name(f"{dest.stem}_{time.strftime('%m%d_%H%M')}{dest.suffix}")
+            tmp.replace(alt)
+            note = (f"前の「{dest.name}」がほかのソフト（Premiere など）で開かれていて置き換えられなかったため、"
+                    f"「{alt.name}」として保存しました。")
+            dest = alt
+        if dest.parent.name == MATERIAL_DIR and dest.name.startswith(("スライド_", "対話_")):
+            auto_take_part(dest.parent.parent, "h2v" if dest.name.startswith("スライド_") else "skit", self._user(q))
+        if dest.suffix.lower() == ".mp4" and dest.parent.name == MATERIAL_DIR:
+            try:          # Premiere で拡大されないよう、ピクセル比の書き方を標準に直す（finish.premiere_safe と同じ理由）
+                if FN.needs_sar_fix(dest):
+                    FN.fix_sar(dest, dest)
+            except Exception as e:
+                print("ピクセル比の修正に失敗:", e)
+        return self._send(200, {"path": str(dest), "size": dest.stat().st_size, "note": note})
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        if not self._authed(urllib.parse.parse_qs(u.query)):
+            return self._send(403, {"error": "トークンが違います"})
+        q = urllib.parse.parse_qs(u.query)
+        n = int(self.headers.get("Content-Length") or 0)
+        if u.path == "/api/upload":
+            return self._upload(urllib.parse.parse_qs(u.query), n)
+        try:
+            body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+        except ValueError:
+            return self._send(400, {"error": "JSONが読めません"})
+        path = u.path
+        if path not in ("/api/ping", "/api/lock", "/api/open", "/api/review", "/api/bgmPlan", "/api/stage", "/api/members", "/api/skip"):
+            for key in ("project", "dir", "path", "script", "input", "slidesJson", "timeline"):
+                info = isinstance(body.get(key), str) and body[key] and done_info(body[key])
+                if info:
+                    return self._send(423, {"error": done_message(info)})
+        try:
+            if path == "/api/stage":                   # 段階：編集を始める・納品・承認・差し戻し・完成の取り消し
+                d = Path(body.get("dir", ""))
+                if not in_root(d) or not d.is_dir():
+                    return self._send(400, {"error": "動画フォルダを選んでください"})
+                try:
+                    return self._send(200, {"status": stage_action(d, body, self._user(q), self._role(q))})
+                except ValueError as e:
+                    return self._send(409, {"error": str(e)})
+            if path == "/api/visualPlan":              # 見せ方の判定（cachedOnly なら保存済みだけ。費用：テキストの AI 1回）
+                p = body.get("script", "")
+                if not self._ok_path(q, p) or not Path(p).is_file():
+                    return self._send(403, {"error": "forbidden"})
+                if body.get("cachedOnly"):
+                    return self._send(200, {"plan": SL.load_visual_plan(p)})
+                try:
+                    return self._send(200, {"plan": visual_plan(p, self._user(q))})
+                except Exception as e:
+                    return self._send(500, {"error": f"見せ方を判定できませんでした：{e}"})
+            if path == "/api/transcriptSummary":       # AI で概要を作る（費用：テキストの AI 1回）
+                p = body.get("path", "")
+                if not in_root(p) or not Path(p).is_file():
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, transcript_info(p) if body.get("cachedOnly") else transcript_summary(p, self._user(q)))
+            if path == "/api/skip":                    # 対応不要にする／外す（管理者だけ）
+                if self._role(q) != "admin":
+                    return self._send(403, {"error": "対応不要は管理者だけが設定できます"})
+                d = Path(body.get("dir", ""))
+                if not in_root(d) or not d.is_dir() or d.resolve() == get_root().resolve():
+                    return self._send(400, {"error": "フォルダを選んでください"})
+                f = d / SKIP_FILE
+                if body.get("on"):
+                    f.write_text(json.dumps({"by": self._user(q), "at": time.strftime("%Y-%m-%d %H:%M"),
+                                             "reason": str(body.get("reason") or "").strip()[:200]}, ensure_ascii=False),
+                                 encoding="utf-8")
+                else:
+                    if not f.exists() and skip_info(d):
+                        return self._send(409, {"error": f"上の講座フォルダ（{Path(skip_info(d)['dir']).name}）が対応不要になっています。そちらを外してください。"})
+                    f.unlink(missing_ok=True)
+                return self._send(200, {"skip": skip_info(d)})
+            if path == "/api/part":                    # パートの担当・確定
+                d = Path(body.get("dir", ""))
+                if not in_root(d) or not d.is_dir():
+                    return self._send(400, {"error": "動画フォルダを選んでください"})
+                try:
+                    return self._send(200, {"parts": part_action(d, body, self._user(q), self._role(q))})
+                except ValueError as e:
+                    return self._send(409, {"error": str(e)})
+            if path == "/api/members":                 # メンバーの追加・役割・停止・アドレスの作り直し（管理者だけ）
+                if self._role(q) != "admin":
+                    return self._send(403, {"error": "管理者だけができます"})
+                try:
+                    return self._send(200, {"members": member_action(body), "tunnelUrl": TUNNEL["url"]})
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+            if path == "/api/lock":                    # 完了にする／取り消す（取り消しは完了にした本人か管理者だけ）
+                d = Path(body.get("dir", ""))
+                if not in_root(d) or not d.is_dir() or d.resolve() == get_root().resolve():
+                    return self._send(400, {"error": "動画フォルダを選んでください"})
+                f, me = d / DONE_FILE, self._user(q)
+                if self._role(q) != "admin":
+                    return self._send(403, {"error": "完成にするのは、確認（承認）で管理者が行います"})
+                if body.get("on"):
+                    if any(j.project == str(d) and j.status in ("queued", "running", "review") for j in JOBS.values()):
+                        return self._send(409, {"error": "作業中は完了にできません"})
+                    f.write_text(json.dumps({"by": me, "at": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False),
+                                 encoding="utf-8")
+                elif f.exists():
+                    info = done_info(d) or {}
+                    if self._role(q) != "admin" and info.get("by") != me:
+                        return self._send(403, {"error": f"完了の取り消しは、{info.get('by')}さんか管理者だけができます。"})
+                    f.unlink()
+                return self._send(200, {"done": done_info(d)})
+            if path == "/api/ping":
+                LAST_PING[0] = time.time()
+                return self._send(200, {"ok": True})
+            if path == "/api/bye":                     # 窓を閉じた（navigator.sendBeacon）
+                LAST_BYE[0] = time.time()
+                return self._send(200, {"ok": True})
+            if path == "/api/shutdown":                 # 新しいプログラムで起動し直すとき
+                if SERVER_MODE:
+                    return self._send(403, {"error": "サーバーは画面からは止められません"})
+                if any(j.status in ("running", "review") for j in JOBS.values()):
+                    return self._send(409, {"error": "作業中です"})
+                threading.Thread(target=SERVER[0].shutdown, daemon=True).start()
+                return self._send(200, {"ok": True})
+            if path == "/api/settings":
+                if self._role(q) != "admin":       # メンバーはキー・接続・場所などは変えられない
+                    body = {k: v for k, v in body.items() if k in MEMBER_SETTINGS}
+                save_settings(body)
+                return self._send(200, state())
+            if path == "/api/tastes":
+                tastes = {k: v for k, v in body.get("tastes", {}).items() if v.get("label") and v.get("style")}
+                if not tastes:
+                    return self._send(400, {"error": "テイストが空です"})
+                images.save_tastes(tastes)
+                return self._send(200, state())
+            for key in ("input", "script", "slidesJson"):
+                if key in body and not self._ok_path(q, body[key]):
+                    return self._send(403, {"error": "このファイルは扱えません"})
+            if any(not in_root(x) for x in body.get("inputs") or []) or ("course" in body and not in_root(body["course"])):
+                return self._send(403, {"error": "このファイルは扱えません"})
+            runners = {"script": run_script, "slides": run_slides, "all": run_all,
+                       "rebuild": run_rebuild, "tasteTest": run_taste_test,
+                       "telop": run_telop, "telopBurn": run_telop_burn, "finish": run_finish, "addVideos": run_add_videos,
+                       "reviseScript": run_revise_script,
+                       "tts": run_tts, "ttsExport": run_tts_export, "slidesPartial": run_slides_partial,
+                       "mergeScript": run_merge_script, "readCheck": run_read_check}
+            if path == "/api/scriptSave":              # 手で直した台本を保存（前の版は「台本の履歴」へ）
+                if not self._ok_path(q, body.get("path", "")):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, SE.save(body["path"], body["slides"]))
+            if path in ("/api/pickFolder", "/api/setRoot") and (self._role(q) != "admin" or self._remote()):
+                return self._send(403, {"error": "見るフォルダは、サーバーの PC で管理者だけが変えられます。"})
+            if path == "/api/pickFolder":              # Windows のフォルダ選択 → 一覧の起点にする
+                chosen = pick_folder(body.get("start"))
+                if not chosen:
+                    return self._send(200, {"root": None})
+                return self._send(200, {"root": set_root(chosen), "recentRoots": recent_roots()})
+            if path == "/api/setRoot":                 # 最近使ったフォルダから選ぶ
+                return self._send(200, {"root": set_root(body["root"]), "recentRoots": recent_roots()})
+            if path == "/api/ttsDict":                 # 読み替え辞書を保存（全部の動画で共通）
+                return self._send(200, {"dict": TT.save_dict(body.get("dict") or [])})
+            if path == "/api/ttsPauses":               # 間の辞書を保存（全部の動画で共通）
+                return self._send(200, {"pauses": TT.save_pauses(body.get("pauses") or [])})
+            if path == "/api/ttsReading":              # スライド1枚の読み上げ用の文章（空なら取り消し）
+                if not self._ok_path(q, body.get("dir", "")):
+                    return self._send(403, {"error": "forbidden"})
+                TT.save_reading(body["dir"], body["name"], body["n"], body["base"], body.get("reading"))
+                return self._send(200, {"ok": True})
+            if path == "/api/ttsSettings":             # 音声の設定を保存（mmxp を渡すとそこから読み込む）
+                if body.get("mmxp"):
+                    if not self._ok_path(q, body["mmxp"]):
+                        return self._send(403, {"error": "forbidden"})
+                    return self._send(200, TT.save_settings(TT.settings_from_mmxp(body["mmxp"])))
+                return self._send(200, TT.save_settings(body.get("settings") or {}))
+            if path == "/api/telopSave":               # 字幕調整：直したテロップを保存
+                return self._send(200, telop_save(body))
+            if path == "/api/telopStyle":              # 字幕調整：テロップの見た目（全部の動画で共通）
+                return self._send(200, {"style": FN.save_telop_style(body.get("style") or {})})
+            if path == "/api/bgmPlan":
+                return self._send(200, bgm_plan(body))
+            if path == "/api/run":
+                fn = runners.get(body.get("kind"))
+                if not fn:
+                    return self._send(400, {"error": "不明な作業"})
+                try:
+                    job = start_job(body["kind"], lambda j: fn(j, body), body.get("project"), self._user(q))
+                except ValueError as e:
+                    return self._send(409, {"error": str(e)})
+                auto_take_part(body.get("project"), PART_OF_JOB.get(body["kind"]), self._user(q))
+                return self._send(200, {"id": job.id})
+            if path == "/api/mkdir":                   # 新しい動画フォルダを作る
+                parent, name = Path(body.get("dir", "")), re.sub(r'[\\/:*?"<>|]', "_", str(body.get("name", ""))).strip()
+                if not name or not in_root(parent) or not parent.is_dir():
+                    return self._send(400, {"error": "フォルダを作れません"})
+                (parent / name).mkdir(exist_ok=True)
+                return self._send(200, {"path": str(parent / name)})
+            if path == "/api/review":
+                job = JOBS.get(body.get("id"))
+                if not job or job.status != "review":
+                    return self._send(400, {"error": "確認中の作業がありません"})
+                review_action(job, body.get("action"), int(body.get("n") or 0), body.get("scene"))
+                return self._send(200, job.to_json(len(job.logs)))
+            if path == "/api/open":
+                if self._remote():
+                    return self._send(400, {"error": "離れた場所からは、サーバーの PC でフォルダを開けません（ファイルはダウンロードしてください）。"})
+                p = body.get("path")
+                if not p or not self._ok_path(q, p):
+                    return self._send(403, {"error": "forbidden"})
+                os.startfile(p if Path(p).is_dir() else str(Path(p).parent))
+                return self._send(200, {"ok": True})
+        except Exception as e:
+            return self._send(500, {"error": str(e)})
+        self._send(404, {"error": "not found"})
+
+
+def watchdog(server):
+    """窓を閉じた合図のあと90秒、どの窓からも応答が無く、実行中の作業がなければ終了する。
+    合図が届かなかったとき（強制終了など）のために、応答が30分途絶えても終了する。"""
+    while True:
+        time.sleep(10)
+        busy = any(j.status in ("running", "review", "queued") for j in JOBS.values())
+        now = time.time()
+        closed = LAST_BYE[0] and LAST_BYE[0] >= LAST_PING[0] and now - LAST_BYE[0] > BYE_GRACE
+        silent = LAST_PING[0] and now - LAST_PING[0] > HEARTBEAT_TIMEOUT
+        if (closed or silent) and not busy:
+            server.shutdown()
+            return
+
+
+def open_window(url):
+    try:
+        import check_layout
+        for exe in check_layout.EDGE_CANDIDATES:
+            if os.path.exists(exe):
+                subprocess.Popen([exe, f"--app={url}", "--window-size=1500,960"])
+                return
+    except Exception:
+        pass
+    webbrowser.open(url)
+
+
+class StudioServer(ThreadingHTTPServer):
+    # Windows では再利用を許すと同じポートに2つ目のサーバーが重なって起動してしまう
+    # （古いスタジオと新しいスタジオに要求が振り分けられ「トークンが違います」になる）
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+SESSION = BASE / ".studio_session.json"     # 起動中のスタジオ（2回目の起動ではそれを開く）
+
+
+def code_version():
+    """プログラム（*.py）の更新日時。起動中のスタジオが古いプログラムのままか見分けるため。"""
+    return max(int(f.stat().st_mtime) for f in BASE.glob("*.py"))
+
+
+def _post(ses, path, timeout=2):
+    req = urllib.request.Request(f"http://127.0.0.1:{ses['port']}{path}", data=b"{}", method="POST",
+                                 headers={"X-Token": ses["token"], "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status, json.loads(r.read().decode("utf-8") or "{}")
+
+
+def running_session():
+    """すでに動いているスタジオがあれば、その記録（port/token/pid/version）。"""
+    try:
+        ses = json.loads(SESSION.read_text(encoding="utf-8"))
+        status, _ = _post(ses, "/api/ping")
+        if status == 200:
+            return ses
+    except Exception:
+        pass
+    return None
+
+
+def stop_old(ses):
+    """古いプログラムのまま動いているスタジオを止める。作業中なら止めない（False を返す）。"""
+    try:
+        _post(ses, "/api/shutdown")
+    except urllib.error.HTTPError as e:
+        if e.code == 409:                      # 作業中（生成・書き出し中）
+            return False
+        try:                                   # 止める口が無い古いスタジオ：記録したプロセスを終わらせる
+            os.kill(int(ses["pid"]), 15)
+        except Exception:
+            return False
+    except Exception:
+        pass
+    for _ in range(50):                        # ポートが空くのを待つ
+        try:
+            _post(ses, "/api/ping", timeout=0.5)
+        except Exception:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def lower_priority():
+    """サーバーの PC の持ち主の作業を優先するため、スタジオ（と、そこから動かす Edge・ffmpeg）の優先度を下げる。"""
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)  # BELOW_NORMAL
+    except Exception:
+        pass
+
+
+def find_cloudflared():
+    for c in (shutil.which("cloudflared"), r"C:\Program Files (x86)\cloudflared\cloudflared.exe",
+              r"C:\Program Files\cloudflared\cloudflared.exe",
+              str(Path.home() / "AppData/Local/Microsoft/WinGet/Links/cloudflared.exe")):
+        if c and Path(c).exists():
+            return c
+    return None
+
+
+def start_quick_tunnel(port):
+    """クイックトンネル（ドメイン不要・お試し用）を立ち上げ、共有用アドレス（https://…trycloudflare.com）を拾う。"""
+    exe = find_cloudflared()
+    if not exe:
+        print("cloudflared が見つかりません（トンネル無しで起動します）。")
+        return
+    proc = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                            errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    TUNNEL["proc"] = proc
+
+    def read():
+        for line in proc.stdout:
+            m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
+            if m and not TUNNEL["url"]:
+                TUNNEL["url"] = m.group(0)
+                print(f"トンネルのアドレス：{TUNNEL['url']}（メンバーのアドレスは管理者の画面の「メンバー」で）")
+    threading.Thread(target=read, daemon=True).start()
+
+
+def main():
+    if SERVER_MODE:
+        return main_server()
+    if "--no-open" not in sys.argv and not os.environ.get("STUDIO_PORT"):
+        ses = running_session()
+        if ses:
+            url = f"http://127.0.0.1:{ses['port']}/?t={ses['token']}"
+            if ses.get("version") == code_version():
+                print(f"紙芝居スタジオ（モディファイア版）はもう起動しています：{url}")
+                open_window(url)
+                return
+            print("プログラムが更新されているので、起動中のスタジオを止めて起動し直します …")
+            if not stop_old(ses):
+                print("作業中のため、起動中のスタジオをそのまま開きます（作業が終わってから開き直してください）")
+                open_window(url)
+                return
+    port = PORT
+    for p in range(PORT, PORT + 20):
+        try:
+            server = StudioServer(("127.0.0.1", p), Handler)
+            port = p
+            break
+        except OSError:
+            continue
+    else:
+        sys.exit("使えるポートがありません")
+    url = f"http://127.0.0.1:{port}/?t={TOKEN}"
+    print(f"紙芝居スタジオ（モディファイア版）：{url}")
+    SERVER[0] = server
+    threading.Thread(target=watchdog, args=(server,), daemon=True).start()
+    if "--no-open" not in sys.argv:
+        open_window(url)
+    own_session = "--no-open" not in sys.argv
+    if own_session:
+        SESSION.write_text(json.dumps({"port": port, "token": TOKEN, "pid": os.getpid(),
+                                       "version": code_version()}), encoding="utf-8")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        try:
+            if own_session and json.loads(SESSION.read_text(encoding="utf-8")).get("pid") == os.getpid():
+                SESSION.unlink()
+        except Exception:
+            pass
+
+
+def main_server():
+    """みんなで使うサーバーとして起動する（窓を開かず、閉じても止まらない。トンネルも立ち上げる）。"""
+    lower_priority()
+    try:
+        server = StudioServer(("127.0.0.1", PORT), Handler)    # この PC の中だけで待ち受ける（外からはトンネル経由）
+    except OSError:
+        sys.exit(f"ポート {PORT} が使われています。普段のスタジオを閉じてから起動してください。")
+    SERVER[0] = server
+    print(f"紙芝居スタジオ（サーバーモード）：http://127.0.0.1:{PORT}/?t={TOKEN}  ← この PC の管理者用")
+    if "--no-tunnel" not in sys.argv:
+        start_quick_tunnel(PORT)
+    if "--no-open" not in sys.argv:          # 管理者の画面（共有用アドレスのコピーはここから）。閉じてもサーバーは止まらない
+        open_window(f"http://127.0.0.1:{PORT}/?t={TOKEN}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if TUNNEL["proc"]:
+            TUNNEL["proc"].terminate()
+
+
+if __name__ == "__main__":
+    main()

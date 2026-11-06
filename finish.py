@@ -1,0 +1,1324 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+仕上げ：スライド動画（html2video）・対話動画（SkitScope）・ナレーション・テロップを1本にまとめる
+────────────────────────────────────────────────────────────────────
+timeline.json の segments（part1 スライド → part2 対話 → part3 スライド …）の順に並べる。
+html2video の動画とナレーション音声・テロップは「対話を抜いた時間軸」なので、
+対話の動画を差し込んだぶん、後ろの part の時刻をずらす。
+
+書き出せるもの
+  - Premiere 用：Final Cut Pro 7 XML（Premiere の「読み込み」でシーケンスになる）＋ 時刻をずらした SRT
+  - 1本の MP4（Canva など、動画をそのまま使う先向け）。テロップの焼き込みも選べる
+
+テロップ（SRT）は transcribe_srt の align_srt.run_timeline で作る（台本の文言どおり、Whisper で時刻合わせ）。
+ffmpeg / ffprobe が必要。
+"""
+
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+TRANSCRIBE_DIR = BASE.parent / "transcribe_srt"
+
+WIDTH, HEIGHT = 1920, 1080
+SAMPLE_RATE = 48000
+# テロップの焼き込み（スライドは下 230px をテロップ用に空けてある）
+TELOP_FONT = "Yu Gothic UI"
+TELOP_SIZE = 54
+TELOP_OUTLINE = 4
+TELOP_MARGIN_V = 70
+# テロップの見た目（字幕調整の画面で変えられる。settings.json の telop_style に保存）
+TELOP_STYLE_DEFAULT = {"font": TELOP_FONT, "size": TELOP_SIZE, "weight": "bolder", "color": "#FFFFFF",
+                       "outlineColor": "#202020", "outline": TELOP_OUTLINE, "marginV": TELOP_MARGIN_V,
+                       "box": False, "boxColor": "#000000", "boxOpacity": 60}
+# 文字の太さ：(フォントの Bold を使うか, 文字の線を太らせる量 px, 画面に出す名前)
+# フォントの Bold だけでは細いフォント（游ゴシックなど）があるので、文字と同じ色の縁を足して太らせる
+TELOP_WEIGHTS = {"normal": (False, 0, "ふつう"), "bold": (True, 0, "太字"),
+                 "bolder": (True, 0.6, "もっと太く"), "heavy": (True, 1.2, "極太")}
+# 選べるフォント：(ASS・ブラウザで使う名前, 画面に出す名前, Windows のフォントファイル)
+# 同梱フォント（assets/fonts、OFL）は PC に入っていなくても使える。焼き込みでは fontsdir で ffmpeg に渡す
+FONTS_DIR = BASE / "assets" / "fonts"
+BUNDLED_FONTS = [("LINE Seed JP", "LINE Seed JP", "LINESeedJP/LINESeedJP-Regular.ttf"),
+                 ("LINE Seed JP ExtraBold", "LINE Seed JP（極太の字形）", "LINESeedJP/LINESeedJP-ExtraBold.ttf")]
+NO_BOLD_FONTS = {"LINE Seed JP ExtraBold"}     # もともと太い字形：Bold を付けると機械的に太らせてしまうので付けない
+TELOP_FONTS = [("Yu Gothic UI", "游ゴシック UI", "YuGothR.ttc"),
+               ("Meiryo", "メイリオ", "meiryo.ttc"),
+               ("BIZ UDPGothic", "BIZ UDPゴシック", "BIZ-UDGothicR.ttc"),
+               ("UD Digi Kyokasho N-B", "UD デジタル 教科書体", "UDDigiKyokashoN-B.ttc"),
+               ("MS Gothic", "MS ゴシック", "msgothic.ttc")]
+EDITS_FILE = ".テロップ調整.json"        # 完成フォルダ：手で調整したテロップの記録（仕上げで上書きしないため）
+WHISPER_USD_PER_MIN = 0.006
+TELOP_WRAP = 24          # テロップ1行の最大文字数（全角換算。半角は0.5）。超えたら文節の切れ目で折り返す
+
+
+class FinishError(Exception):
+    pass
+
+
+# ---- ffprobe ------------------------------------------------------------------
+
+def _tool(name):
+    exe = shutil.which(name)
+    if not exe:
+        raise FinishError(f"{name} が見つかりません。ffmpeg をインストールし、PATH に入れてください。")
+    return exe
+
+
+def probe(path):
+    """動画・音声の長さ（秒）と、音声・映像を持っているか。"""
+    r = subprocess.run([_tool("ffprobe"), "-v", "error", "-show_entries",
+                        "format=duration:stream=codec_type,width,height", "-of", "json", str(path)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise FinishError(f"動画を読めません：{Path(path).name}\n{r.stderr.strip()[:300]}")
+    d = json.loads(r.stdout or "{}")
+    kinds = [s.get("codec_type") for s in d.get("streams", [])]
+    v = next((s for s in d.get("streams", []) if s.get("codec_type") == "video"), {})
+    return {"duration": float(d.get("format", {}).get("duration") or 0),
+            "audio": "audio" in kinds, "video": "video" in kinds,
+            "width": v.get("width"), "height": v.get("height")}
+
+
+# ---- ピクセル比の書き方を直す（Premiere 対策） ------------------------------------------
+# スタジオ（Edge のアプリ窓）の html2video / SkitScope は、H.264 にピクセル比を「拡張形式（255）」で書く。
+# 値は 1:1 なのに、Premiere はこれを正しく扱えず、映像が約1.78倍に拡大されてしまう。
+# 映像はそのままで、書き方だけ標準（1:1）に差し替えれば直る（2026-10-11 KJ が Premiere で確認）。
+
+def needs_sar_fix(path):
+    """H.264 のピクセル比が拡張形式（aspect_ratio_idc=255）で書かれているか。"""
+    r = subprocess.run([_tool("ffmpeg"), "-hide_banner", "-loglevel", "debug", "-i", str(path), "-map", "0:v:0",
+                        "-c", "copy", "-bsf:v", "trace_headers", "-frames:v", "1", "-f", "null", "-"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    m = re.search(r"aspect_ratio_idc\s+\S+\s*=\s*(\d+)", r.stderr)
+    return bool(m and m.group(1) == "255")
+
+
+def fix_sar(src, dst):
+    """ピクセル比の書き方を標準（1:1）に差し替えたコピーを作る（映像・音声は作り直さない）。"""
+    dst = Path(dst)
+    tmp = dst.with_name(dst.stem + ".part.mp4")
+    r = subprocess.run([_tool("ffmpeg"), "-y", "-v", "error", "-i", str(src), "-map", "0", "-c", "copy",
+                        "-bsf:v", "h264_metadata=sample_aspect_ratio=1/1", "-movflags", "+faststart", str(tmp)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        raise FinishError(f"動画のピクセル比を直せませんでした：{Path(src).name}\n{r.stderr.strip()[:300]}")
+    tmp.replace(dst)
+    return dst
+
+
+def premiere_safe(path, material_dir, log=print):
+    """Premiere で拡大されない動画のパス。直す必要があれば 動画素材\ に直したコピーを作ってそれを返す。"""
+    path = Path(path)
+    if not needs_sar_fix(path):
+        return path
+    material_dir = Path(material_dir)
+    material_dir.mkdir(parents=True, exist_ok=True)
+    dst = material_dir / f"{path.stem}_ピクセル比修正.mp4"
+    if not dst.exists() or dst.stat().st_mtime < path.stat().st_mtime:
+        fix_sar(path, dst)
+        log(f"    {path.name}：Premiere で拡大されないよう、ピクセル比を直したコピーを使います（{dst.name}）")
+    return dst
+
+
+# ---- テロップ（transcribe_srt を使う） ------------------------------------------------
+
+def telop_path(timeline_path):
+    """timeline.json と同じフォルダの narration_telop.srt（align_srt の既定の名前）。"""
+    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
+    stem = Path(tl.get("audio", "narration")).stem
+    p = Path(timeline_path).parent / f"{stem}_telop.srt"
+    old = Path(timeline_path).parent / "narration_telop.srt"     # 音声の名前を変える前に作ったテロップ
+    return old if not p.exists() and old.exists() else p
+
+
+def telop_cost(timeline_path):
+    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
+    return float(tl.get("totalSec") or 0) / 60 * WHISPER_USD_PER_MIN
+
+
+def _align_srt():
+    if str(TRANSCRIBE_DIR) not in sys.path:
+        sys.path.insert(0, str(TRANSCRIBE_DIR))
+    import align_srt
+    align_srt.MAX_LINE_CHARS = TELOP_WRAP
+    return align_srt
+
+
+def rewrap(entries):
+    """テロップを TELOP_WRAP 文字で折り返し直す（前に別の文字数で作ったテロップも揃える）。"""
+    try:
+        a = _align_srt()
+    except ImportError:
+        return entries
+    return [(s, e, a.wrap_text(t.replace("\n", ""))) for s, e, t in entries]
+
+
+def script_display(script_path, timeline_path=None):
+    """テロップに出す台本の文：{timeline のスライド番号: [文, ...]}（読み替え辞書などを通す前の文字）。
+    timeline_path を渡すと、音声が今の台本から作られたスライドだけにする（台本をあとで直したのに音声を
+    作り直していないスライドは、話していない言葉が出てしまうので、読み上げた文章のままにする）。"""
+    import tts
+    norm = lambda t: re.sub(r"\s", "", tts.strip_tags(t or ""))
+    readings, d = {}, None
+    if timeline_path:
+        d = Path(timeline_path).parent.parent
+        try:
+            readings = json.loads((d / tts.READING_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            readings = {}
+    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig")) if timeline_path else {}
+    audio_of = {s.get("slide"): s.get("audioFile") for s in tl.get("slides", [])}
+    out = {}
+    for k, it in enumerate(tts.items_from_script(script_path), 1):
+        if it["kind"] != "narration":
+            continue
+        if d is not None:
+            r = readings.get(str(it["n"])) or {}
+            expected = r["reading"] if r.get("reading") and r.get("base") == it["text"] else tts.apply_dict(it["text"])
+            try:
+                a = d / audio_of.get(k, "")
+                spoken = json.loads(a.with_name(a.stem + ".narration-timing.json").read_text(encoding="utf-8")).get("text")
+            except (OSError, ValueError, TypeError):
+                spoken = None
+            if spoken is None or norm(spoken) != norm(expected):
+                continue
+        out[k] = [tts.strip_tags(x).strip() for x in tts.sentences(it["text"])]
+    return out
+
+
+def make_telop(timeline_path, api_key, log=print, script_path=None):
+    """台本どおりのテロップ（SRT）を作る。transcribe_srt の align_srt を呼ぶ。"""
+    if not (TRANSCRIBE_DIR / "align_srt.py").exists():
+        raise FinishError(f"テロップ作成のプログラムが見つかりません：{TRANSCRIBE_DIR}")
+    try:
+        align_srt = _align_srt()
+    except ImportError as e:
+        raise FinishError(f"テロップ作成に必要なライブラリがありません（{e}）。pip install openai を実行してください。")
+    out = telop_path(timeline_path)
+    try:
+        display = script_display(script_path, timeline_path) if script_path and Path(script_path).exists() else None
+        if display:
+            log("    テロップには台本の文字を使います（読み替え辞書などは音声だけ）")
+        align_srt.run_timeline(Path(timeline_path), out, api_key, log=log, display=display)
+        try:
+            import costs
+            tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
+            costs.whisper(float(tl.get("totalSec") or 0) / 60)
+        except Exception:
+            pass
+    except SystemExit as e:           # align_srt は失敗すると sys.exit する
+        raise FinishError(str(e))
+    return out
+
+
+# ---- SRT ----------------------------------------------------------------------
+
+def _srt_time(t):
+    t = max(t, 0)
+    ms = int(round(t * 1000))
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def _parse_time(s):
+    h, m, rest = s.strip().replace(".", ",").split(":")
+    sec, ms = rest.split(",")
+    return int(h) * 3600 + int(m) * 60 + int(sec) + int(ms) / 1000
+
+
+def read_srt(path):
+    """[(開始秒, 終了秒, テキスト)]"""
+    text = Path(path).read_text(encoding="utf-8-sig")
+    out = []
+    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip()):
+        lines = block.split("\n")
+        i = next((k for k, l in enumerate(lines) if "-->" in l), None)
+        if i is None:
+            continue
+        a, b = lines[i].split("-->")
+        out.append((_parse_time(a), _parse_time(b), "\n".join(lines[i + 1:]).strip()))
+    return out
+
+
+def write_srt(entries, path):
+    lines = []
+    for k, (a, b, t) in enumerate(entries, 1):
+        lines += [str(k), f"{_srt_time(a)} --> {_srt_time(b)}", t, ""]
+    Path(path).write_text("\n".join(lines), encoding="utf-8")
+
+
+# ---- テロップの見た目・手で調整したテロップ ----------------------------------------------
+
+def available_fonts():
+    """入っているフォントだけ [(名前, 画面に出す名前)]。"""
+    import os
+    dirs = [Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts"]
+    return [(n, label) for n, label, f in TELOP_FONTS if any((d / f).exists() for d in dirs)] \
+        + [(n, label) for n, label, f in BUNDLED_FONTS if (FONTS_DIR / f).exists()]
+
+
+def font_ratio(path):
+    """フォントファイルの行の高さ（em に対する比）。ffmpeg（libass）は OS/2 の winAscent+winDescent を
+    文字の大きさに合わせるので、プレビューも同じ比で大きさを決める（ブラウザは hhea を使うため、ずれるフォントがある）。"""
+    import struct
+    try:
+        b = Path(path).read_bytes()
+        n = struct.unpack(">H", b[4:6])[0]
+        t = {}
+        for i in range(n):
+            tag, _, off, _ = struct.unpack(">4sIII", b[12 + 16 * i:28 + 16 * i])
+            t[tag] = off
+        upem = struct.unpack(">H", b[t[b"head"] + 18:t[b"head"] + 20])[0]
+        wa, wd = struct.unpack(">HH", b[t[b"OS/2"] + 74:t[b"OS/2"] + 78])
+        return round((wa + wd) / upem, 4)
+    except Exception:
+        return None
+
+
+def bundled_ratios():
+    return {n: r for n, _, f in BUNDLED_FONTS if (FONTS_DIR / f).exists() and (r := font_ratio(FONTS_DIR / f))}
+
+
+def _hex(v, default):
+    return v.upper() if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) else default
+
+
+def clean_style(s):
+    """画面から来た見た目を、使える値にそろえる。"""
+    d = dict(TELOP_STYLE_DEFAULT)
+    s = s or {}
+
+    def num(k, lo, hi):
+        try:
+            d[k] = max(lo, min(hi, round(float(s[k]))))
+        except (KeyError, TypeError, ValueError):
+            pass
+    num("size", 24, 120)
+    num("outline", 0, 12)
+    num("marginV", 0, 400)
+    num("boxOpacity", 0, 100)
+    if isinstance(s.get("font"), str) and s["font"] in [n for n, _, _ in TELOP_FONTS + BUNDLED_FONTS]:
+        d["font"] = s["font"]
+    if s.get("weight") in TELOP_WEIGHTS:
+        d["weight"] = s["weight"]
+    elif "bold" in s:                     # 前の形（太字のオン・オフ）
+        d["weight"] = "bold" if s["bold"] else "normal"
+    if "box" in s:
+        d["box"] = bool(s["box"])
+    for k in ("color", "outlineColor", "boxColor"):
+        d[k] = _hex(s.get(k), d[k])
+    return d
+
+
+def telop_style():
+    try:
+        sys.path.insert(0, str(BASE))
+        import llm
+        return clean_style(llm.load_settings().get("telop_style"))
+    except Exception:
+        return dict(TELOP_STYLE_DEFAULT)
+
+
+def save_telop_style(style):
+    sys.path.insert(0, str(BASE))
+    import llm
+    data = llm.load_settings()
+    data["telop_style"] = clean_style(style)
+    llm.save_settings(data)
+    return data["telop_style"]
+
+
+def _edits_path(srt):
+    return Path(srt).parent / EDITS_FILE
+
+
+def load_edits(srt):
+    try:
+        return json.loads(_edits_path(srt).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def mark_edited(srt, duration=None):
+    """手で調整した、という記録。どのテロップ（作った元）・どの長さの動画に合わせたかも残す。"""
+    srt = Path(srt)
+    edits = load_edits(srt)
+    rec = edits.get(srt.name) or {}
+    rec.update({"savedAt": time.time()})
+    if duration is not None:
+        rec["duration"] = round(float(duration), 3)
+    edits[srt.name] = rec
+    _edits_path(srt).write_text(json.dumps(edits, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _note_source(srt, source, duration):
+    """仕上げで書いた SRT の元（Whisper で作ったテロップ）と動画の長さを記録する。手の調整は消える。"""
+    srt = Path(srt)
+    edits = load_edits(srt)
+    edits[srt.name] = {"source": str(source), "sourceMtime": Path(source).stat().st_mtime,
+                       "duration": round(float(duration), 3)}
+    _edits_path(srt).write_text(json.dumps(edits, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+MIX_FILE = ".仕上げの音.json"            # 完成フォルダ：テロップなしの MP4 に入れた BGM・声の音量の記録
+
+
+def record_mix(mp4, bgm, narration_gain):
+    """テロップなしの MP4 に入れた音の設定を記録する（字幕調整の画面で、変わったら組み立て直すため）。"""
+    mp4 = Path(mp4)
+    f = mp4.parent / MIX_FILE
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data[mp4.name] = {"bgm": bgm, "narrationGain": narration_gain, "mtime": mp4.stat().st_mtime}
+    f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def load_mix(mp4):
+    """記録した音の設定。MP4 が記録の後に作り直されていたら（別の方法で書き出した等）None。"""
+    mp4 = Path(mp4)
+    try:
+        rec = json.loads((mp4.parent / MIX_FILE).read_text(encoding="utf-8")).get(mp4.name)
+    except (OSError, ValueError):
+        return None
+    if not rec or not mp4.exists() or abs(mp4.stat().st_mtime - rec.get("mtime", 0)) > 2:
+        return None
+    return rec
+
+
+def kept_edit(srt, source, duration):
+    """手で調整した SRT をそのまま使えるか（元のテロップも動画の長さも変わっていない）。"""
+    rec = load_edits(srt).get(Path(srt).name) or {}
+    if not rec.get("savedAt") or not Path(srt).exists():
+        return None
+    if rec.get("source") != str(source) or not Path(source).exists():
+        return False
+    if Path(source).stat().st_mtime > rec.get("sourceMtime", 0) + 1:
+        return False
+    return abs(rec.get("duration", -1) - duration) < 0.05
+
+
+NO_TELOP_TYPES = ("title", "chapter")     # テロップを出さないスライド（タイトル・章扉は画面に大きく文字が出ている）
+
+
+def drop_title_telop(entries, timeline_path, slides_json):
+    """タイトル・章扉のスライドで話している間のテロップを外す（ナレーションの時間軸のまま）。"""
+    try:
+        data = json.loads(Path(slides_json).read_text(encoding="utf-8"))
+        tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, TypeError):
+        return entries
+    types = {sl.get("n"): sl.get("type") for sl in data.get("slides", [])}
+    spans = [(float(s["start"]), float(s["end"])) for s in tl.get("slides", [])
+             if types.get(s.get("slide")) in NO_TELOP_TYPES and s.get("start") is not None and s.get("end") is not None]
+    return [e for e in entries if not any(a - 0.001 <= (e[0] + e[1]) / 2 < b for a, b in spans)]
+
+
+def shift_srt(entries, plan):
+    """ナレーションの時間軸のテロップを、対話を差し込んだ完成の時間軸に直す。"""
+    out = []
+    for a, b, t in entries:
+        for c in plan["clips"]:
+            if c["kind"] == "slides" and c["src_in"] - 0.001 <= a < c["src_out"]:
+                d = c["at"] - c["src_in"]
+                out.append((a + d, min(b, c["src_out"]) + d, t))
+                break
+    return out
+
+
+# ---- 並べ方 ---------------------------------------------------------------------
+
+DIALOGUE_MATCH_LIMIT = 12.0     # 対話の音量をナレーションに揃えるときの、上げ下げの上限（dB）
+
+
+def match_dialogue_loudness(plan, log=print):
+    """対話の動画の音を、ナレーションと同じ聞こえ方の大きさ（LUFS）に揃える。そのうえで声の音量（+5dB など）を足す。
+    SkitScope で書き出した対話は、ナレーションの音声より大きい（または小さい）ことがあるため。"""
+    try:
+        narr = loudness(plan["narration"])
+    except Exception:
+        return
+    base = plan.get("narrationGain") or 0
+    for c in plan["clips"]:
+        if c["kind"] == "slides" or not c.get("audio"):
+            continue
+        try:
+            diff = narr - loudness(c["src"])
+        except Exception:
+            continue
+        diff = max(-DIALOGUE_MATCH_LIMIT, min(DIALOGUE_MATCH_LIMIT, diff))
+        c["gainDb"] = round(base + diff, 1)
+        log(f"    対話（スライド{c.get('slide', '?')}）の音量：ナレーションに揃えて {diff:+.1f}dB → {c['gainDb']:+.1f}dB")
+
+
+def build_plan(timeline_path, slides_video, dialogue_videos):
+    """完成の並び。dialogue_videos：{スライド番号: 対話動画のパス}"""
+    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
+    narration = Path(timeline_path).parent / tl.get("audio", "narration.mp3")
+    if not narration.exists():
+        raise FinishError(f"ナレーション音声が見つかりません：{narration}")
+    if not slides_video or not Path(slides_video).exists():
+        raise FinishError("スライドの動画（html2video で書き出したもの）を選んでください。")
+    sv = probe(slides_video)
+    total = float(tl.get("totalSec") or 0)
+    if total and abs(sv["duration"] - total) > 2.0:
+        import time as _t
+        tl_m, sv_m = Path(timeline_path).stat().st_mtime, Path(slides_video).stat().st_mtime
+        hm = lambda m: _t.strftime("%m/%d %H:%M", _t.localtime(m))
+        if tl_m > sv_m:      # よくある原因：スライドの動画を書き出したあとに、音声を作り直した
+            raise FinishError(f"スライドの動画（{sv['duration']:.1f}秒・{hm(sv_m)} 書き出し）が、音声（{total:.1f}秒）と合いません。"
+                              f"音声を書き出し直したあと（{hm(tl_m)}）に、スライドの動画が作り直されていません。"
+                              "「4 html2video」で「読み込み直す」を押して、書き出し直してください。")
+        raise FinishError(f"スライドの動画の長さ（{sv['duration']:.1f}秒）が timeline.json（{total:.1f}秒）と合いません。"
+                          "timeline.json を読み込んで書き出した html2video の動画を選んでください。")
+    segs = tl.get("segments") or [{"part": 1, "kind": "slides", "start": 0.0, "end": total}]
+    clips, at = [], 0.0
+    for seg in segs:
+        if seg.get("kind") == "dialogue":
+            for n in seg.get("slides", []):
+                v = dialogue_videos.get(n) or dialogue_videos.get(str(n))
+                if not v or not Path(v).exists():
+                    raise FinishError(f"スライド{n}の対話動画（SkitScope で書き出したもの）を選んでください。")
+                info = probe(v)
+                clips.append({"kind": "dialogue", "slide": n, "src": str(v), "src_in": 0.0,
+                              "src_out": info["duration"], "at": at, "audio": info["audio"]})
+                at += info["duration"]
+        else:
+            a, b = float(seg["start"]), float(seg["end"])
+            clips.append({"kind": "slides", "part": seg.get("part"), "src": str(slides_video),
+                          "src_in": a, "src_out": b, "at": at})
+            at += b - a
+    return {"fps": float(tl.get("fps") or 30), "narration": str(narration), "clips": clips,
+            "duration": at, "slidesVideo": str(slides_video)}
+
+
+# ---- 動画スライド（AI で作った動画を、スライドの画像の枠にはめ込む） ----------------------------
+
+def _run(cmd, what):
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise FinishError(f"{what}に失敗しました。\n" + r.stderr.strip()[-600:])
+
+
+def pingpong(src, dst):
+    """8秒の動画を「進めて、逆に戻す」16秒にする（繰り返してもつなぎ目で飛ばない）。音は使わない。"""
+    if Path(dst).exists() and Path(dst).stat().st_mtime >= Path(src).stat().st_mtime:
+        return Path(dst)
+    _run([_tool("ffmpeg"), "-y", "-v", "error", "-i", str(src), "-filter_complex",
+          "[0:v]split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1:a=0,format=yuv420p[v]", "-map", "[v]", "-an",
+          "-c:v", "libx264", "-preset", "fast", "-crf", "16", str(dst)], "動画の往復再生づくり")
+    return Path(dst)
+
+
+def _round_mask(w, h, r, dst):
+    """角の丸い枠の形（白＝見える）。"""
+    R = max(int(r), 1)
+    expr = (f"if(gt(abs({w}/2-X),{w}/2-{R})*gt(abs({h}/2-Y),{h}/2-{R}),"
+            f"if(lte(hypot({R}-({w}/2-abs({w}/2-X)),{R}-({h}/2-abs({h}/2-Y))),{R}),255,0),255)")
+    _run([_tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i", f"color=black:s={w}x{h}",
+          "-vf", f"format=gray,geq=lum='{expr}'", "-frames:v", "1", str(dst)], "動画の枠の形づくり")
+    return Path(dst)
+
+
+VIDEO_END_MODES = {"hold": "1回流してエンドフレームで止める", "loop": "往復再生で繰り返す"}
+DEFAULT_VIDEO_END = "hold"
+
+
+def video_end_mode():
+    """動画が終わったあと：hold＝エンドフレームで止める（既定）／loop＝往復再生で繰り返す。"""
+    try:
+        sys.path.insert(0, str(BASE))
+        import llm
+        m = llm.load_settings().get("video_end")
+    except Exception:
+        m = None
+    return m if m in VIDEO_END_MODES else DEFAULT_VIDEO_END
+
+
+def video_slide_clip(slides_video, start, end, video, rect, dst, fps, end_mode=None):
+    """スライドの映像（start〜end）の、画像の枠の位置に動画をはめ込んだクリップを作る。
+    動画は1回流してエンドフレームで止める（end_mode="loop" なら往復再生で繰り返す）。
+    枠いっぱいに合わせて切り抜く（スライドの画像と同じ object-fit:cover。Veo の黒い帯もここで落ちる）。"""
+    x, y, w, h = (int(v) for v in rect[:4])
+    radius = rect[4] if len(rect) > 4 else 0
+    dur = end - start
+    end_mode = end_mode or video_end_mode()
+    with tempfile.TemporaryDirectory() as tmp:
+        cmd = [_tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{start:.4f}", "-t", f"{dur:.4f}", "-i", str(slides_video)]
+        if end_mode == "loop":
+            loop = pingpong(video, Path(dst).with_name(Path(video).stem + "_往復.mp4"))
+            cmd += ["-stream_loop", "-1", "-i", str(loop)]
+            hold = ""
+        else:
+            cmd += ["-i", str(video)]
+            hold = f",tpad=stop_mode=clone:stop_duration={dur:.4f}"     # 最後のコマを残りの時間ずっと出す
+        ov = (f"[1:v]setpts=PTS-STARTPTS,fps={fps},scale={w}:{h}:force_original_aspect_ratio=increase,"
+              f"crop={w}:{h},setsar=1{hold}")
+        if radius > 0.5:
+            cmd += ["-loop", "1", "-i", str(_round_mask(w, h, radius, Path(tmp) / "mask.png"))]
+            graph = f"{ov},format=yuva420p[o0];[2:v]format=gray[m];[o0][m]alphamerge[o]"
+        else:
+            graph = f"{ov}[o]"
+        graph += f";[0:v]setpts=PTS-STARTPTS,fps={fps}[b];[b][o]overlay={x}:{y}:shortest=1,format=yuv420p[v]"
+        cmd += ["-filter_complex", graph, "-map", "[v]", "-an", "-t", f"{dur:.4f}",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-r", f"{fps}", str(dst)]
+        _run(cmd, "動画スライドのクリップづくり")
+    return Path(dst)
+
+
+def video_overlays(plan, timeline_path, slides_json, material_dir, log=print):
+    """slides.json の動画スライドを、完成の時間軸に重ねるクリップの一覧にする。"""
+    data = json.loads(Path(slides_json).read_text(encoding="utf-8"))
+    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
+    times = {s["slide"]: s for s in tl.get("slides", [])}
+    base_dir = Path(slides_json).parent
+    out = []
+    html = base_dir / "training_animated.html"
+    if html.exists() and "data-slide-video" in html.read_text(encoding="utf-8", errors="ignore"):
+        # 動画を埋め込んだスライドは、html2video が動画ごと書き出している（切り替えでも一緒に動く）ので重ねない
+        log("    動画スライドは html2video の映像に入っているので、そのまま使います")
+        return out
+    for sl in data.get("slides", []):
+        v = sl.get("video") if isinstance(sl.get("video"), dict) else None
+        if not v or not v.get("file"):
+            continue
+        n = sl["n"]
+        if not v.get("rect"):
+            log(f"    ⚠ スライド{n}：動画の枠の位置が無いため、動画を入れません（2 スライド作成で「HTMLを作り直す」をしてください）")
+            continue
+        t = times.get(n)
+        if not t or t.get("start") is None:
+            log(f"    ⚠ スライド{n}：timeline.json に時間が無いため、動画を入れません")
+            continue
+        start, end = float(t["start"]), float(t["end"])
+        c = next((c for c in plan["clips"] if c["kind"] == "slides" and c["src_in"] - 0.001 <= start < c["src_out"]), None)
+        if not c:
+            continue
+        src = base_dir / v["file"]
+        if not src.exists():
+            log(f"    ⚠ スライド{n}：動画のファイルがありません（{src.name}）")
+            continue
+        Path(material_dir).mkdir(parents=True, exist_ok=True)
+        dst = Path(material_dir) / f"動画スライド{n:02d}.mp4"
+        log(f"    スライド{n}：動画をはめ込んだクリップを作ります（{end - start:.1f}秒）")
+        video_slide_clip(plan["slidesVideo"], start, end, src, v["rect"], dst, plan["fps"])
+        out.append({"slide": n, "src": str(dst), "at": c["at"] + (start - c["src_in"]), "dur": end - start})
+    return out
+
+
+# ---- BGM（章ごとに曲を付け、最後のスライドは ED。章の終わりでフェードアウト） ----------------------
+
+BGM_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
+DEFAULT_BGM_DIR = r"D:\素材\se_bgm\BGMパック"
+BGM_BELOW_VOICE_DB = 12.0        # BGM の大きさ：どの曲も同じ聞こえ方に揃え、声（ナレーション＋声の音量）よりこれだけ小さくする（KJ 2026-10-20）
+BGM_GAIN_DB = -20.0              # BGM のクリップの音量（元の曲から一律にこれだけ下げる：KJ 指定 -15 → 2026-10-19 に -20）
+NARRATION_GAIN_DB = 5.0          # 声（ナレーションと対話シーンの音声）のクリップの音量（KJ 指定）
+BGM_FADE_IN = 1.0                # 第2章以降（ED も）の頭のフェードイン。第1章はタイトルと同時に始めるので付けない
+BGM_FADE_OUT = 1.0               # 章の終わり（次の章扉への切り替えが始まる所）に向けたフェードアウト
+BGM_TRANSITION_SEC = 1.0         # html2video の「切り替えの長さ」（既定はプッシュ・左へ・1秒。切り替えは出ていくスライドの最後で行う）
+_MEAN_CACHE = {}
+
+
+def bgm_dir():
+    try:
+        sys.path.insert(0, str(BASE))
+        import llm
+        d = llm.load_settings().get("bgm_dir")
+    except Exception:
+        d = None
+    return Path(d or DEFAULT_BGM_DIR)
+
+
+# ---- Premiere のプロジェクト（.prproj） ---------------------------------------------
+# 正しい場所・名前の空のプロジェクトを用意する（仕様_Premiereプロジェクト自動作成.md）。
+# 読み込み用の jsx は、Premiere に実行するメニューが無く作業者には重いのでやめた（XML・SRT は手で読み込む）。
+PREMIERE_ASSETS = BASE / "assets" / "premiere"
+DEFAULT_PRPROJ_TEMPLATE = PREMIERE_ASSETS / "template_blank_26.2.prproj"
+
+
+def prproj_template():
+    try:
+        sys.path.insert(0, str(BASE))
+        import llm
+        t = llm.load_settings().get("premiere_template")
+    except Exception:
+        t = None
+    return Path(t) if t else DEFAULT_PRPROJ_TEMPLATE
+
+
+def make_prproj(template, out, series_dir):
+    """空のテンプレートから .prproj を作る（中身は gzip した XML）。
+    プロジェクトの GUID・表示の ID は新しくし、最後に開いた場所を out と連番フォルダに書き換える。
+    古い値はテンプレートから取り出す（テンプレートを差し替えても動くように）。"""
+    import gzip
+    import uuid
+    from xml.sax.saxutils import escape
+    raw = gzip.open(template, "rb").read().decode("utf-8")
+    for tag in ("MZ.Project.GUID", "ProjectViewState.ID"):
+        m = re.search(rf"<{re.escape(tag)}>([^<\s]+)</{re.escape(tag)}>", raw)
+        if not m:
+            raise FinishError(f"prproj のテンプレートに {tag} が見つかりません：{template}")
+        raw = raw.replace(m.group(1), str(uuid.uuid4()))      # 出てくる所はすべて同じ新しい値に
+    # パスは連番フォルダが .prproj のパスの頭と同じ文字列なので、タグの中身だけを書き換える
+    for tag, value in (("project.settings.lastknowngoodprojectpath", "\\\\?\\" + str(Path(out).resolve())),
+                       ("project.settings.lastknownparentdirectorypathaboveprojectpath", str(Path(series_dir).resolve()))):
+        pat = re.compile(rf"(<{re.escape(tag)}>)[^<\s][^<]*(</{re.escape(tag)}>)")
+        if not pat.search(raw):
+            raise FinishError(f"prproj のテンプレートに {tag} が見つかりません：{template}")
+        raw = pat.sub(lambda m: m.group(1) + escape(value) + m.group(2), raw)
+    with gzip.open(out, "wb") as f:
+        f.write(raw.encode("utf-8"))
+
+
+def premiere_project_files(part_dir, title, log=print, template=None):
+    """パートフォルダに「<title>.prproj」を置く（無いときだけ）。戻り値：作ったファイル"""
+    part_dir = Path(part_dir)
+    made = []
+    prproj = part_dir / f"{title}.prproj"
+    if prproj.exists():
+        log(f"    Premiere プロジェクトはもうあるので作りません（編集済みを壊さないため）：{prproj.name}")
+    else:
+        template = Path(template) if template else prproj_template()
+        if not template.is_file():
+            raise FinishError(f"prproj のテンプレートが見つかりません：{template}")
+        make_prproj(template, prproj, part_dir.parent)
+        made.append(str(prproj))
+        log(f"✅ Premiere プロジェクト：{prproj}")
+    log(f"    Premiere では：{prproj.name} を開く → 「完成」の {title}_Premiere.xml と {title}_テロップ.srt を"
+        "読み込む（Ctrl+I）→ SRT を本編のシーケンスにドラッグ")
+    return made
+
+
+def bgm_tracks(folder=None):
+    """BGM の曲の一覧と、ED の曲（名前に ending / ED / エンディング を含むもの）。"""
+    folder = Path(folder) if folder else bgm_dir()
+    if not folder.is_dir():
+        return [], None
+    files = sorted(f for f in folder.iterdir() if f.suffix.lower() in BGM_EXTS)
+    ed = next((f for f in files if re.search(r"ending|(^|[^a-z])ed([^a-z]|$)|エンディング", f.stem, re.I)), None)
+    return [f for f in files if f != ed], ed
+
+
+def loudness(path):
+    """聞こえ方の大きさ（LUFS・無音を除いて測る）。ナレーションの間や、曲の静かな部分に左右されない。"""
+    key = ("lufs", str(path), Path(path).stat().st_mtime)
+    if key not in _MEAN_CACHE:
+        r = subprocess.run([_tool("ffmpeg"), "-hide_banner", "-i", str(path), "-af", "ebur128", "-f", "null", "-"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        found = re.findall(r"I:\s*(-?[\d.]+) LUFS", r.stderr)
+        _MEAN_CACHE[key] = float(found[-1]) if found else mean_volume(path)
+    return _MEAN_CACHE[key]
+
+
+def mean_volume(path):
+    """平均の音量（dB）。曲ごとの音量の差を揃えるため。"""
+    key = (str(path), Path(path).stat().st_mtime)
+    if key not in _MEAN_CACHE:
+        r = subprocess.run([_tool("ffmpeg"), "-hide_banner", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        m = re.search(r"mean_volume:\s*(-?[\d.]+) dB", r.stderr)
+        _MEAN_CACHE[key] = float(m.group(1)) if m else -20.0
+    return _MEAN_CACHE[key]
+
+
+def slide_times(plan, timeline_path):
+    """スライドごとの完成の時間軸での [開始, 終了]（対話のスライドは差し込んだ対話動画の位置）。"""
+    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
+    out = {}
+    for s in tl.get("slides", []):
+        n = s["slide"]
+        if s.get("kind") == "dialogue" or s.get("start") is None:
+            c = next((c for c in plan["clips"] if c["kind"] == "dialogue" and c.get("slide") == n), None)
+            if c:
+                out[n] = (c["at"], c["at"] + c["src_out"] - c["src_in"])
+            continue
+        a, b = float(s["start"]), float(s["end"])
+        c = next((c for c in plan["clips"] if c["kind"] == "slides" and c["src_in"] - 0.001 <= a < c["src_out"]), None)
+        if c:
+            out[n] = (c["at"] + a - c["src_in"], c["at"] + b - c["src_in"])
+    return out
+
+
+def bgm_sections(plan, timeline_path, slides_json):
+    """章ごとの区切り。タイトルは第1章に含める。ED は最終章の章扉から（最終章に会話パートがあるときは最後のスライドだけ）。
+    [{label, first, last, start, end, ed}]"""
+    data = json.loads(Path(slides_json).read_text(encoding="utf-8"))
+    types = {sl["n"]: sl.get("type") for sl in data.get("slides", [])}
+    titles = {sl["n"]: sl.get("title") or "" for sl in data.get("slides", [])}
+    times = slide_times(plan, timeline_path)
+    order = sorted(times)
+    if not order:
+        return []
+    last = order[-1]
+    # ED の始まり：最終章（最後の章扉から後ろ）に会話パートが無ければ、最後の章扉から ED（KJ）。
+    # 最終章に会話パートがあれば、最後のスライドだけ ED（会話の前後で曲が切れないように）。
+    # 会話パートが前の章にあるだけなら、最終章（まとめ など）の章扉から ED にする（章扉だけ別の曲が数秒鳴らないように）
+    chapters = [n for n in order if types.get(n) == "chapter"]
+    final_has_dialogue = bool(chapters) and any(types.get(n) == "dialogue" for n in order if n > chapters[-1])
+    ed_from = chapters[-1] if (len(chapters) >= 2 and not final_has_dialogue) else last
+    secs = []
+    for n in order:
+        if n >= ed_from and len(order) > 1:
+            if secs and secs[-1]["ed"]:
+                secs[-1]["last"] = n
+            else:
+                secs.append({"first": n, "last": n, "ed": True, "chapter": n if types.get(n) == "chapter" else None})
+        elif not secs:
+            secs.append({"first": n, "last": n, "ed": False, "chapter": n if types.get(n) == "chapter" else None})
+        elif types.get(n) == "chapter" and secs[-1]["chapter"] is not None:
+            secs.append({"first": n, "last": n, "ed": False, "chapter": n})     # 次の章
+        else:
+            if types.get(n) == "chapter":
+                secs[-1]["chapter"] = n          # タイトルのあとの最初の章扉は、タイトルと同じ区切り
+            secs[-1]["last"] = n
+    no = 0
+    for sc in secs:
+        if sc["ed"]:
+            sc["label"] = (f"ED（最終章「{titles.get(sc['chapter'], '')}」から）" if sc["chapter"]
+                           else "ED（最後のスライド）")
+        else:
+            no += 1
+            name = titles.get(sc["chapter"]) if sc["chapter"] else ""
+            sc["label"] = f"第{no}章" + (f"「{name}」" if name else "")
+    for i, sc in enumerate(secs):
+        sc["start"] = 0.0 if i == 0 else times[sc["first"]][0]
+        sc["end"] = plan["duration"] if i == len(secs) - 1 else times[secs[i + 1]["first"]][0]
+        # 章の最後が対話なら、html2video の切り替えは入らない（対話動画を差し込む境目）
+        sc["endsWithDialogue"] = types.get(sc["last"]) == "dialogue"
+        sc["isLast"] = i == len(secs) - 1
+    return secs
+
+
+def bgm_cut(sc, transition_sec):
+    """BGM を切る時刻（区切りの頭からの秒数）。次の章扉への切り替えが始まる所。最後の区切りは動画の終わり。"""
+    length = sc["end"] - sc["start"]
+    if sc.get("isLast") or sc.get("endsWithDialogue"):
+        return length
+    return max(length - float(transition_sec or 0), 1.0)
+
+
+def assign_bgm(sections, tracks, ed):
+    """章ごとに曲を割り当てる。長い章ほど長い曲にして、曲が途中で頭に戻らないようにする
+    （曲が章より多ければ全部違う曲、足りなければ繰り返し使う）。ED は ED の曲。"""
+    chs = [sc for sc in sections if not sc["ed"]]
+    by_len = sorted(tracks, key=lambda f: -probe(f)["duration"]) if tracks else []
+    for k, sc in enumerate(sorted(chs, key=lambda x: -(x["end"] - x["start"]))):
+        sc["track"] = str(by_len[k % len(by_len)]) if by_len else None
+    for sc in sections:
+        if sc["ed"]:
+            sc["track"] = str(ed) if ed else (str(by_len[0]) if by_len else None)
+    return sections
+
+
+def bgm_track_gains(tracks, narration, narration_gain, below=None, log=print):
+    """曲ごとの音量（dB）：どの曲も同じ聞こえ方の大きさ（LUFS）にそろえ、声より below dB 小さくする。"""
+    below = BGM_BELOW_VOICE_DB if below is None else float(below)
+    voice = loudness(narration) + (narration_gain or 0)
+    out = {}
+    for t in dict.fromkeys(tracks):
+        try:
+            g = voice - below - loudness(t)
+        except Exception:
+            g = BGM_GAIN_DB
+        out[t] = round(max(-40.0, min(10.0, g)), 1)
+    log(f"    BGM：どの曲も声（{voice:.1f} LUFS）より {below:.0f}dB 小さく（{voice - below:.1f} LUFS）にそろえます")
+    return out
+
+
+def render_bgm(sections, narration, material_dir, log=print, gain_db=None, transition_sec=None, fade=None,
+               fade_in=None):
+    """区切りごとの BGM を、音量を下げてフェードを付けた WAV にする。戻り値：[{src, at, dur, label}]
+    gain_db：全部の曲に同じ値、または {曲のパス: 値}（曲ごとに揃えたとき）。"""
+    gains = gain_db if isinstance(gain_db, dict) else None
+    gain = BGM_GAIN_DB if gain_db is None or gains is not None else float(gain_db)
+    Path(material_dir).mkdir(parents=True, exist_ok=True)
+    out = []
+    for i, sc in enumerate(sections, 1):
+        if not sc.get("track") or not Path(sc["track"]).exists():
+            continue
+        dur = bgm_cut(sc, BGM_TRANSITION_SEC if transition_sec is None else transition_sec)
+        if dur < 1:
+            continue
+        fo = min(BGM_FADE_OUT if fade is None else float(fade), dur / 3)
+        fi = 0.0 if i == 1 else min(BGM_FADE_IN if fade_in is None else float(fade_in), dur / 4)
+        fin = f"afade=t=in:d={fi:.2f}," if fi > 0 else ""
+        dst = Path(material_dir) / f"BGM_{i:02d}.wav"
+        if gains is not None:
+            gain = gains.get(sc["track"], BGM_GAIN_DB)
+        _run([_tool("ffmpeg"), "-y", "-v", "error", "-stream_loop", "-1", "-i", str(sc["track"]), "-t", f"{dur:.4f}",
+              "-af", f"volume={gain:.2f}dB,{fin}"
+                     f"afade=t=out:st={dur - fo:.4f}:d={fo:.2f},aresample={SAMPLE_RATE}",
+              "-ac", "2", "-c:a", "pcm_s16le", str(dst)], "BGM の書き出し")
+        log(f"    BGM {sc['label']}：{Path(sc['track']).name}（{dur:.0f}秒・{gain:+.1f}dB）")
+        out.append({"src": str(dst), "at": sc["start"], "dur": dur, "label": sc["label"]})
+    return out
+
+
+# ---- Premiere（Final Cut Pro 7 XML） ------------------------------------------------
+
+def _esc(s):
+    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def _pathurl(p):
+    p = str(Path(p).resolve()).replace("\\", "/")
+    return "file://localhost/" + urllib.parse.quote(p, safe="/:")
+
+
+def write_premiere_xml(plan, path, name):
+    fps = plan["fps"]
+    tb = int(round(fps))
+    ntsc = "TRUE" if abs(fps - round(fps)) > 0.001 else "FALSE"
+    f = lambda t: int(round(t * fps))
+    rate = f"<rate><timebase>{tb}</timebase><ntsc>{ntsc}</ntsc></rate>"
+    # 画面の設定は Final Cut Pro 7 / Premiere が書き出す XML と同じ項目をすべて書く
+    # （省くと Premiere が読み取れず、既定のサイズでシーケンスを作ってしまう）
+    codec = ("<codec><name>Apple ProRes 422</name><appspecificdata><appname>Final Cut Pro</appname>"
+             "<appmanufacturer>Apple Inc.</appmanufacturer><appversion>7.0</appversion><data><qtcodec>"
+             "<codecname>Apple ProRes 422</codecname><codectypename>Apple ProRes 422</codectypename>"
+             "<codectypecode>apcn</codectypecode><codecvendorcode>appl</codecvendorcode>"
+             "<spatialquality>1024</spatialquality><temporalquality>0</temporalquality>"
+             "<keyframerate>0</keyframerate><datarate>0</datarate></qtcodec></data></appspecificdata></codec>")
+
+    def picture(w, h, with_codec=False):
+        return (f"<samplecharacteristics>{rate}{codec if with_codec else ''}<width>{w}</width><height>{h}</height>"
+                "<anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio>"
+                "<fielddominance>none</fielddominance><colordepth>24</colordepth></samplecharacteristics>")
+
+    timecode = (f"<timecode>{rate}<string>00:00:00:00</string><frame>0</frame>"
+                "<displayformat>NDF</displayformat></timecode>")
+    files, defined = {}, set()
+    # ID は動画（ファイル）ごとに違うものにする。どの XML も file-1… だと、同じ Premiere のプロジェクトに
+    # 2本目を読み込んだとき、1本目の同じ ID のファイル（音声など）につながってしまう
+    tag = hashlib.sha1(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:8]
+    fid_of = lambda src: "file-" + hashlib.sha1(str(Path(src).resolve()).encode("utf-8")).hexdigest()[:12]
+
+    def file_xml(src, has_video=True, has_audio=True):
+        fid = files.setdefault(src, fid_of(src))
+        if fid in defined:
+            return f'<file id="{fid}"/>'
+        defined.add(fid)
+        info = probe(src)
+        media = ""
+        if has_video and info["video"]:
+            media += f"<video>{picture(info['width'] or WIDTH, info['height'] or HEIGHT)}</video>"
+        if has_audio and info["audio"]:
+            media += (f"<audio><samplecharacteristics><depth>16</depth><samplerate>{SAMPLE_RATE}</samplerate>"
+                      "</samplecharacteristics><channelcount>2</channelcount></audio>")
+        return (f'<file id="{fid}"><name>{_esc(Path(src).name)}</name><pathurl>{_esc(_pathurl(src))}</pathurl>'
+                f"{rate}<duration>{f(info['duration'])}</duration>{timecode}<media>{media}</media></file>")
+
+    def clip(cid, src, a, b, at, audio=False, gain_db=None):
+        src_dur = f(probe(src)["duration"])
+        track = ("<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>"
+                 if audio else "")
+        level = ""
+        if gain_db is not None:      # クリップの音量（Final Cut Pro 7 の Audio Levels。値は倍率、最大 +12dB）
+            v = min(10 ** (gain_db / 20), 3.98109)
+            level = ("<filter><enabled>TRUE</enabled><effect><name>Audio Levels</name><effectid>audiolevels</effectid>"
+                     "<effectcategory>audiolevels</effectcategory><effecttype>audiolevels</effecttype>"
+                     "<mediatype>audio</mediatype><parameter><parameterid>level</parameterid><name>Level</name>"
+                     f"<valuemin>0</valuemin><valuemax>3.98109</valuemax><value>{v:.5f}</value></parameter>"
+                     "</effect></filter>")
+        fx = file_xml(src)
+        return (f'<clipitem id="{tag}-{cid}"><masterclipid>mc-{files[src]}</masterclipid>'
+                f"<name>{_esc(Path(src).name)}</name><enabled>TRUE</enabled>"
+                f"<duration>{src_dur}</duration>{rate}<start>{f(at)}</start><end>{f(at) + f(b) - f(a)}</end>"
+                f"<in>{f(a)}</in><out>{f(b)}</out>{fx}{track}{level}</clipitem>")
+
+    def master(src):
+        """ビンに入れるマスタークリップ（ここでファイルを定義し、シーケンスのクリップはそれを参照する）。"""
+        info = probe(src)
+        fx = file_xml(src)
+        fid = files[src]
+        dur = f(info["duration"])
+        body = (f"<masterclipid>mc-{fid}</masterclipid><name>{_esc(Path(src).name)}</name>"
+                f"<duration>{dur}</duration>{rate}<start>0</start><end>{dur}</end><in>0</in><out>{dur}</out>")
+        media = ""
+        if info["video"]:
+            media += f'<video><track><clipitem id="mv-{fid}">{body}{fx}</clipitem></track></video>'
+            fx = f'<file id="{fid}"/>'
+        if info["audio"]:
+            media += (f'<audio><track><clipitem id="ma-{fid}">{body}{fx}'
+                      "<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>"
+                      "</clipitem></track></audio>")
+        return (f'<clip id="mc-{fid}"><masterclipid>mc-{fid}</masterclipid><ismasterclip>TRUE</ismasterclip>'
+                f"<name>{_esc(Path(src).name)}</name><duration>{dur}</duration>{rate}<in>-1</in><out>-1</out>"
+                f"<media>{media}</media></clip>")
+
+    # ビン（Premiere のプロジェクトパネルのフォルダ）：映像／ナレーション／BGM。先に書くのでファイルはここで定義される
+    groups = {"映像": [], "ナレーション": [], "BGM": []}
+    for c in plan["clips"]:
+        groups["映像"].append(c["src"])
+    for o in plan.get("overlays", []):
+        groups["映像"].append(o["src"])
+    groups["ナレーション"].append(plan.get("narrationXml") or plan["narration"])
+    for b in plan.get("bgm_xml", []):
+        groups["BGM"].append(b["src"])
+    bins = ""
+    for label, srcs in groups.items():
+        uniq = list(dict.fromkeys(srcs))
+        if uniq:
+            bins += f"<bin><name>{label}</name><children>{''.join(master(x) for x in uniq)}</children></bin>"
+
+    v1, v2, a1, a2 = [], [], [], []
+    for k, o in enumerate(plan.get("overlays", []), 1):     # 動画スライドは V2（V1 のスライドの上）
+        v2.append(clip(f"o{k}", o["src"], 0.0, o["dur"], o["at"]))
+    for k, c in enumerate(plan["clips"], 1):
+        v1.append(clip(f"v{k}", c["src"], c["src_in"], c["src_out"], c["at"]))
+        if c["kind"] == "slides":
+            a1.append(clip(f"n{k}", plan.get("narrationXml") or plan["narration"], c["src_in"], c["src_out"], c["at"], audio=True,
+                           gain_db=plan.get("narrationGain") or None))
+        elif c.get("audio"):
+            a2.append(clip(f"d{k}", c["src"], c["src_in"], c["src_out"], c["at"], audio=True,
+                           gain_db=c.get("gainDb", plan.get("narrationGain")) or None))
+    # BGM：元の曲をそのまま章の頭に置く（章より長い曲は章の長さで切る。長さは Premiere のリミックスで合わせる）
+    a3 = []
+    audio_fade = ("<effect><name>Cross Fade (+3dB)</name><effectid>KGAudioTransCrossFade3dB</effectid>"
+                  "<effectcategory>audiotransition</effectcategory><effecttype>transition</effecttype>"
+                  "<mediatype>audio</mediatype></effect>")
+    for k, b in enumerate(plan.get("bgm_xml", []), 1):
+        if b.get("fadeIn"):          # 第2章以降：クリップの頭にフェードイン
+            st = f(b["at"])
+            a3.append(f"<transitionitem><start>{st}</start><end>{st + f(min(b['fadeIn'], b['dur'] / 2))}</end>"
+                      f"<alignment>start</alignment>{rate}{audio_fade}</transitionitem>")
+        a3.append(clip(f"b{k}", b["src"], 0.0, b["dur"], b["at"], audio=True, gain_db=b.get("gain")))
+        if b.get("fade"):
+            end = f(b["at"]) + f(b["dur"])
+            a3.append(f"<transitionitem><start>{end - f(min(b['fade'], b['dur'] / 2))}</start><end>{end}</end>"
+                      f"<alignment>end</alignment>{rate}{audio_fade}</transitionitem>")
+    # シーケンスは2つ：「○○_素材」（映像・ナレーション・対話）を、「○○」（完成）に入れ子で置き（音声は A1）、A2 に BGM を並べる。
+    # 素材と BGM を分けて触れる（BGM のリミックス・差し替えで素材を動かさない）。完成のシーケンスをそのまま書き出せる
+    D = f(plan["duration"])
+    audio_format = ("<numOutputChannels>2</numOutputChannels><format><samplecharacteristics>"
+                    f"<depth>16</depth><samplerate>{SAMPLE_RATE}</samplerate></samplecharacteristics></format>")
+    src_id, src_name = f"sequence-src-{tag}", f"{name}_素材"
+    inner = (
+        f'<sequence id="{src_id}"><name>{_esc(src_name)}</name><duration>{D}</duration>{rate}'
+        f"{timecode}<in>-1</in><out>-1</out>"
+        f"<media><video><format>{picture(WIDTH, HEIGHT, with_codec=True)}</format>"
+        f"<track>{''.join(v1)}</track>{'<track>' + ''.join(v2) + '</track>' if v2 else ''}</video>"
+        f"<audio>{audio_format}<track>{''.join(a1)}</track><track>{''.join(a2)}</track></audio></media></sequence>")
+
+    def nest(cid, seq, extra=""):
+        return (f'<clipitem id="{tag}-{cid}"><name>{_esc(src_name)}</name><enabled>TRUE</enabled>'
+                f"<duration>{D}</duration>{rate}<start>0</start><end>{D}</end><in>0</in><out>{D}</out>"
+                f"{seq}{extra}</clipitem>")
+    ref = f'<sequence id="{src_id}"/>'
+    ch = lambda n: f"<sourcetrack><mediatype>audio</mediatype><trackindex>{n}</trackindex></sourcetrack>"
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="5">\n'
+        f"<project><name>{_esc(name)}</name><children>{bins}"
+        f'<sequence id="sequence-{tag}"><name>{_esc(name)}</name><duration>{D}</duration>{rate}'
+        f"{timecode}<in>-1</in><out>-1</out>"
+        f"<media><video><format>{picture(WIDTH, HEIGHT, with_codec=True)}</format>"
+        f"<track>{nest('nest-v', inner)}</track></video>"
+        f"<audio>{audio_format}"
+        f"<track>{nest('nest-a1', ref, ch(1))}</track>"      # 入れ子の素材の音声は1トラック（左右に分けて2つ並べると同じ音が2本に見える）
+        f"{'<track>' + ''.join(a3) + '</track>' if a3 else ''}"
+        "</audio></media></sequence></children></project>\n</xmeml>\n"
+    )
+    Path(path).write_text(xml, encoding="utf-8")
+    return Path(path)
+
+
+# ---- 1本の MP4（ffmpeg） ------------------------------------------------------------
+
+def _ass_time(t):
+    cs = int(round(max(t, 0) * 100))
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def _ass_color(hexcolor, opacity=100):
+    """#RRGGBB → ASS の &HAABBGGRR（AA は透明度：00 が不透明）。"""
+    r, g, b = hexcolor[1:3], hexcolor[3:5], hexcolor[5:7]
+    a = round(255 * (100 - opacity) / 100)
+    return f"&H{a:02X}{b}{g}{r}".upper()
+
+
+def write_ass(entries, path, style=None):
+    """焼き込み用の字幕（画面のピクセルで大きさを決めるため ASS にする）。見た目は telop_style。"""
+    s = clean_style(style) if style is not None else telop_style()
+    bold, fat, _ = TELOP_WEIGHTS[s["weight"]]
+    fill = _ass_color(s["color"])
+    if s["box"]:     # 帯：BorderStyle 3 は文字の後ろに四角（色は縁の色の欄・余白は縁の太さ）
+        border, outline_col, outline = 3, _ass_color(s["boxColor"], s["boxOpacity"]), max(s["outline"], 8)
+    else:            # 太らせるぶん、縁はその外側に出す
+        border, outline_col, outline = 1, _ass_color(s["outlineColor"]), s["outline"] + fat
+    b = -1 if bold and s["font"] not in NO_BOLD_FONTS else 0
+    fat_style = (f"Style: Fat,{s['font']},{s['size']},{fill},{fill},{fill},{fill},{b},0,0,0,100,100,0,0,"
+                 f"1,{fat},0,2,80,80,{s['marginV']},1\n") if fat else ""
+    head = (
+        "[Script Info]\nScriptType: v4.00+\n"
+        f"PlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+        "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
+        "MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: Telop,{s['font']},{s['size']},{fill},{fill},{outline_col},"
+        f"{outline_col},{b},0,0,0,100,100,0,0,"
+        f"{border},{outline},0,2,80,80,{s['marginV']},1\n{fat_style}\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+    ev = []
+    for a, z, t in entries:          # 太らせるときは、同じ文字を文字色の縁つきで上に重ねる
+        t = t.replace(chr(10), chr(92) + "N")
+        ev.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(z)},Telop,,0,0,0,,{t}")
+        if fat:
+            ev.append(f"Dialogue: 1,{_ass_time(a)},{_ass_time(z)},Fat,,0,0,0,,{t}")
+    Path(path).write_text(head + "\n".join(ev) + "\n", encoding="utf-8")
+
+
+def ass_filter(tmp):
+    """作業フォルダの telop.ass を焼く ffmpeg のフィルタ。同梱フォントは作業フォルダにコピーして fontsdir で渡す
+    （Windows のパスはフィルタの書き方で崩れやすいので、相対パスにする）。"""
+    fonts = [f for f in FONTS_DIR.rglob("*") if f.suffix.lower() in (".ttf", ".otf")] if FONTS_DIR.is_dir() else []
+    if not fonts:                       # Bold などの太さ違いのファイルも全部渡す（太字のときに使われる）
+        return "ass=telop.ass"
+    d = Path(tmp) / "fonts"
+    d.mkdir(exist_ok=True)
+    for f in fonts:
+        shutil.copy2(f, d / f.name)
+    return "ass=telop.ass:fontsdir=fonts"
+
+
+def burn_telop(src, entries, out, log=print, style=None):
+    """テロップなしの MP4 にテロップを焼き込む（音声はそのまま。組み立て直さないので速い）。"""
+    src, out = Path(src).resolve(), Path(out).resolve()
+    dur = probe(src)["duration"] or 0
+    tmp_out = out.with_name("." + out.stem + ".書き出し中.mp4")     # 「.」始まり：完成フォルダの一覧に出さない
+    with tempfile.TemporaryDirectory() as tmp:
+        write_ass(entries, Path(tmp) / "telop.ass", style)
+        cmd = [_tool("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
+               "-i", str(src), "-vf", ass_filter(tmp), "-map", "0:v:0", "-map", "0:a?",
+               "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+               "-c:a", "copy", "-movflags", "+faststart", str(tmp_out)]
+        proc = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace")
+        last = -1
+        for line in proc.stdout:
+            m = re.match(r"out_time_us=(\d+)", line.strip())
+            if m and dur:
+                pct = min(int(int(m.group(1)) / 1e6 / dur * 100), 100)
+                if pct // 10 > last // 10:
+                    log(f"    テロップの焼き込み中 … {pct}%")
+                    last = pct
+        err = proc.stderr.read()
+        if proc.wait() != 0:
+            tmp_out.unlink(missing_ok=True)
+            raise FinishError("テロップの焼き込みに失敗しました。\n" + err.strip()[-800:])
+    for _ in range(8):       # 前のファイルを動画プレーヤーなどが開いていると置き換えられない → 少し待って試す
+        try:
+            tmp_out.replace(out)
+            return out
+        except PermissionError:
+            time.sleep(0.5)
+    alt = out.with_name(f"{out.stem}_{time.strftime('%m%d_%H%M')}{out.suffix}")
+    tmp_out.replace(alt)
+    log(f"    ⚠ 「{out.name}」がほかのソフトで開かれていたため、「{alt.name}」として保存しました")
+    return alt
+
+
+def assemble_mp4(plan, out, telop_entries=None, log=print):
+    """並びどおりに1本の MP4 にする。telop_entries（完成の時間軸）を渡すと焼き込む。"""
+    ffmpeg = _tool("ffmpeg")
+    fps = plan["fps"]
+    inputs = [plan["slidesVideo"], plan["narration"]]
+    graph, cat = [], []
+    norm_v = f"fps={fps},scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease," \
+             f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p"
+    norm_a = f"aresample={SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo"
+    for k, c in enumerate(plan["clips"]):
+        dur = c["src_out"] - c["src_in"]
+        if c["kind"] == "slides":
+            graph.append(f"[0:v]trim=start={c['src_in']:.4f}:end={c['src_out']:.4f},setpts=PTS-STARTPTS,{norm_v}[v{k}]")
+            ng = plan.get("narrationGain") or 0
+            boost = f",volume={ng:.2f}dB,alimiter=limit=0.95:level=disabled" if ng else ""
+            graph.append(f"[1:a]atrim=start={c['src_in']:.4f}:end={c['src_out']:.4f},asetpts=PTS-STARTPTS,{norm_a}{boost}[a{k}]")
+        else:
+            inputs.append(c["src"])
+            i = len(inputs) - 1
+            graph.append(f"[{i}:v]trim=duration={dur:.4f},setpts=PTS-STARTPTS,{norm_v}[v{k}]")
+            if c.get("audio"):
+                ng = c.get("gainDb", plan.get("narrationGain")) or 0
+                boost = f",volume={ng:.2f}dB,alimiter=limit=0.95:level=disabled" if ng else ""
+                graph.append(f"[{i}:a]atrim=duration={dur:.4f},asetpts=PTS-STARTPTS,{norm_a}{boost}[a{k}]")
+            else:
+                graph.append(f"anullsrc=r={SAMPLE_RATE}:cl=stereo,atrim=duration={dur:.4f},{norm_a}[a{k}]")
+        cat.append(f"[v{k}][a{k}]")
+    graph.append(f"{''.join(cat)}concat=n={len(plan['clips'])}:v=1:a=1[vc][ac0]")
+    aout = "[ac0]"
+    if plan.get("bgm"):                                         # BGM を、その区切りの時刻から混ぜる
+        mix = ["[ac0]"]
+        for k, b in enumerate(plan["bgm"]):
+            inputs.append(b["src"])
+            i = len(inputs) - 1
+            ms = int(round(b["at"] * 1000))
+            graph.append(f"[{i}:a]{norm_a},adelay={ms}|{ms}[bg{k}]")
+            mix.append(f"[bg{k}]")
+        graph.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0[ac]")
+    else:
+        graph.append("[ac0]anull[ac]")
+    vout = "[vc]"
+    for k, o in enumerate(plan.get("overlays", [])):        # 動画スライドを、その時間だけ上に重ねる
+        inputs.append(o["src"])
+        i = len(inputs) - 1
+        graph.append(f"[{i}:v]{norm_v},setpts=PTS-STARTPTS+{o['at']:.4f}/TB[ov{k}]")
+        graph.append(f"{vout}[ov{k}]overlay=0:0:eof_action=pass[vo{k}]")
+        vout = f"[vo{k}]"
+    with tempfile.TemporaryDirectory() as tmp:
+        if telop_entries:
+            write_ass(telop_entries, Path(tmp) / "telop.ass")
+            graph.append(f"{vout}{ass_filter(tmp)}[vt]")      # パスの書き方の問題を避けるため、作業フォルダで実行する
+            vout = "[vt]"
+        cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats"]
+        for p in inputs:
+            cmd += ["-i", str(Path(p).resolve())]
+        cmd += ["-filter_complex", ";".join(graph), "-map", vout, "-map", "[ac]",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", f"{fps}",
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(Path(out).resolve())]
+        proc = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace")
+        last = -1
+        for line in proc.stdout:
+            m = re.match(r"out_time_us=(\d+)", line.strip())
+            if m and plan["duration"]:
+                pct = min(int(int(m.group(1)) / 1e6 / plan["duration"] * 100), 100)
+                if pct // 10 > last // 10:
+                    log(f"    書き出し中 … {pct}%")
+                    last = pct
+        err = proc.stderr.read()
+        if proc.wait() != 0:
+            raise FinishError("動画の書き出しに失敗しました。\n" + err.strip()[-800:])
+    return Path(out)
+
+
+# ---- まとめ ---------------------------------------------------------------------
+
+def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_srt=None,
+           premiere=True, mp4=False, burn=False, log=print, slides_json=None, bgm=None, narration_gain=None,
+           premiere_project=False):
+    """仕上げの書き出し。戻り値：書き出したファイルの一覧"""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if premiere:      # Premiere が拡大してしまう書き方の動画は、直したコピーに差し替える
+        mat = out_dir.parent / "動画素材"
+        slides_video = premiere_safe(slides_video, mat, log) if slides_video else slides_video
+        dialogue_videos = {k: (premiere_safe(v, mat, log) if v else v) for k, v in dialogue_videos.items()}
+    plan = build_plan(timeline_path, slides_video, dialogue_videos)
+    plan["narrationGain"] = NARRATION_GAIN_DB if narration_gain is None else float(narration_gain)
+    if plan["narrationGain"]:
+        log(f"    声の音量（ナレーション・対話）：{plan['narrationGain']:+.1f}dB")
+    match_dialogue_loudness(plan, log)
+    order = " → ".join(f"対話(スライド{c['slide']})" if c["kind"] == "dialogue" else f"part{c['part']}"
+                       for c in plan["clips"])
+    log(f"[仕上げ] 並び：{order}／全体 {plan['duration']:.1f}秒")
+    if slides_json and Path(slides_json).exists():
+        plan["overlays"] = video_overlays(plan, timeline_path, slides_json, out_dir.parent / "動画素材", log)
+    if bgm and bgm.get("on") and slides_json and Path(slides_json).exists():
+        # bgm = {"on": True, "tracks": {区切りの番号: 曲のパス}, "gain": BGM の音量（dB、既定 -15）}
+        secs = assign_bgm(bgm_sections(plan, timeline_path, slides_json), *bgm_tracks(bgm.get("dir")))
+        for i, sc in enumerate(secs):
+            t = (bgm.get("tracks") or {}).get(str(i)) or (bgm.get("tracks") or {}).get(i)
+            if t:
+                sc["track"] = t
+        bgm_copy = out_dir.parent / "動画素材" / "BGM"          # 使った曲を動画フォルダにまとめる（D ドライブが無くても開ける）
+        for sc in secs:
+            if sc.get("track") and Path(sc["track"]).exists():
+                src = Path(sc["track"])
+                dst = bgm_copy / src.name
+                if not dst.exists() or dst.stat().st_size != src.stat().st_size:
+                    bgm_copy.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dst)
+                    log(f"    BGM を動画フォルダにコピー：{dst.name}")
+                sc["track"] = str(dst)
+        # 音量：曲ごとに揃える（below：声より何 dB 小さく）。前の画面から gain だけが来たときは一律
+        used = [sc["track"] for sc in secs if sc.get("track") and Path(sc["track"]).exists()]
+        if bgm.get("gain") is not None and bgm.get("below") is None:
+            gain = float(bgm["gain"])
+            gains = {t: gain for t in used}
+        else:
+            gains = bgm_track_gains(used, plan["narration"], plan.get("narrationGain"), bgm.get("below"), log)
+        trans = BGM_TRANSITION_SEC if bgm.get("transition") is None else float(bgm["transition"])
+        fade = BGM_FADE_OUT if bgm.get("fade") is None else float(bgm["fade"])
+        fade_in = BGM_FADE_IN if bgm.get("fadeIn") is None else float(bgm["fadeIn"])
+        plan["bgm_xml"] = []
+        for k, sc in enumerate(secs):
+            if sc.get("track") and Path(sc["track"]).exists():
+                tdur = probe(sc["track"])["duration"]
+                cut = bgm_cut(sc, trans)
+                # 曲が切る位置より長いときだけ切って、そこに向けてフェードアウト（短い曲は自然に終わらせる）
+                plan["bgm_xml"].append({"src": sc["track"], "at": sc["start"], "label": sc["label"],
+                                        "dur": min(tdur, cut), "fade": fade if tdur > cut and fade > 0 else 0,
+                                        "fadeIn": fade_in if k > 0 and fade_in > 0 else 0, "gain": gains.get(sc["track"], BGM_GAIN_DB)})
+                log(f"    BGM {sc['label']}：{Path(sc['track']).name}（{sc['end'] - sc['start']:.0f}秒の章・"
+                    f"曲 {tdur:.0f}秒・{plan['bgm_xml'][-1]['gain']:+.1f}dB）")
+        if mp4 or burn:   # 1本の MP4 は Premiere を通らないので、繰り返し・フェードを付けた BGM を作って混ぜる
+            plan["bgm"] = render_bgm(secs, plan["narration"], out_dir.parent / "動画素材", log, gains, trans, fade,
+                                     fade_in)
+    entries = read_srt(telop_srt) if telop_srt and Path(telop_srt).exists() else None
+    if entries and slides_json and Path(slides_json).exists():
+        n = len(entries)
+        entries = drop_title_telop(entries, timeline_path, slides_json)
+        if n != len(entries):
+            log(f"    テロップ：タイトル・章扉の {n - len(entries)}行は出しません")
+    entries = rewrap(shift_srt(entries, plan)) if entries else None
+    if (burn or premiere) and telop_srt and not entries:
+        log("    ⚠ テロップを読めませんでした（テロップなしで続けます）")
+    made = []
+    if entries:
+        srt = out_dir / f"{name}_テロップ.srt"
+        keep = kept_edit(srt, telop_srt, plan["duration"])
+        if keep:          # 字幕調整の画面で手で直したもの：元のテロップも動画の長さも同じなら、そのまま使う
+            entries = read_srt(srt)
+            log(f"    テロップ：字幕調整の画面で直したものを使います（{srt.name}　{len(entries)}行）")
+        else:
+            if keep is False:
+                log("    ⚠ 前に字幕調整の画面で直したテロップは、テロップか動画が変わったため使えません。"
+                    "作り直したので、もう一度調整してください")
+            write_srt(entries, srt)
+            _note_source(srt, telop_srt, plan["duration"])
+            log(f"    テロップ（完成の時間軸）：{srt.name}　{len(entries)}行")
+        made.append(str(srt))
+    if premiere:
+        # ナレーションは動画のタイトル付きの名前で 動画素材 に置いて、それを XML から使う。
+        # どの動画も narration.mp3 だと、Premiere は同じプロジェクトにある別の動画の narration.mp3 につないでしまう
+        src = Path(plan["narration"])
+        if src.stem.endswith("_ナレーション"):
+            plan["narrationXml"] = str(src)
+        else:
+            dst = out_dir.parent / "動画素材" / f"{name}_ナレーション{src.suffix}"
+            if not dst.exists() or dst.stat().st_size != src.stat().st_size or dst.stat().st_mtime < src.stat().st_mtime:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                log(f"    ナレーションをタイトル付きの名前で置きました：動画素材\\{dst.name}")
+            plan["narrationXml"] = str(dst)
+        xml = write_premiere_xml(plan, out_dir / f"{name}_Premiere.xml", name)
+        made.append(str(xml))
+        log(f"✅ Premiere 用：{xml}")
+        if premiere_project:        # パートフォルダ（完成 の1つ上）に .prproj
+            made += premiere_project_files(out_dir.parent, name, log)
+    if burn and not entries:
+        raise FinishError("テロップを焼き込むには、テロップ（SRT）が必要です。")
+    if mp4 or burn:     # テロップ入りも、テロップなしの MP4 に焼き込んで作る（字幕調整の画面はこの MP4 で確認する）
+        log("    1本の MP4 に書き出し …" if mp4 else "    テロップなしの MP4 に書き出し …（字幕調整の画面でも使います）")
+        clean = assemble_mp4(plan, out_dir / f"{name}.mp4", None, log)
+        record_mix(clean, bgm if bgm and bgm.get("on") else None, plan.get("narrationGain"))
+        made.append(str(clean))
+        log(f"✅ MP4：{clean}")
+    if burn:
+        log("    テロップを焼き込んだ MP4 に書き出し …")
+        made.append(str(burn_telop(clean, entries, out_dir / f"{name}_テロップ入り.mp4", log)))
+        log(f"✅ テロップ入り MP4：{made[-1]}")
+    return made

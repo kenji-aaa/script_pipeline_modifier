@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>紙芝居スタジオ 見本</title>
+<style>
+  :root{
+    --bg:#f4f6f8; --panel:#fff; --ink:#18232f; --sub:#5d6b7a; --faint:#94a0ad; --line:#e3e8ee;
+    --accent:#147a78; --accent-ink:#0e5c5a; --accent-soft:#e4f3f1;
+    --warn:#a35f12; --warn-soft:#fff4e3; --ok:#2f7d5f; --ok-soft:#e7f4ee; --bad:#b83a2e;
+    --r:12px; --side:280px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Yu Gothic UI","Meiryo",system-ui,sans-serif}
+  button{font:inherit;cursor:pointer;white-space:nowrap}
+  .b{border-radius:8px;padding:7px 14px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+  .b:hover{border-color:#c9d2db}
+  .b.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .b.primary:hover{background:var(--accent-ink)}
+  .b.text{border:0;background:none;color:var(--sub);padding:7px 8px}
+  .b.text:hover{color:var(--ink)}
+  .b.icon{padding:7px 10px}
+
+  /* 上の帯：ロゴ・今いる場所・自分・メニューだけ */
+  header{height:56px;display:flex;align-items:center;gap:16px;padding:0 18px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  .logo{font-weight:700;font-size:16px;letter-spacing:.02em;display:flex;align-items:center;gap:8px}
+  .logo i{width:22px;height:22px;border-radius:6px;background:var(--accent);display:inline-block}
+  .crumb{color:var(--sub);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .crumb b{color:var(--ink);font-weight:600}
+  .spacer{flex:1}
+  .me{display:flex;align-items:center;gap:8px;color:var(--sub);font-size:13px}
+  .avatar{width:28px;height:28px;border-radius:50%;background:#dbe7f0;color:#2b4a63;display:grid;place-items:center;font-size:12px;font-weight:700}
+  .menu{position:relative}
+  .menu-list{position:absolute;right:0;top:44px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(20,30,40,.12);min-width:220px;padding:6px;display:none}
+  .menu.open .menu-list{display:block}
+  .menu-list a{display:flex;justify-content:space-between;padding:8px 10px;border-radius:6px;color:var(--ink);text-decoration:none}
+  .menu-list a:hover{background:var(--bg)}
+  .menu-list a span{color:var(--faint);font-size:12px}
+  .menu-list hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+
+  .wrap{display:grid;grid-template-columns:var(--side) 1fr;min-height:calc(100vh - 56px)}
+
+  /* 左：動画の一覧 */
+  aside{background:var(--panel);border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:10px}
+  .search{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:inherit}
+  .filters{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--sub);background:var(--panel)}
+  .chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+  .tree{list-style:none;margin:0;padding:0;overflow:auto}
+  .tree li{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;color:var(--ink);font-size:13px}
+  .tree li:hover{background:var(--bg)}
+  .tree li.sel{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+  .tree li.child{padding-left:26px}
+  .tree .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tree .caret{color:var(--faint);width:10px}
+  .st{width:8px;height:8px;border-radius:50%;flex:none}
+  .st.make{background:#9fb4c7}.st.edit{background:#3d8ad6}.st.review{background:#d79a2b}.st.done{background:var(--ok)}.st.skip{background:transparent;border:1.5px solid #c3ccd5}
+  .legend{margin-top:auto;font-size:11px;color:var(--faint);display:flex;gap:10px;flex-wrap:wrap;padding:8px 4px 0;border-top:1px solid var(--line)}
+  .legend span{display:flex;align-items:center;gap:4px}
+
+  /* 右：動画の画面 */
+  main{padding:22px 28px 60px;max-width:1240px;width:100%}
+  .head{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap}
+  .title h1{margin:0;font-size:22px;line-height:1.3}
+  .title .meta{margin-top:6px;display:flex;gap:10px;align-items:center;color:var(--sub);font-size:13px;flex-wrap:wrap}
+  .pill{font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;background:#eef2f6;color:#40566b}
+  .pill.warn{background:var(--warn-soft);color:var(--warn)}
+  .head .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+
+  /* 工程の流れ */
+  .flow{margin:22px 0 18px;display:grid;grid-template-columns:repeat(6,1fr);gap:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+  .step{all:unset;cursor:pointer;padding:12px 14px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px;position:relative}
+  .step:last-child{border-right:0}
+  .step:hover{background:#fafbfc}
+  .step.on{background:var(--accent-soft)}
+  .step.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--accent)}
+  .step .top{display:flex;align-items:center;gap:8px;font-weight:600}
+  .num{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;background:#eef2f6;color:#40566b;flex:none}
+  .step.okd .num{background:var(--ok);color:#fff}
+  .step.wrn .num{background:#e2a04a;color:#fff}
+  .step .who{font-size:12px;color:var(--sub);display:flex;gap:6px;align-items:center}
+  .step .state{font-size:12px}
+  .state.ok{color:var(--ok)} .state.warn{color:var(--warn);font-weight:600} .state.none{color:var(--faint)}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px}
+  .card + .card{margin-top:14px}
+  .card h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:10px}
+  .card h2 .sub{font-weight:400;color:var(--sub);font-size:13px}
+  .alert{display:flex;gap:14px;align-items:center;background:var(--warn-soft);border:1px solid #f1d6ad;border-radius:10px;padding:12px 14px;margin-bottom:14px}
+  .alert .ic{width:28px;height:28px;border-radius:50%;background:#e2a04a;color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+  .alert p{margin:0;flex:1}
+  .alert small{display:block;color:var(--sub)}
+  .fields{display:grid;grid-template-columns:140px 1fr;gap:10px 16px;align-items:center}
+  .fields label{color:var(--sub);font-size:13px}
+  select{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:280px}
+  .tool{height:300px;border:1px dashed #cfd7df;border-radius:10px;display:grid;place-items:center;color:var(--faint);background:repeating-linear-gradient(45deg,#fafbfc,#fafbfc 10px,#f5f7f9 10px,#f5f7f9 20px)}
+  .rows .row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+  .rows .row:first-child{border-top:0}
+  .rows .row .k{width:140px;color:var(--sub);font-size:13px}
+  .rows .row .v{flex:1}
+  .ok-t{color:var(--ok)} .warn-t{color:var(--warn);font-weight:600}
+  .note{color:var(--sub);font-size:12px}
+  .part{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--sub);margin-left:auto}
+  .compare{margin:26px 0 0;padding:14px 16px;border-radius:10px;background:#eef3f7;color:#34495c;font-size:13px}
+  .compare b{color:var(--ink)}
+  .compare ul{margin:6px 0 0;padding-left:18px}
+  /* ツールの工程（動画化・対話）：上を詰めて、ツールを広く使う */
+  body.tool .head{align-items:center}
+  body.tool .title .meta{display:none}
+  body.tool .title h1{font-size:18px}
+  body.tool .flow{margin:10px 0 10px;grid-template-columns:repeat(6,auto);justify-content:start;border-radius:999px}
+  body.tool .step{flex-direction:row;align-items:center;padding:6px 14px;gap:8px}
+  body.tool .step .who{display:none}
+  body.tool .step .num{width:18px;height:18px;font-size:11px}
+  body.tool .step.on::after{height:2px}
+  .alert.slim{padding:6px 10px;margin-bottom:8px;font-size:13px}
+  .alert.slim .ic{width:20px;height:20px;font-size:12px}
+  .alert.slim small{display:inline;margin-left:6px}
+  .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0;background:var(--panel)}
+  .toolbar label{color:var(--sub);font-size:13px}
+  .toolbar select{min-width:220px;padding:5px 8px}
+  .toolbar .part{margin-left:auto}
+  .tool.big{border-radius:0 0 10px 10px;border-style:solid;border-color:var(--line);height:calc(100vh - 300px);min-height:420px}
+  /* 広げる：ツールを画面いっぱいに（Esc で戻る） */
+  .toolwrap.full{position:fixed;inset:0;z-index:20;background:var(--bg);padding:10px;display:flex;flex-direction:column}
+  .toolwrap.full .toolbar{border-radius:10px 10px 0 0}
+  .toolwrap.full .tool.big{flex:1;height:auto}
+  .cost{font-size:12px;color:var(--sub);border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:var(--bg)}
+  /* 左の一覧の幅をドラッグで変える */
+  .resizer{position:absolute;top:0;right:-3px;width:6px;height:100%;cursor:col-resize}
+  .resizer:hover,.resizer.on{background:var(--accent-soft)}
+  aside{position:relative}
+  @media (max-width:900px){.wrap{grid-template-columns:1fr}aside{display:none}.flow{grid-template-columns:repeat(3,1fr)}main{padding:16px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i></i>紙芝居スタジオ</div>
+  <div class="crumb">32.共感して聴く ／ <b>32_03.口で聴く</b></div>
+  <div class="spacer"></div>
+  <span class="cost" title="管理者だけに出ます">今月 約1,530円</span>
+  <div class="me"><span class="avatar">管</span>管理者</div>
+  <div class="menu" id="menu">
+    <button class="b icon" id="menuBtn" aria-label="メニュー">☰ メニュー</button>
+    <div class="menu-list">
+      <a href="#">動画の一覧 <span>482本</span></a>
+      <a href="#">進行状況</a>
+      <a href="#">費用 <span>今月 約1,530円</span></a>
+      <hr>
+      <a href="#">画像テイスト</a>
+      <a href="#">メンバー</a>
+      <a href="#">設定 <span>OpenAI・gpt-6-luna</span></a>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <aside>
+    <input class="search" placeholder="動画を探す（番号・名前）">
+    <div class="filters"><span class="chip on">すべて</span><span class="chip">自分の担当</span><span class="chip">対応中</span><span class="chip">対応不要を隠す</span></div>
+    <ul class="tree">
+      <li><span class="caret"></span><span class="st done"></span><span class="name">23.さわやかな自己表現法</span></li>
+      <li><span class="caret"></span><span class="st edit"></span><span class="name">25.わかりやすい資料の作り方 基礎編</span></li>
+      <li><span class="caret"></span><span class="st make"></span><span class="name">28.業務改善</span></li>
+      <li><span class="caret">▾</span><span class="st make"></span><span class="name">32.共感して聴く</span></li>
+      <li class="child"><span class="st review"></span><span class="name">32_01.共感するとは</span></li>
+      <li class="child"><span class="st make"></span><span class="name">32_02.表情で聴く</span></li>
+      <li class="child sel"><span class="st make"></span><span class="name">32_03.口で聴く</span></li>
+      <li class="child"><span class="st skip"></span><span class="name">32_04.感情移入する</span></li>
+      <li class="child"><span class="st skip"></span><span class="name">32_05.ライフラインチャート</span></li>
+      <li><span class="caret"></span><span class="st make"></span><span class="name">33.タイムマネジメント</span></li>
+    </ul>
+    <div class="legend"><span><i class="st make"></i>素材作成中</span><span><i class="st edit"></i>編集中</span><span><i class="st review"></i>確認待ち</span><span><i class="st done"></i>完成</span><span><i class="st skip"></i>対応不要</span></div>
+  </aside>
+
+  <main>
+    <div class="head">
+      <div class="title">
+        <h1>32_03.口で聴く</h1>
+        <div class="meta"><span class="pill">素材作成中</span><span>担当なし</span><span>·</span><span>更新 10/26 14:05</span></div>
+      </div>
+      <div class="acts">
+        <button class="b text">フォルダを開く</button>
+        <button class="b text">ファイルを入れる</button>
+        <button class="b">素材一式をダウンロード</button>
+        <button class="b primary">編集を始める</button>
+        <button class="b icon" title="ほかの操作（再読み込み・対応不要にする）">…</button>
+      </div>
+    </div>
+
+    <nav class="flow" id="flow">
+      <button class="step okd" data-s="0"><span class="top"><span class="num">✓</span>台本</span><span class="who">管理者・確定済み</span></button>
+      <button class="step okd" data-s="1"><span class="top"><span class="num">✓</span>音声</span><span class="who">管理者</span></button>
+      <button class="step okd" data-s="2"><span class="top"><span class="num">✓</span>スライド</span><span class="who">管理者・確定済み</span></button>
+      <button class="step wrn on" data-s="3"><span class="top"><span class="num">!</span>動画化</span><span class="state warn">要書き出し</span></button>
+      <button class="step wrn" data-s="4"><span class="top"><span class="num">!</span>対話</span><span class="state warn">要書き出し</span></button>
+      <button class="step wrn" data-s="5"><span class="top"><span class="num">!</span>仕上げ</span><span class="state warn">要作り直し</span></button>
+    </nav>
+
+    <section id="panes">
+      <div data-p="3">
+        <div class="alert slim"><span class="ic">!</span>
+          <p>音声を書き出し直したので、スライドの動画が古くなっています。<small>音声 10/26 14:05 ／ 動画 10/26 13:54</small></p>
+          <button class="b primary">読み込み直す</button></div>
+        <div class="toolwrap">
+          <div class="toolbar">
+            <b>html2video</b>
+            <label>スライド</label><select><option>03.口で聴く-ja-JP_スライド</option></select>
+            <label>音声</label><select><option>反応が会話を動かす（203秒）</option></select>
+            <span class="part">担当 <b style="color:var(--ink)">未定</b> <button class="b text">担当になる</button></span>
+            <button class="b full-btn" title="ツールを画面いっぱいに（Esc で戻る）">⛶ 広げる</button>
+          </div>
+          <div class="tool big">ここに html2video（プレビューと書き出し）</div>
+        </div>
+      </div>
+      <div data-p="4" hidden>
+        <div class="alert slim"><span class="ic">!</span>
+          <p>スライド8の対話の音声を作り直しています。対話の動画は前の音声のものです。<small>音声 10/26 14:08 ／ 動画 10/26 13:54</small></p>
+          <button class="b primary">読み込み直す</button></div>
+        <div class="toolwrap">
+          <div class="toolbar"><b>SkitScope</b><label>対話シーン</label><select><option>スライド8（3行）</option></select>
+            <span class="part"></span><button class="b full-btn" title="ツールを画面いっぱいに（Esc で戻る）">⛶ 広げる</button></div>
+          <div class="tool big">ここに SkitScope</div>
+        </div>
+      </div>
+      <div data-p="5" hidden>
+        <div class="card"><h2>素材のそろい具合</h2>
+          <div class="rows">
+            <div class="row"><span class="k">音声</span><span class="v ok-t">✓ 反応が会話を動かす（203秒・対話1か所）</span></div>
+            <div class="row"><span class="k">スライドの動画</span><span class="v warn-t">! 前の音声のもの（書き出し直しが必要）</span><button class="b">動画化へ</button></div>
+            <div class="row"><span class="k">対話の動画</span><span class="v warn-t">! スライド8 が前の音声のもの</span><button class="b">対話へ</button></div>
+            <div class="row"><span class="k">テロップ</span><span class="v warn-t">! 前の音声で作ったもの</span><button class="b">作り直す</button></div>
+            <div class="row"><span class="k">BGM</span><span class="v">声より 12dB 小さく・曲ごとに音量をそろえる</span><button class="b text">変える</button></div>
+          </div></div>
+        <div class="card" style="display:flex;align-items:center;gap:12px">
+          <div style="flex:1"><b>完成動画と Premiere 用のファイルを書き出す</b><div class="note">そろっていない素材があるうちは押せません</div></div>
+          <button class="b primary" disabled style="opacity:.45;cursor:not-allowed">書き出す</button></div>
+      </div>
+      <div data-p="0" hidden><div class="card"><h2>台本</h2><div class="tool">台本の確認・修正</div></div></div>
+      <div data-p="1" hidden><div class="card"><h2>音声</h2><div class="tool">スライドごとの音声と読みのチェック</div></div></div>
+      <div data-p="2" hidden><div class="card"><h2>スライド</h2><div class="tool">できたスライドと画像</div></div></div>
+    </section>
+
+    <div class="compare"><b>今の画面から変えたところ</b>
+      <ul>
+        <li>上の帯は「場所・自分・メニュー」だけ。費用・進行状況・一覧・設定はメニューへ</li>
+        <li>動画名を大きく、省略しない。主な操作は1つだけ塗りのボタン、ほかは枠・文字・「…」へ</li>
+        <li>7つのタブと担当の帯をまとめて「工程の流れ」に。✓／要書き出しが一目で分かる</li>
+        <li>古くなった素材は、その工程の一番上に黄色の知らせと「読み込み直す」を出す</li>
+        <li>左の一覧は色の点だけで段階を表し、下に凡例。探す欄と絞り込みを上に。右端をドラッグで幅を変えられる</li>
+        <li>動画化・対話では、見出しと工程を1行に詰め、選ぶ欄はツールの上の帯へ。「⛶ 広げる」でツールを画面いっぱいに（Esc で戻る）</li>
+        <li>「ファイルを入れる」は見出しの横に残す。管理者には上の帯に今月の費用を小さく出す</li>
+      </ul>
+    </div>
+  </main>
+</div>
+<script>
+  document.getElementById("menuBtn").onclick = (e) => { e.stopPropagation(); document.getElementById("menu").classList.toggle("open"); };
+  document.addEventListener("click", () => document.getElementById("menu").classList.remove("open"));
+  const show = (n) => {
+    document.querySelectorAll(".step").forEach((x) => x.classList.toggle("on", x.dataset.s === n));
+    document.querySelectorAll("#panes > div").forEach((p) => (p.hidden = p.dataset.p !== n));
+    document.body.classList.toggle("tool", n === "3" || n === "4");     // ツールの工程は上を詰める
+  };
+  document.getElementById("flow").addEventListener("click", (e) => { const s = e.target.closest(".step"); if (s) show(s.dataset.s); });
+  show("3");
+  // 広げる・戻す
+  document.querySelectorAll(".full-btn").forEach((b) => (b.onclick = () => {
+    const w = b.closest(".toolwrap"); const on = w.classList.toggle("full");
+    b.textContent = on ? "✕ 戻す（Esc）" : "⛶ 広げる";
+  }));
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    document.querySelectorAll(".toolwrap.full").forEach((w) => { w.classList.remove("full"); w.querySelector(".full-btn").textContent = "⛶ 広げる"; });
+  });
+  // 左の一覧の幅
+  const aside = document.querySelector("aside"), rz = document.createElement("div");
+  rz.className = "resizer"; aside.appendChild(rz);
+  rz.onmousedown = (e) => {
+    e.preventDefault(); rz.classList.add("on");
+    const move = (ev) => document.documentElement.style.setProperty("--side", Math.max(200, Math.min(520, ev.clientX)) + "px");
+    const up = () => { rz.classList.remove("on"); removeEventListener("mousemove", move); removeEventListener("mouseup", up); };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+  };
+</script>
+</body>
+</html>

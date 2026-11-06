@@ -1,0 +1,33 @@
+{
+  "name": "ダイナミック（深いティール×コーラル）",
+  "style": "dynamic",
+  "imageTaste": "photo",
+  "font": "\"Yu Gothic UI\",\"Yu Gothic\",\"Meiryo\",sans-serif",
+  "radius": 6,
+  "shadow": "0 10px 26px rgba(11,50,56,.10)",
+  "colors": {
+    "ink": "#092a30",
+    "muted": "#51656d",
+    "muted2": "#bbc6c7",
+    "accent": "#d9583f",
+    "accentSoft": "#fae8e4",
+    "accent2": "#0b3238",
+    "accent2Soft": "#e2e6e7",
+    "neutralSoft": "#e9eded",
+    "line": "#ced6d7",
+    "card": "#ffffff",
+    "bg1": "#f0f3f3",
+    "bg2": "#e9eded",
+    "titleBg1": "#0b3238",
+    "titleBg2": "#0b3238",
+    "titleBg3": "#23464c",
+    "chapterNo": "#48656a",
+    "good": "#0b3238",
+    "goodSoft": "#e2e6e7",
+    "goodLine": "#bbc6c7",
+    "warn": "#cc533b",
+    "warnSoft": "#fae8e4",
+    "warnLine": "#f1c0b6",
+    "navy": "#0b3238"
+  }
+}

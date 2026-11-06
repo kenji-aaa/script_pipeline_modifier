@@ -1,0 +1,15 @@
+{
+  "illustration": {
+    "label": "イラスト風",
+    "style": "Soft, friendly flat illustration with gentle lines and pale, warm colors. Simple shapes, clean background, calm and reassuring mood."
+  },
+  "photo": {
+    "label": "実写",
+    "style": "Photorealistic photograph, as if taken with a full-frame camera and a 35mm lens. Real people with natural skin texture and natural expressions in a calm Japanese office. Soft natural daylight, shallow depth of field, muted true-to-life colors, candid documentary style. Not an illustration, not a drawing, not 3D render, not anime.",
+    "usePalette": false
+  },
+  "flat": {
+    "label": "フラット系イラスト",
+    "style": "Minimal flat vector illustration, simple geometric shapes, very few colors, diagram-like and uncluttered, no gradients, no texture."
+  }
+}

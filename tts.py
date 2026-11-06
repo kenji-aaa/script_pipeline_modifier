@@ -1,0 +1,845 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+音声づくり（MiniMax TTS）
+────────────────────────
+MiniMax TTS UI（minimax-tts-ui の worktree「video-timeline-export」版）と同じ形のファイルを作る。
+TTS UI でもそのまま開ける（.mmxp も書く）。
+
+  <動画フォルダ>/<名前>/
+      <名前>.mmxp                         TTS UI のプロジェクト（設定・スライドごとの状態）
+      audio/<名前>_NNN.mp3                スライドごとの音声（32kHz モノラル）
+      audio/<名前>_NNN.narration-timing.json   文ごとの時刻（文を1つずつ作って長さを測る）
+      audio/<名前>_NNN.timing.json        対話の行ごとの時刻（SkitScope が読む）
+      video_export/timeline.json, <タイトル>_ナレーション.mp3/.wav, durations.json, narration.txt   動画用
+
+API：POST https://api.minimax.io/v1/t2a_v2（Bearer キー）。音声は hex で返る。
+文ごとのタイミングは、文を1つずつ別に作り、ffprobe で長さを測って足し合わせる（TTS UI と同じ）。
+"""
+
+import binascii
+import datetime
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+import wave
+from pathlib import Path
+
+import costs
+import llm
+import pipeline as P
+
+BASE = Path(__file__).resolve().parent
+API_URL = "https://api.minimax.io/v1/t2a_v2"
+DEFAULT_KEY_FILE = BASE / "minimax_key.txt"
+PRICE_PER_M_CHARS = {"speech-2.8-hd": 100.0, "speech-2.8-turbo": 60.0, "speech-2.6-hd": 100.0,
+                     "speech-2.6-turbo": 60.0, "speech-02-hd": 100.0, "speech-02-turbo": 60.0}
+
+MODELS = [("speech-2.8-hd", "Speech 2.8 HD（最新・推奨）"), ("speech-2.8-turbo", "Speech 2.8 Turbo（最新・高速）")]
+VOICES = [
+    ("Japanese_InnocentBoy", "無邪気な少年"),
+    ("moss_audio_24875c4a-7be4-11f0-9359-4e72c55db738", "思慮深い語り手（男性）"),
+    ("Japanese_GentleButler", "優しい執事"),
+    ("Japanese_refined_storyteller_vv1", "洗練された語り手"),
+    ("Japanese_efficient_reporter_vv1", "有能な男性記者"),
+    ("Japanese_SportyStudent", "スポーツ好きな男"),
+    ("moss_audio_10297aea-7c27-11f0-8de5-96e35d26fb85", "気さくな男"),
+    ("Japanese_GenerousIzakayaOwner", "気前の良い居酒屋のオーナー"),
+    ("Japanese_enegertic_host_vv1", "女性司会者"),
+    ("Japanese_Whisper_Belle", "ウィスパーボイス（女性）"),
+    ("moss_audio_c1a6a3ac-7be6-11f0-8e8e-36b92fbb4f95", "穏やかな女性"),
+    ("Japanese_DependableWoman", "頼りになる女性"),
+    ("Japanese_GracefulMaiden", "優雅な乙女"),
+]
+EMOTIONS = ["", "happy", "sad", "angry", "fearful", "disgusted", "surprised", "calm"]
+EMOTION_JA = {"happy": "嬉しい", "sad": "悲しい", "angry": "怒り", "fearful": "恐怖", "disgusted": "嫌悪",
+              "surprised": "驚き", "calm": "穏やか"}
+SOUNDS = [("breath", "呼吸"), ("laughs", "笑い"), ("sighs", "ため息"), ("coughs", "咳"), ("clear-throat", "咳払い"),
+          ("groans", "うめき"), ("pant", "息切れ"), ("inhale", "吸気"), ("exhale", "呼気"), ("chuckle", "くすくす笑い")]
+
+# 既定の設定（KJ のこれまでの TTS UI のプロジェクトと同じ）
+DEFAULT_SETTINGS = {
+    "model": "speech-2.8-hd", "voiceMode": "preset", "voicePresetId": "Japanese_refined_storyteller_vv1",
+    "voiceIdCustom": "", "speed": 0.9, "vol": 1.0, "pitch": 0.0, "format": "mp3", "emotion": "",
+    "speakerMap": [
+        {"speaker": "ナレーター", "voiceMode": "preset", "voiceId": "Japanese_refined_storyteller_vv1", "speed": 0.9},
+        {"speaker": "本人", "voiceMode": "preset", "voiceId": "Japanese_InnocentBoy", "speed": 1.0},
+        {"speaker": "支援者", "voiceMode": "preset", "voiceId": "Japanese_DependableWoman", "speed": 1.0},
+    ],
+    "dialogueGapSec": 0.4, "splitSentences": True, "splitGapSec": 0.7,
+    "autoReadCheck": True,
+    "videoLeadSec": 1.0, "videoTailSec": 2.0, "videoSilentSlideSec": 3.0, "videoFps": 30.0,
+}
+
+TITLE_PAUSE = "<#0.5#>"
+TAG_RE = re.compile(r"\{/?emotion(?::[a-z]+)?\}|<#[\d.]+#>|\((?:breath|laughs|sighs|coughs|clear-throat|groans|pant|inhale|exhale|chuckle)\)")
+EMO_RE = re.compile(r"\{emotion:([a-z]+)\}(.*?)\{/emotion\}", re.S)
+
+
+class TTSError(Exception):
+    pass
+
+
+class BalanceError(TTSError):
+    pass
+
+
+# ---- 設定 ----
+
+def settings():
+    st = llm.load_settings().get("tts") or {}
+    out = json.loads(json.dumps(DEFAULT_SETTINGS))
+    out.update({k: v for k, v in st.items() if k in DEFAULT_SETTINGS})
+    return out
+
+
+def save_settings(new):
+    data = llm.load_settings()
+    cur = settings()
+    cur.update({k: v for k, v in (new or {}).items() if k in DEFAULT_SETTINGS})
+    data["tts"] = cur
+    llm.save_settings(data)
+    return cur
+
+
+def key_file():
+    p = str(llm.load_settings().get("tts_key_file") or "").strip()
+    return Path(p) if p else DEFAULT_KEY_FILE
+
+
+def key_source():
+    """キーの在りか（画面の表示用）。"""
+    if key_file().exists():
+        return f"ファイル：{key_file()}"
+    return "環境変数 MINIMAX_API_KEY（TTS UI と同じ）" if os.environ.get("MINIMAX_API_KEY") else "なし"
+
+
+def api_key():
+    """キーのファイル → 無ければ環境変数 MINIMAX_API_KEY（TTS UI と同じキー）。"""
+    f = key_file()
+    if not f.exists():
+        env = os.environ.get("MINIMAX_API_KEY", "").strip()
+        if env:
+            return env
+        raise TTSError(f"MiniMax の API キーが見つかりません（ファイル：{f}／環境変数 MINIMAX_API_KEY もなし）。\n"
+                       "キーを1行だけ書いたテキストファイルを用意し、設定の「MiniMax のキーファイル」で選んでください。")
+    for line in f.read_text(encoding="utf-8-sig").splitlines():
+        if line.strip():
+            return line.strip()
+    raise TTSError(f"MiniMax の API キーのファイルが空です：{f}")
+
+
+def settings_from_mmxp(path):
+    """TTS UI のプロジェクト（.mmxp）の設定を読み込む（同じ声で作るため）。"""
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    st = d.get("settings") or {}
+    return {k: v for k, v in st.items() if k in DEFAULT_SETTINGS}
+
+
+# ---- 台本 → スライド ----
+
+def round6(x):
+    """TTS UI（Rust の round）と同じ四捨五入（小数第6位）。"""
+    return math.floor(x * 1e6 + 0.5) / 1e6
+
+
+def strip_tags(t):
+    return TAG_RE.sub("", t)
+
+
+def items_from_script(script_path):
+    """完成台本をスライドごとの読み上げ文にする（タイトル・章扉もそのまま読む）。[{n, text, kind}]"""
+    text = P.read_input(script_path)
+    order, blocks = P.split_slides(text)
+    out = []
+    for n in order:
+        lines = [l.strip() for l in blocks[n].split("\n")[1:] if l.strip()]
+        lines = [l for l in lines if not re.match(r"^（.*）$", l)]
+        if len(lines) > 1 and "。" not in "".join(lines) and lines[0] != "[対話]" and "<#" not in "".join(lines):
+            # タイトル・章扉（「。」の無い複数行）：行の間に0.5秒の間を入れて読む（KJ が TTS UI で入れていた形）
+            body = (TITLE_PAUSE + "\n").join(lines)
+        else:
+            body = "\n".join(lines)
+        kind = "dialogue" if lines and lines[0] == "[対話]" else ("silent" if not strip_tags(body).strip() else "narration")
+        out.append({"n": n, "text": body, "kind": kind})
+    return out
+
+
+def sentences(text):
+    """「。」の後ろで区切る（「。」は文に残す）。最後の「。」のない部分も1文。"""
+    parts = re.split(r"(?<=。)", text)          # 改行は残す（タイトル・章扉の2行の間で間を取らせる）
+    return [p for p in (x.strip() for x in parts) if p and strip_tags(p).strip()]
+
+
+def count_sentences(text):
+    return len([p for p in strip_tags(text).replace("\n", "").split("。") if p.strip()])
+
+
+def _emotion_chunks(text, default_emotion):
+    """{emotion:x}…{/emotion} で区切る。[(感情, 文字列)]"""
+    out, pos = [], 0
+    for m in EMO_RE.finditer(text):
+        if m.start() > pos:
+            out.append((default_emotion, text[pos:m.start()]))
+        out.append((m.group(1), m.group(2)))
+        pos = m.end()
+    if pos < len(text):
+        out.append((default_emotion, text[pos:]))
+    return [(e, t) for e, t in out if t.strip()]
+
+
+# ---- 読み方の直し（音声を作るときの文章だけを変える。台本・スライドの文字は変えない） ----
+
+DICT_FILE = BASE / "読み替え辞書.json"
+READING_FILE = "読み上げの修正.json"         # TTS のプロジェクトのフォルダに置く（スライドごとの読み上げ用の文章）
+
+
+def load_dict():
+    """[{"from": 表記, "to": 読み}]"""
+    if DICT_FILE.exists():
+        try:
+            return [x for x in json.loads(DICT_FILE.read_text(encoding="utf-8")) if x.get("from") and x.get("to")]
+        except ValueError:
+            return []
+    return []
+
+
+def save_dict(entries):
+    clean, seen = [], set()
+    for x in entries or []:
+        a, b = str(x.get("from", "")).strip(), str(x.get("to", "")).strip()
+        if not a or not b or a in seen:
+            continue
+        if "。" in a + b:
+            raise TTSError(f"読み替え辞書に「。」は使えません（文の数が変わり、文に合わせた登場がずれるため）：{a} → {b}")
+        seen.add(a)
+        clean.append({"from": a, "to": b})
+    DICT_FILE.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    return clean
+
+
+def apply_dict(text, entries=None):
+    """長い表記から順に置き換える（<#0.5#> などの印の中は置き換えない）。"""
+    entries = sorted(entries if entries is not None else load_dict(), key=lambda x: -len(x["from"]))
+    if not entries:
+        return text
+    parts = re.split(r"(<#[\d.]+#>|\{/?emotion(?::[a-z]+)?\})", text)
+    for i in range(0, len(parts), 2):
+        for e in entries:
+            parts[i] = parts[i].replace(e["from"], e["to"])
+    return "".join(parts)
+
+
+PAUSE_FILE = BASE / "間の辞書.json"
+
+
+def load_pauses():
+    """[{"word": 言葉, "where": "after"|"before", "sec": 秒}]"""
+    if PAUSE_FILE.exists():
+        try:
+            return [x for x in json.loads(PAUSE_FILE.read_text(encoding="utf-8")) if x.get("word")]
+        except ValueError:
+            return []
+    return []
+
+
+def save_pauses(entries):
+    clean, seen = [], set()
+    for x in entries or []:
+        w = str(x.get("word", "")).strip()
+        where = "before" if x.get("where") == "before" else "after"
+        try:
+            sec = round(float(x.get("sec") or 0), 2)
+        except ValueError:
+            sec = 0
+        if not w or sec <= 0 or (w, where) in seen:
+            continue
+        if "。" in w:
+            raise TTSError("「。」の間は、設定の「文と文の間」で決めます（間の辞書には入れられません）。")
+        if sec > 5:
+            raise TTSError(f"間は5秒までにしてください：{w}")
+        seen.add((w, where))
+        clean.append({"word": w, "where": where, "sec": sec})
+    PAUSE_FILE.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    return clean
+
+
+def apply_pauses(text, rules=None):
+    """登録した言葉の前・後に間（<#秒#>）を入れる。すでに間の印がある所には入れない。印の中は触らない。"""
+    rules = sorted(rules if rules is not None else load_pauses(), key=lambda x: -len(x["word"]))
+    if not rules:
+        return text
+    parts = re.split(r"(<#[\d.]+#>|\{/?emotion(?::[a-z]+)?\})", text)
+    for i in range(0, len(parts), 2):
+        seg = parts[i]
+        for r in rules:
+            tag = f"<#{r['sec']:g}#>"
+            w = re.escape(r["word"])
+            if r["where"] == "after":
+                # すぐ後に「、」があれば、間はその後ろに入れる（「まず、」→「まず、<#0.3#>」）
+                seg = re.sub(w + r"(、)?", lambda m: m.group(0) + tag, seg)
+            else:
+                seg = re.sub(w, lambda m: tag + m.group(0), seg)
+        parts[i] = seg
+    out = "".join(parts)
+    # 間の印が続いたら、長いほう1つにまとめる
+    def longest(m):
+        secs = [float(x) for x in re.findall(r"<#([\d.]+)#>", m.group(0))]
+        return f"<#{max(secs):g}#>"
+    out = re.sub(r"<#[\d.]+#>(?:\s*<#[\d.]+#>)+", longest, out)
+    return out
+
+
+def load_readings(project_dir, name):
+    """{スライド番号(str): {"base": 直したときの台本の文章, "reading": 読み上げ用の文章}}"""
+    d, _, _ = project_paths(project_dir, name)
+    f = d / READING_FILE
+    if f.exists():
+        try:
+            return json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            return {}
+    return {}
+
+
+def check_tags(text):
+    """感情の印が正しく閉じているか（入れ子は不可）。問題があれば説明、無ければ None。"""
+    depth = 0
+    for m in re.finditer(r"\{emotion:([a-z]+)\}|\{/emotion\}", text):
+        if m.group(0).startswith("{/"):
+            depth -= 1
+            if depth < 0:
+                return "{/emotion} の前に {emotion:…} がありません"
+        else:
+            if m.group(1) not in EMOTION_JA:
+                return f"使えない感情です：{m.group(1)}"
+            depth += 1
+            if depth > 1:
+                return "感情の印の中に、別の感情の印は入れられません"
+    return "感情の印（{emotion:…}）が閉じていません" if depth else None
+
+
+def save_reading(project_dir, name, n, base, reading):
+    """スライド1枚の読み上げ用の文章を保存（reading が空なら取り消す）。"""
+    d, _, _ = project_paths(project_dir, name)
+    d.mkdir(parents=True, exist_ok=True)
+    data = load_readings(project_dir, name)
+    if reading and reading.strip() and reading.strip() != base:
+        bad = check_tags(reading)
+        if bad:
+            raise TTSError("読み上げ用の文章の印に誤りがあります：" + bad)
+        if count_sentences(reading) != count_sentences(base):
+            raise TTSError("読み上げ用の文章の「。」の数が台本と違います（文の数が変わると、文に合わせた登場がずれます）。")
+        data[str(n)] = {"base": base, "reading": reading.strip()}
+    else:
+        data.pop(str(n), None)
+    (d / READING_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return data
+
+
+def tts_text(item, readings, entries=None, pauses=None):
+    """音声を作るときの文章と、その出どころ。(文章, "reading"|"dict"|"", 古い修正があるか)
+    スライドごとの読み上げ用の文章があればそれ（人が直したものなので、間の辞書は足さない）。
+    無ければ台本に、読み替え辞書 → 間の辞書 を当てる。対話は「話者：」の部分に間を入れない。"""
+    r = readings.get(str(item["n"]))
+    if r and r.get("base") == item["text"]:
+        return r["reading"], "reading", False
+    t = apply_dict(item["text"], entries)
+    if item.get("kind") == "dialogue":
+        lines = t.split("\n")
+        t = "\n".join([lines[0]] + [(l.split("：", 1)[0] + "：" + apply_pauses(l.split("：", 1)[1], pauses))
+                                     if "：" in l else l for l in lines[1:]])
+    else:
+        t = apply_pauses(t, pauses)
+    return t, ("dict" if t != item["text"] else ""), bool(r)
+
+
+# ---- MiniMax API ----
+
+def _voice(st, speaker=None):
+    if speaker:
+        for sp in st.get("speakerMap") or []:
+            if sp.get("speaker") == speaker and sp.get("voiceId"):
+                return sp["voiceId"], float(sp.get("speed") or st["speed"])
+    vid = st["voiceIdCustom"] if st.get("voiceMode") == "custom" else st.get("voicePresetId")
+    if not vid:
+        raise TTSError("声が選ばれていません（音声の設定で声を選んでください）。")
+    return vid, float(st["speed"])
+
+
+def synth(text, voice_id, speed, st, emotion=None, log=print):
+    """1回の音声合成。戻り値：(mp3 のバイト列, 請求の文字数)"""
+    voice_setting = {"voice_id": voice_id, "speed": speed, "vol": float(st["vol"]), "pitch": int(st["pitch"])}
+    if emotion:
+        voice_setting["emotion"] = emotion
+    body = {"model": st["model"], "text": text, "stream": False, "language_boost": "Japanese",
+            "output_format": "hex", "voice_setting": voice_setting,
+            "audio_setting": {"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1}}
+    data = json.dumps(body).encode("utf-8")
+    for attempt in range(4):
+        req = urllib.request.Request(API_URL, data=data, method="POST",
+                                     headers={"Authorization": f"Bearer {api_key()}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                payload = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode("utf-8", "ignore")
+            if e.code in (401, 403):
+                raise TTSError("MiniMax の API キーが使えません（キーのファイルを確認してください）。")
+            if (e.code == 429 or e.code >= 500) and attempt < 3:
+                log(f"    [MiniMax {e.code}] {5 * (attempt + 1)}秒待って再試行")
+                time.sleep(5 * (attempt + 1))
+                continue
+            raise TTSError(f"MiniMax の呼び出しに失敗しました（{e.code}）。\n{msg[:400]}")
+        except urllib.error.URLError as e:
+            if attempt < 3:
+                time.sleep(3)
+                continue
+            raise TTSError(f"MiniMax に接続できません：{e.reason}")
+        base = payload.get("base_resp") or {}
+        code = base.get("status_code", 0)
+        if code == 1008:
+            raise BalanceError("MiniMax の残高が足りません。チャージしてから続きを作ってください。")
+        if code in (1002, 1039) and attempt < 3:          # 混雑・回数の上限
+            log(f"    [MiniMax {code}] {5 * (attempt + 1)}秒待って再試行")
+            time.sleep(5 * (attempt + 1))
+            continue
+        if code != 0:
+            raise TTSError(f"MiniMax の音声合成に失敗しました（{code}）：{base.get('status_msg', '')}")
+        audio = (payload.get("data") or {}).get("audio")
+        if not audio:
+            raise TTSError("MiniMax から音声が返ってきませんでした。")
+        chars = int((payload.get("extra_info") or {}).get("usage_characters") or len(text))
+        costs.record("tts", st["model"], chars * PRICE_PER_M_CHARS.get(st["model"], 100.0) / 1e6, {"chars": chars})
+        return binascii.unhexlify(audio), chars
+    raise TTSError("MiniMax が混み合っていて、音声を作れませんでした。")
+
+
+# ---- ffmpeg ----
+
+def _ff(name):
+    exe = shutil.which(name)
+    if not exe:
+        raise TTSError(f"{name} が見つかりません。ffmpeg をインストールしてください。")
+    return exe
+
+
+def duration(path):
+    r = subprocess.run([_ff("ffprobe"), "-v", "error", "-show_entries", "format=duration",
+                        "-of", "default=nw=1:nk=1", str(path)], capture_output=True, text=True)
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        raise TTSError(f"音声の長さを測れませんでした：{Path(path).name}")
+
+
+def _silence_mp3(sec, dst):
+    subprocess.run([_ff("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=32000:cl=mono",
+                    "-t", f"{sec:.3f}", "-q:a", "9", str(dst)], check=True)
+
+
+def _concat(files, dst):
+    with tempfile.TemporaryDirectory() as tmp:
+        lst = Path(tmp) / "list.txt"
+        lst.write_text("".join(f"file '{str(Path(f)).replace(chr(92), '/')}'\n" for f in files), encoding="utf-8")
+        r = subprocess.run([_ff("ffmpeg"), "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
+                            "-c:a", "libmp3lame", "-ar", "32000", "-ac", "1", str(dst)], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise TTSError("音声をつなげませんでした。\n" + r.stderr[-300:])
+
+
+# ---- 1スライド分 ----
+
+def make_narration(text, dst, st, log=print):
+    """ナレーションのスライド。文ごとに作って長さを測り、間（splitGapSec）をはさんでつなぐ。
+    narration-timing.json を書く。戻り値：使った文字数"""
+    emotion = st.get("emotion") or None
+    parts = []          # [(読み上げ文字列, 感情, 文番号)]
+    n = 0
+    for emo, chunk in _emotion_chunks(text, emotion):
+        for s in (sentences(chunk) if st.get("splitSentences", True) else [chunk.strip()]):
+            plain = strip_tags(s).strip()
+            if not plain or not plain.strip("。 　"):
+                continue
+            n += 1 if not parts or strip_tags(parts[-1][0]).strip().endswith("。") else 0
+            parts.append((s, emo, max(n, 1)))
+    if not parts:
+        return 0
+    vid, speed = _voice(st)
+    gap = float(st.get("splitGapSec", 0.7)) if st.get("splitSentences", True) else 0.0
+    chars = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        files, spans, cursor = [], {}, 0.0
+        sil = Path(tmp) / "gap.mp3"
+        if gap > 0:
+            _silence_mp3(gap, sil)
+        for i, (s, emo, num) in enumerate(parts):
+            audio, c = synth(s, vid, speed, st, emo, log)
+            chars += c
+            f = Path(tmp) / f"p{i:03d}.mp3"
+            f.write_bytes(audio)
+            d = duration(f)
+            files.append(f)
+            a, b = spans.get(num, (cursor, cursor))
+            spans[num] = (a, cursor + d)
+            cursor += d
+            same_next = i + 1 < len(parts) and parts[i + 1][2] == num
+            if gap > 0 and i + 1 < len(parts) and not same_next:
+                files.append(sil)
+                cursor += gap
+        _concat(files, dst)
+    sents = []
+    for num in sorted(spans):
+        txt = "".join(strip_tags(p[0]) for p in parts if p[2] == num)
+        sents.append({"n": num, "text": txt, "start": round(spans[num][0], 3), "end": round(spans[num][1], 3)})
+    timing = dst.with_name(dst.stem + ".narration-timing.json")
+    timing.write_text(json.dumps({"audio": dst.name, "text": text, "gapSec": gap, "sentences": sents},
+                                 ensure_ascii=False, indent=2), encoding="utf-8")
+    old = dst.with_name(dst.stem + ".timing.json")     # 台本が変わって対話でなくなった：SkitScope に古い対話を読ませない
+    if old.exists():
+        old.unlink()
+    return chars
+
+
+def dialogue_lines(text):
+    """対話のスライドの文章 → [(話者, セリフ)]（1行目の [対話] と、[表情] などの指示は除く）。"""
+    lines = []
+    for raw in text.split("\n")[1:]:
+        if "：" not in raw:
+            continue
+        sp, line = raw.split("：", 1)
+        line = re.sub(r"\[[^\]]*\]", "", line).strip()
+        if line:
+            lines.append((sp.strip(), line))
+    return lines
+
+
+def display_lines(script_text):
+    """SkitScope の字幕に出す行（台本の文字のまま。読み替え辞書・間は当てない）。[(話者, 字幕)]"""
+    return [(sp, strip_tags(line)) for sp, line in dialogue_lines(script_text)]
+
+
+def make_dialogue(text, dst, st, log=print, display=None):
+    """対話のスライド。行ごとに話者の声で作り、間（dialogueGapSec）をはさんでつなぐ。timing.json を書く。
+    display：台本の文章（読み替え前）。字幕（timing.json の text）はこちらの文字を使う。"""
+    lines = dialogue_lines(text)
+    shown = display_lines(display) if display else []
+    if len(shown) != len(lines):
+        shown = [(sp, strip_tags(line)) for sp, line in lines]
+    if not lines:
+        raise TTSError("対話の行（話者：セリフ）がありません。")
+    gap = float(st.get("dialogueGapSec", 0.4))
+    chars = 0
+    out = []
+    with tempfile.TemporaryDirectory() as tmp:
+        files, cursor = [], 0.0
+        sil = Path(tmp) / "gap.mp3"
+        if gap > 0:
+            _silence_mp3(gap, sil)
+        for i, (sp, line) in enumerate(lines):
+            known = any(x.get("speaker") == sp for x in st.get("speakerMap") or [])
+            if not known:
+                log(f"    ⚠ 話者「{sp}」の声が決まっていないので、ナレーションの声で読みます")
+            vid, speed = _voice(st, sp)
+            start = cursor
+            for emo, chunk in _emotion_chunks(line, st.get("emotion") or None):
+                audio, c = synth(chunk, vid, speed, st, emo, log)
+                chars += c
+                f = Path(tmp) / f"l{i:03d}_{len(files)}.mp3"
+                f.write_bytes(audio)
+                files.append(f)
+                cursor += duration(f)
+            out.append({"speaker": sp, "text": shown[i][1], "start": round(start, 3), "end": round(cursor, 3)})
+            if gap > 0 and i + 1 < len(lines):
+                files.append(sil)
+                cursor += gap
+        _concat(files, dst)
+    dst.with_name(dst.stem + ".timing.json").write_text(
+        json.dumps({"audio": dst.name, "gapSec": gap, "lines": out}, ensure_ascii=False, indent=2), encoding="utf-8")
+    return chars
+
+
+# ---- プロジェクト（.mmxp） ----
+
+def project_paths(project_dir, name):
+    """TTS のプロジェクトのフォルダ。動画フォルダの直下に <名前>.mmxp があればそこ（TTS UI でそう作った動画）、
+    無ければ <動画フォルダ>/<名前>/。"""
+    top = Path(project_dir) / f"{name}.mmxp"
+    d = Path(project_dir) if top.exists() else Path(project_dir) / name
+    return d, d / f"{name}.mmxp", d / "audio"
+
+
+def load_project(project_dir, name):
+    d, mmxp, _ = project_paths(project_dir, name)
+    if mmxp.exists():
+        return json.loads(mmxp.read_text(encoding="utf-8"))
+    return None
+
+
+def save_project(project_dir, name, st, items):
+    d, mmxp, audio = project_paths(project_dir, name)
+    d.mkdir(parents=True, exist_ok=True)
+    now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    old = load_project(project_dir, name) or {}
+    data = {"version": 1, "name": name,
+            "project": {"name": name, "createdAt": (old.get("project") or {}).get("createdAt", now), "updatedAt": now},
+            "projectDir": str(d), "projectFilePath": str(mmxp), "audioDir": str(audio), "settings": st,
+            "output": {"outputDir": str(audio), "baseName": name}, "items": items}
+    mmxp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return mmxp
+
+
+def made_text(item, audio_file=None):
+    """その音声を作ったときの文章。generatedText → 文のタイミングのファイルに記録した文章 →
+    作成済み（SUCCESS）ならその文章、の順（古い TTS UI の .mmxp には generatedText が無く、状態が IDLE のこともある）。"""
+    if item.get("generatedText") is not None:
+        return item["generatedText"]
+    if audio_file is not None:
+        t = Path(audio_file).with_name(Path(audio_file).stem + ".narration-timing.json")
+        if t.exists():
+            try:
+                return json.loads(t.read_text(encoding="utf-8")).get("text")
+            except ValueError:
+                pass
+    return item.get("text") if item.get("status") in ("SUCCESS", "OK") else None
+
+
+def status(project_dir, name, script_path):
+    """台本のスライドごとに、音声ができているか・台本が変わっていないか。"""
+    proj = load_project(project_dir, name) or {}
+    items = {i: it for i, it in enumerate(proj.get("items") or [], 1)}
+    _, _, audio = project_paths(project_dir, name)
+    readings, entries = load_readings(project_dir, name), load_dict()
+    out = []
+    for k, it in enumerate(items_from_script(script_path), 1):
+        old = items.get(k) or {}
+        f = audio / f"{name}_{k:03d}.mp3"
+        say, how, stale = tts_text(it, readings, entries)
+        done = f.exists() and made_text(old, f) == say
+        out.append({"n": it["n"], "index": k, "kind": it["kind"], "text": it["text"], "say": say, "readingFrom": how,
+                    "staleReading": stale,
+                    "chars": len(strip_tags(say)), "done": done,
+                    "changed": f.exists() and not done, "audio": str(f) if f.exists() else None,
+                    "seconds": round(duration(f), 1) if f.exists() else None})
+    return out
+
+
+def audio_state(project_dir, name, script_path):
+    """一覧用の軽い確認（長さは測らない）：台本が変わった音声・まだ無い音声のスライド番号。"""
+    proj = load_project(project_dir, name) or {}
+    items = {i: it for i, it in enumerate(proj.get("items") or [], 1)}
+    _, _, audio = project_paths(project_dir, name)
+    readings, entries = load_readings(project_dir, name), load_dict()
+    changed, missing = [], []
+    for k, it in enumerate(items_from_script(script_path), 1):
+        if it["kind"] == "silent":
+            continue
+        f = audio / f"{name}_{k:03d}.mp3"
+        if not f.exists():
+            missing.append(it["n"])
+        elif made_text(items.get(k) or {}, f) != tts_text(it, readings, entries)[0]:
+            changed.append(it["n"])
+    return {"changed": changed, "missing": missing}
+
+
+def generate(project_dir, name, script_path, st=None, only=None, force=False, log=print):
+    """台本から音声を作る（できていない・台本が変わったスライドだけ。force なら全部）。
+    only：作るスライドの番号（台本の「スライドN」の N）。戻り値：動画用の書き出しのフォルダ"""
+    st = st or settings()
+    d, mmxp, audio = project_paths(project_dir, name)
+    audio.mkdir(parents=True, exist_ok=True)
+    costs.set_project_if_empty(Path(project_dir) / "x")
+    proj = load_project(project_dir, name) or {}
+    olds = proj.get("items") or []
+    readings, entries = load_readings(project_dir, name), load_dict()
+    src = []
+    for it in items_from_script(script_path):
+        say, how, stale = tts_text(it, readings, entries)
+        if stale:
+            log(f"    ⚠ スライド{it['n']}：台本が変わったため、前に直した読み上げ用の文章は使いません（確認してください）")
+        src.append(dict(it, text=say, display=it["text"]))
+    items, total_chars, made = [], 0, 0
+    todo = [it for it in src if it["kind"] != "silent"]
+    log(f"[音声] {name}：{len(src)}枚（{st['model']}・声 {_voice(st)[0]}・速さ {st['speed']}）")
+    for k, it in enumerate(src, 1):
+        old = olds[k - 1] if k - 1 < len(olds) else {}
+        f = audio / f"{name}_{k:03d}.mp3"
+        rel = f"audio/{f.name}"
+        rec = {"id": old.get("id") or str(uuid.uuid4()), "title": f"スライド{it['n']}", "text": it["text"],
+               "enabled": True, "charCount": len(strip_tags(it["text"])), "status": old.get("status", "IDLE"),
+               "error": None, "fileName": f.name, "outputPath": rel,
+               "generatedAt": old.get("generatedAt"), "generatedText": made_text(old, f)}
+        if only is not None:          # 選んだスライドは必ず作り直す
+            need = it["kind"] != "silent" and it["n"] in only
+        else:
+            need = it["kind"] != "silent" and (force or not f.exists() or made_text(old, f) != it["text"])
+        if need:
+            log(f"    スライド{it['n']}（{'対話' if it['kind'] == 'dialogue' else 'ナレーション'}）を作っています …")
+            try:
+                if it["kind"] == "dialogue":
+                    c = make_dialogue(it["text"], f, st, log, display=it["display"])
+                else:
+                    c = make_narration(it["text"], f, st, log)
+            except BalanceError:
+                items.append(rec)
+                items += [dict(r) for r in olds[k:]]
+                save_project(project_dir, name, st, items)
+                raise
+            total_chars += c
+            made += 1
+            rec.update({"status": "SUCCESS", "generatedAt": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+                        "generatedText": it["text"]})
+            log(f"      → {duration(f):.1f}秒・{c}文字")
+        elif it["kind"] == "silent":
+            rec.update({"status": "OK", "generatedText": it["text"]})
+        items.append(rec)
+        save_project(project_dir, name, st, items)       # 途中で止まっても、できたところまで残す
+    log(f"    音声 {made}枚を作りました（{total_chars}文字）" if made else "    作り直しが必要な音声はありませんでした")
+    return export_video(project_dir, name, script_path, st, log)
+
+
+# ---- 動画用の書き出し（video_export） ----
+
+def audio_title(script_path):
+    """つなげた音声のファイル名（台本の2行目のタイトル＋「_ナレーション」）。タイトルが無ければ narration。"""
+    try:
+        text = Path(script_path).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return "narration"
+    lines = [re.sub(r"[*#]", "", l).strip() for l in text.splitlines() if l.strip()]
+    title = re.sub(r'[\\/:*?"<>|]', "_", lines[1]).strip().rstrip(".")[:60] if len(lines) > 1 else ""
+    return f"{title}_ナレーション" if title else "narration"
+
+
+def fix_dialogue_display(project_dir, name, script_path, log=print):
+    """前に作った対話の timing.json の字幕が、読み替え辞書の読み（ひらがな）になっていたら、台本の文字に戻す。
+    行の数が同じときだけ（時刻はそのまま）。"""
+    _, _, audio = project_paths(project_dir, name)
+    olds = (load_project(project_dir, name) or {}).get("items") or []
+    readings, entries = load_readings(project_dir, name), load_dict()
+    for k, it in enumerate(items_from_script(script_path), 1):
+        if it["kind"] != "dialogue":
+            continue
+        tf = audio / f"{name}_{k:03d}.timing.json"
+        f = audio / f"{name}_{k:03d}.mp3"
+        if not tf.exists() or not f.exists():
+            continue
+        old = olds[k - 1] if k - 1 < len(olds) else {}
+        if made_text(old, f) != tts_text(it, readings, entries)[0]:
+            continue      # 音声が今の台本と違う（台本を直した後、まだ作り直していない）：字幕だけ変えるとずれる
+        try:
+            data = json.loads(tf.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        shown = display_lines(it["text"])
+        lines = data.get("lines") or []
+        if len(shown) != len(lines):
+            continue
+        changed = False
+        for ln, (sp, txt) in zip(lines, shown):
+            if ln.get("text") != txt:              # 話者の名前は変えない（SkitScope の人物の割り当てが外れないように）
+                ln["text"], changed = txt, True
+        if changed:
+            tf.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            log(f"    スライド{it['n']}の対話の字幕を、台本の文字に直しました（SkitScope で読み込み直してください）")
+
+
+def export_video(project_dir, name, script_path, st=None, log=print):
+    """TTS UI の「動画用に書き出し」と同じ timeline.json（version 2）・narration.mp3 などを作る。"""
+    st = st or settings()
+    fix_dialogue_display(project_dir, name, script_path, log)
+    d, _, audio = project_paths(project_dir, name)
+    out = d / "video_export"
+    tmp = out / ".tmp"
+    if tmp.exists():
+        shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    sr = 48000
+    lead, tail = float(st["videoLeadSec"]), float(st["videoTailSec"])
+    silent_sec, fps = float(st["videoSilentSlideSec"]), float(st["videoFps"]) or 24.0
+    readings, entries = load_readings(project_dir, name), load_dict()
+    src = [dict(it, text=tts_text(it, readings, entries)[0]) for it in items_from_script(script_path)]
+    slides, pcm_parts, total = [], [], 0
+    zero = lambda sec: b"\x00\x00" * int(round(sec * sr))
+    for k, it in enumerate(src, 1):
+        if it["kind"] == "dialogue":
+            slides.append({"slide": k, "kind": "dialogue", "title": f"スライド{it['n']}", "start": None, "end": None})
+            continue
+        start = total
+        if it["kind"] == "silent":
+            pcm = zero(silent_sec)
+            pcm_parts.append(pcm)
+            total += len(pcm) // 2
+            slides.append({"slide": k, "kind": "silent", "title": f"スライド{it['n']}",
+                           "start": round6(start / sr), "end": round6(total / sr)})
+            continue
+        f = audio / f"{name}_{k:03d}.mp3"
+        if not f.exists():
+            raise TTSError(f"スライド{it['n']}の音声がありません（先に音声を作ってください）。")
+        wav = tmp / f"voice_{k:03d}.wav"
+        subprocess.run([_ff("ffmpeg"), "-y", "-v", "error", "-i", str(f), "-ar", str(sr), "-ac", "1",
+                        "-c:a", "pcm_s16le", str(wav)], check=True)
+        with wave.open(str(wav), "rb") as w:
+            voice = w.readframes(w.getnframes())
+        pcm_parts += [zero(lead), voice, zero(tail)]
+        total += (len(zero(lead)) + len(voice) + len(zero(tail))) // 2
+        rec = {"slide": k, "kind": "narration", "title": f"スライド{it['n']}", "start": round6(start / sr),
+               "end": round6(total / sr), "voiceSec": round6(len(voice) // 2 / sr), "audioFile": f"audio/{f.name}"}
+        timing = f.with_name(f.stem + ".narration-timing.json")
+        if timing.exists():
+            t = json.loads(timing.read_text(encoding="utf-8"))
+            if t.get("text") == it["text"] and len(t.get("sentences", [])) == count_sentences(it["text"]):
+                rec["lines"] = [{"n": s["n"], "at": round6(s["start"] + lead)} for s in t["sentences"]]
+            else:
+                log(f"    ⚠ スライド{it['n']}：文のタイミングが台本と合わないため、文に合わせた登場は使いません")
+        slides.append(rec)
+    # segments：対話でないスライドの連続と、対話のスライド
+    segs = []
+    for s in slides:
+        kind = "dialogue" if s["kind"] == "dialogue" else "slides"
+        if segs and segs[-1]["kind"] == kind == "slides":
+            segs[-1]["slides"].append(s["slide"])
+            segs[-1]["end"] = s["end"]
+        else:
+            seg = {"part": len(segs) + 1, "kind": kind, "slides": [s["slide"]]}
+            if kind == "slides":
+                seg.update({"start": s["start"], "end": s["end"]})
+            segs.append(seg)
+    # つなげた音声のファイル名は動画のタイトル（台本の2行目）から：吐く息で整える_ナレーション.mp3 など
+    base = audio_title(script_path)
+    nwav = tmp / f"{base}.wav"
+    with wave.open(str(nwav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        for p in pcm_parts:
+            w.writeframes(p)
+    nmp3 = tmp / f"{base}.mp3"
+    subprocess.run([_ff("ffmpeg"), "-y", "-v", "error", "-i", str(nwav), "-c:a", "libmp3lame", "-b:a", "192k",
+                    "-ar", str(sr), "-ac", "1", str(nmp3)], check=True)
+    timeline = {"version": 2, "audio": nmp3.name, "audioWav": nwav.name, "sampleRate": sr, "fps": fps,
+                "totalSec": round6(total / sr),
+                "settings": {"leadSec": lead, "tailSec": tail, "silentSlideSec": silent_sec},
+                "slides": slides, "segments": segs}
+    durations = [0.0 if s["start"] is None else (round(s["end"] * fps) - round(s["start"] * fps)) / fps for s in slides]
+    (tmp / "timeline.json").write_text(json.dumps(timeline, ensure_ascii=False, indent=2), encoding="utf-8")
+    (tmp / "durations.json").write_text(json.dumps([float(f"{x:.6f}") for x in durations]), encoding="utf-8")
+    (tmp / "narration.txt").write_text("\n\n".join(strip_tags(it["text"]) for it in src if it["kind"] == "narration"),
+                                       encoding="utf-8")
+    for fn in (nwav.name, nmp3.name, "timeline.json", "durations.json", "narration.txt"):
+        old = out / fn
+        if fn.endswith(".json") and old.exists() and old.read_bytes() == (tmp / fn).read_bytes():
+            continue      # 中身が同じなら書き換えない（スタジオは更新時刻で「書き出し直しが要るか」を見るため）
+        (tmp / fn).replace(old)
+    # 前の名前（narration.mp3）は消さない：書き出し済みの Premiere の XML・プロジェクトがそれを参照している
+    shutil.rmtree(tmp, ignore_errors=True)
+    log(f"✅ 動画用に書き出しました：{out}（{timeline['totalSec']:.1f}秒）")
+    return out

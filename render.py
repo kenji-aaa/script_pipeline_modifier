@@ -1,0 +1,778 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+レンダラー（スライド生成機能 仕様書 第6章）
+────────────────────────────────────────────
+検証済みのスライドJSONを、固定テンプレートに流し込んで training_animated.html を作る。
+- HTML構造・基本CSS・JavaScript は GPTs指示_v2 で動作確認したひな形をそのまま使う（html2video 互換）
+- data-anim はスライド種類と要素ごとにテンプレートで固定
+- data-delay と data-line はプログラムが割り当てる（6.2）
+- レイアウトと文字サイズはテーマ間で共通。テーマ（themes/*.json）が変えるのは色・角の丸み・影・フォントだけ
+"""
+
+import html
+import base64
+import json
+import re
+from pathlib import Path
+
+import blocks as B
+
+BASE = Path(__file__).resolve().parent
+THEMES_DIR = BASE / "themes"
+DEFAULT_THEME = "light-teal"
+
+# ---- ひな形（GPTs指示_v2 技術仕様2・3。変更しない） ---------------------------------
+BASE_CSS = """*{box-sizing:border-box}html,body{margin:0;overflow:hidden;background:#0e1726}
+.stage{width:100vw;height:100vh;display:grid;place-items:center}
+.deck{width:1920px;height:1080px;position:relative;transform-origin:center}
+.page{display:none;position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden}
+.page.active{display:block}
+.page-no{position:absolute;right:72px;bottom:44px;font-size:20px;color:#8ca0b3}
+[data-anim]{opacity:0}
+.page.active [data-anim]{animation-duration:.55s;animation-timing-function:ease-out;animation-fill-mode:forwards;animation-delay:var(--delay,0s)}
+.page.active [data-anim="fade-in"]{animation-name:fade}
+.page.active [data-anim="slide-up"]{animation-name:up}
+.page.active [data-anim="slide-left"]{animation-name:fromLeft}
+.page.active [data-anim="slide-right"]{animation-name:fromRight}
+.page.active [data-anim="scale-in"]{animation-name:scale}
+.page.active [data-anim="line-reveal"]{animation-name:line;transform-origin:left center}
+.page.active [data-anim="emphasize"]{animation-name:emph;animation-duration:.7s}
+@keyframes fade{to{opacity:1}}
+@keyframes up{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}
+@keyframes fromLeft{from{opacity:0;transform:translateX(-35px)}to{opacity:1;transform:none}}
+@keyframes fromRight{from{opacity:0;transform:translateX(35px)}to{opacity:1;transform:none}}
+@keyframes scale{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+@keyframes line{from{opacity:1;transform:scaleX(0)}to{opacity:1;transform:scaleX(1)}}
+@keyframes emph{0%{opacity:0;transform:scale(1)}60%{opacity:1;transform:scale(1.06)}100%{opacity:1;transform:scale(1)}}"""
+
+BASE_JS = """<script>
+const pages=[...document.querySelectorAll('.page')];let current=0;
+function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080);document.querySelector('.deck').style.transform=`scale(${s})`}
+function show(i){current=(i+pages.length)%pages.length;pages.forEach((p,j)=>p.classList.toggle('active',j===current));pages[current].querySelectorAll('[data-delay]').forEach(el=>el.style.setProperty('--delay',parseFloat(el.dataset.delay)+'s'))}
+addEventListener('resize',fit);
+addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();show(current+1)}if(e.key==='ArrowLeft'){e.preventDefault();show(current-1)}});
+fit();show(0);
+</script>"""
+
+# ---- デザインCSS（レイアウト・文字サイズは全テーマ共通。色などは変数） --------------------
+# 文字サイズ：主題88、章タイトル76、見出し56、カード見出し34〜42、本文26〜30、チップ24。24px未満は使わない（page-no除く）
+DESIGN_CSS = """
+body{font-family:var(--font);color:var(--ink)}
+.page{background:linear-gradient(135deg,var(--bg1) 0%,var(--bg2) 100%)}
+.page::before{content:"";position:absolute;left:0;top:0;width:18px;height:100%;background:var(--accent)}
+.frame{position:absolute;left:150px;right:120px;top:72px;bottom:96px;display:flex;flex-direction:column}
+.kicker{margin:0 0 14px;font-size:25px;font-weight:700;letter-spacing:.1em;color:var(--accent)}
+.slide-title{margin:0;font-size:54px;line-height:1.3;font-weight:700}
+.slide-title.tight{font-size:48px}
+.em{color:var(--accent);font-weight:700}
+.tone-good .em{color:var(--good)}.tone-warn .em{color:var(--warn)}
+/* 本文：見出しの下の残りの高さに、部品を縦中央でまとめて置く（下だけが大きく空かないように） */
+.content{display:flex;gap:44px;margin-top:36px;flex:1;min-height:0}
+.blocks{flex:1;min-width:0;display:flex;flex-direction:column;gap:28px;justify-content:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:30px 32px;display:flex;flex-direction:column;min-width:0}
+.card h3{margin:0;font-size:36px;line-height:1.35;font-weight:700}
+.card p{margin:10px 0 0;font-size:28px;line-height:1.55;color:var(--muted)}
+.card h3.tight{font-size:33px}.card p.tight{font-size:26px}
+.card.tone-warn{background:var(--warnSoft);border-color:var(--warnLine)}.card.tone-warn h3{color:var(--warn)}
+.card.tone-good{background:var(--goodSoft);border-color:var(--goodLine)}.card.tone-good h3{color:var(--good)}
+.icon{width:60px;height:60px;border-radius:50%;background:var(--accentSoft);color:var(--accent);display:grid;place-items:center;margin-bottom:16px;flex:none}
+.icon svg{width:32px;height:32px}
+.chip{align-self:flex-start;display:inline-block;padding:7px 18px;border-radius:999px;background:var(--accentSoft);color:var(--accent);font-size:24px;font-weight:700;line-height:1.4;margin-bottom:10px}
+.tone-warn .chip{background:var(--card);color:var(--warn)}.tone-good .chip{background:var(--card);color:var(--good)}
+/* hero：中心メッセージ */
+.hero{margin:0;font-size:56px;line-height:1.38;font-weight:700}
+.hero.tight{font-size:50px}
+.b1 .hero{font-size:64px}
+/* quote：セリフ・具体例 */
+.quote{background:var(--card);border:1px solid var(--line);border-left:12px solid var(--accent);border-radius:var(--radius);box-shadow:var(--shadow);padding:28px 40px}
+.quote .chip{margin-bottom:6px}
+.quote p{margin:0;font-size:42px;line-height:1.42;font-weight:700}
+.quote p.tight{font-size:38px}
+/* strip：まとめ帯 */
+.strip{border-radius:22px;padding:22px 32px;background:var(--accentSoft)}
+.strip p{margin:0;font-size:29px;line-height:1.5;font-weight:700}
+.strip.tone-good{background:var(--goodSoft)}.strip.tone-good p{color:var(--good)}
+.strip.tone-warn{background:var(--warnSoft)}.strip.tone-warn p{color:var(--warn)}
+/* action：次の一歩 */
+.action{display:flex;align-items:center;gap:28px;background:var(--accentSoft);border:2px solid var(--line);border-radius:var(--radius);padding:26px 36px}
+.action .badge{flex:none;font-size:24px;font-weight:700;color:var(--accent);background:var(--card);border-radius:999px;padding:12px 22px;letter-spacing:.06em}
+.action p{margin:0;font-size:32px;line-height:1.45;font-weight:700}
+.action p.tight{font-size:29px}
+/* cards */
+.cards{display:grid;gap:28px}
+.b1 .cards .card{min-height:400px;justify-content:center}
+.b2 .cards .card{min-height:250px}
+.b1 .cards h3{font-size:40px}.b1 .cards p{font-size:29px}
+/* beforeAfter / compare：2つの状態を矢印か VS でつなぐ */
+.pair{display:grid;grid-template-columns:1fr 110px 1fr;gap:24px;align-items:stretch}
+.pair .card{padding:34px 34px}
+.pair .card h3{font-size:38px}.pair .card p{font-size:28px;line-height:1.55}
+.pair .card h3.tight{font-size:34px}.pair .card p.tight{font-size:26px}
+.b1 .pair .card{min-height:420px;justify-content:center}
+.b2 .pair .card{min-height:280px;justify-content:center}
+.connector{align-self:center;justify-self:center;color:var(--accent2)}
+.connector svg{width:64px;height:64px}
+.connector.vs{width:96px;height:96px;border-radius:50%;background:var(--card);border:2px solid var(--line);display:grid;place-items:center;font-size:30px;font-weight:700;color:var(--muted)}
+/* flow：流れ */
+.flow{display:flex;align-items:stretch}
+.flow .card{flex:1;padding:28px 26px}
+.flow .card h3{font-size:32px}.flow .card p{font-size:26px}
+.flow .card h3.tight{font-size:28px}
+.b1 .flow .card{min-height:420px}.b2 .flow .card{min-height:280px}
+.flow .step-no{margin:0 0 10px;font-size:24px;font-weight:700;letter-spacing:.08em;color:var(--accent2)}
+.flow .arrow{flex:none;width:64px;display:grid;place-items:center;color:var(--accent2)}
+.flow .arrow svg{width:44px;height:44px}
+/* points：まとめ */
+.points{display:grid;gap:28px}
+.point-no{width:56px;height:56px;border-radius:50%;background:var(--accent);color:var(--card);display:grid;place-items:center;font-size:28px;font-weight:700;margin-bottom:14px}
+.b1 .points .card{min-height:360px;justify-content:center}.b2 .points .card{min-height:240px}
+/* ゆとり表示：中身が少なく画面に余裕があるときは、部品とカードを大きくして空白を減らす */
+.blocks.roomy{gap:36px}
+.roomy .card{padding:38px 40px}
+.roomy .card h3{font-size:40px}.roomy .card p{font-size:30px}
+.roomy .cards .card{min-height:300px;justify-content:center}
+.roomy .pair .card{min-height:340px;justify-content:center}
+.roomy .pair .card h3{font-size:42px}.roomy .pair .card p{font-size:30px}
+.roomy .flow .card{min-height:340px}.roomy .flow .card h3{font-size:34px}.roomy .flow .card p{font-size:27px}
+.roomy .points .card{min-height:300px;justify-content:center}
+.roomy .strip{padding:28px 38px}.roomy .strip p{font-size:32px}
+.roomy .quote p{font-size:46px}
+.roomy .action p{font-size:35px}
+/* stat：数字を大きく */
+.stats{display:grid;gap:24px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:28px 32px}
+.stat .stat-label{margin:0;font-size:26px;font-weight:700;color:var(--accent)}
+.stat .stat-num{margin:6px 0 0;font-size:80px;line-height:1.1;font-weight:700;color:var(--ink)}
+.stat p{margin:8px 0 0;font-size:26px;line-height:1.5;color:var(--muted)}
+.content .slide-img.tall{width:400px;height:600px}
+/* lifeline：気持ちの線（座標は lifeline_html が決める。図の高さは blocks.LIFELINE_H） */
+.lifeline{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.lifeline svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.lifeline svg g[data-anim]{transform-box:fill-box}
+.lifeline .lf-axis{position:absolute;left:18px;font-size:24px;font-weight:700;line-height:1.2;color:var(--muted)}
+.lifeline .lf-axis.up{color:var(--good)}.lifeline .lf-axis.down{color:var(--warn)}
+.lifeline .lf-tag{position:absolute;right:22px;top:18px;margin:0}
+.lifeline .lf-pt{position:absolute;top:0;width:0;height:100%}
+.lifeline .lf-dot{position:absolute;left:-13px;width:26px;height:26px;border-radius:50%;background:var(--accent);border:5px solid var(--card);box-shadow:0 0 0 2px var(--accent)}
+.lifeline .lf-dot.up{background:var(--good);box-shadow:0 0 0 2px var(--good)}
+.lifeline .lf-dot.down{background:var(--warn);box-shadow:0 0 0 2px var(--warn)}
+.lifeline .lf-txt{position:absolute;transform:translateX(-50%);text-align:center;--halo:var(--card);text-shadow:0 0 4px var(--halo),0 0 4px var(--halo),0 0 8px var(--halo),0 0 8px var(--halo)}
+.lifeline .lf-when{margin:0;font-size:24px;font-weight:700;line-height:1.35;color:var(--accent2)}
+.lifeline .lf-what{margin:2px 0 0;font-size:27px;font-weight:700;line-height:1.3;color:var(--ink)}
+/* title */
+.title-page{background:linear-gradient(135deg,var(--titleBg1) 0%,var(--titleBg2) 52%,var(--titleBg3) 100%)}
+.title-page .frame{justify-content:center}
+.title-page h1{margin:0;font-size:88px;line-height:1.3;font-weight:700;max-width:1400px}
+.title-page h1.tight{font-size:76px}
+.title-page .subtitle{margin:30px 0 0;font-size:38px;line-height:1.5;color:var(--muted);font-weight:600}
+.title-page .subtitle.tight{font-size:33px}
+.accent-bar{width:220px;height:10px;border-radius:10px;background:var(--accent);margin-top:44px}
+.title-mark{position:absolute;right:150px;top:180px;width:260px;height:260px;border-radius:50%;background:var(--accentSoft)}
+.title-mark::after{content:"";position:absolute;width:150px;height:150px;border-radius:50%;background:var(--goodSoft);right:-60px;bottom:-60px}
+.title-page.has-image .frame{flex-direction:row;align-items:center;gap:72px}
+.title-page.has-image .title-text{flex:1;min-width:0}
+.title-page.has-image h1{font-size:76px}.title-page.has-image h1.tight{font-size:66px}
+.title-page .slide-img.wide{width:780px;height:439px}
+.title-page .slide-img.square{width:600px;height:600px}
+/* chapter */
+.section-page .frame{justify-content:center}
+.chapter-label{margin:0;font-size:30px;font-weight:700;letter-spacing:.2em;color:var(--accent)}
+.chapter-no{margin:20px 0 12px;font-size:128px;font-weight:700;line-height:1.2;color:var(--chapterNo)}
+.section-page h2{margin:0;font-size:76px;line-height:1.32;font-weight:700}
+.section-page h2.tight{font-size:66px}
+/* dialogue */
+.dialogue-page .frame{justify-content:center}
+.dialogue-page h2{margin:0;font-size:64px;line-height:1.3;font-weight:700}
+.speakers{display:flex;gap:24px;margin-top:48px;flex-wrap:wrap}
+.speaker{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:14px 30px 14px 16px;font-size:30px;font-weight:700;box-shadow:var(--shadow)}
+.speaker .icon{width:56px;height:56px;margin:0}.speaker .icon svg{width:30px;height:30px}
+/* 画像（data URI で埋め込み）と、画像の代わりの大きなアイコン */
+.slide-img{flex:none;align-self:flex-start;border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);background:var(--card)}
+.slide-img img{display:block;width:100%;height:100%;object-fit:cover}
+.slide-img.fallback{display:grid;place-items:center;background:var(--accentSoft);color:var(--accent);box-shadow:none}
+.slide-img.fallback svg{width:42%;height:42%;stroke-width:1.4}
+.title-page .slide-img,.content .slide-img{align-self:center}
+.content .slide-img.wide{width:600px;height:338px}
+.content .slide-img.square{width:480px;height:480px}
+"""
+
+# ---- ダイナミック（テーマの style が "dynamic"）：写真を画面の端まで・色の面・大きな数字・大きな動き ----
+DYNAMIC_CSS = """
+/* ダイナミック：背景は淡いグレー、左の帯は使わない */
+.dyn .page{background:var(--bg1)}
+.dyn .page::before{display:none}
+.dyn .frame{left:120px}
+.dyn .slide-title{font-size:58px;letter-spacing:.01em}
+.dyn .kicker{color:var(--accent)}
+.dyn .em{color:inherit;text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:6px;text-underline-offset:10px}
+/* 写真を画面の端まで使う左右分割（画像はアニメーションしない） */
+.dyn .bleed{position:absolute;top:0;bottom:0;width:740px!important;height:auto!important;border-radius:0;box-shadow:none;margin:0;align-self:auto}
+.dyn .bleed.right{right:0}.dyn .bleed.left{left:0}
+.dyn .bleed.full{left:0;right:0;width:auto!important}
+.dyn .bleed img{width:100%;height:100%;object-fit:cover}
+.dyn .split.img-right .frame{left:110px;right:820px}
+.dyn .split.img-left .frame{left:830px;right:100px}
+.dyn .split .slide-title{font-size:48px}.dyn .split .slide-title.tight{font-size:44px}
+/* タイトル：写真を背景に、文字は半透明のパネルに */
+.dyn .title-page{background:var(--navy)}
+.dyn .title-page .frame{justify-content:center}
+.dyn .title-page:not(.has-image) h1,.dyn .title-page:not(.has-image) .subtitle{color:#fff}
+.dyn .title-page .panel{align-self:center;background:rgba(238,240,244,.92);border-radius:28px;padding:56px 64px;max-width:900px;box-shadow:0 18px 40px rgba(0,0,0,.18)}
+.dyn .title-page .panel h1{font-size:80px}
+.dyn .title-mark{display:none}
+/* 章扉：紺の全面 */
+.dyn .section-page{background:var(--navy)}
+.dyn .section-page h2{color:#fff;font-size:88px}
+.dyn .section-page .chapter-label{color:var(--accent)}
+.dyn .section-page .chapter-no{color:var(--chapterNo)}
+/* カード：箱をやめ、番号＋細い線＋見出しのすっきりした形 */
+.dyn .cards .card,.dyn .flow .card,.dyn .points .card{background:transparent;border:0;border-top:4px solid var(--accent);border-radius:0;box-shadow:none;padding:22px 4px 0}
+.dyn .cards .card .icon,.dyn .flow .card .icon{background:transparent;width:auto;height:auto;justify-content:start;margin-bottom:10px}
+.dyn .cards .card .chip,.dyn .flow .card .chip{background:transparent;padding:0;color:var(--accent);font-size:24px;letter-spacing:.06em}
+.dyn .cards .card h3,.dyn .flow .card h3,.dyn .points .card h3{color:var(--ink)}
+.dyn .point-no{display:block;background:transparent;color:var(--accent);font-size:44px;width:auto;height:auto;margin-bottom:6px;text-align:left}
+.dyn .flow .arrow{color:var(--accent)}
+/* 変化・比較：紺とオレンジで塗りつぶす（白文字） */
+.dyn .pair .card{background:var(--navy);border:0;border-radius:var(--radius);box-shadow:none}
+.dyn .pair .card:last-child{background:var(--accent)}
+.dyn .pair .card.tone-warn{background:var(--accent)}.dyn .pair .card.tone-good{background:var(--navy)}
+.dyn .pair .card h3,.dyn .pair .card p{color:#fff}
+.dyn .pair .card .chip{background:rgba(255,255,255,.18);color:#fff}
+.dyn .connector{color:var(--accent)}
+.dyn .connector.vs{background:var(--bg1);border-color:var(--line)}
+/* 数字：大きな数字を色の面で */
+.dyn .stat{background:var(--navy);border:0;border-radius:var(--radius);box-shadow:none}
+.dyn .lifeline{background:transparent;border:0;border-top:4px solid var(--accent);border-radius:0;box-shadow:none}
+.dyn .lifeline .lf-dot{border-color:var(--bg1)}.dyn .lifeline .lf-txt{--halo:var(--bg1)}
+.dyn .stat:nth-child(2){background:var(--accent)}
+.dyn .stat .stat-label,.dyn .stat .stat-num,.dyn .stat p{color:#fff}
+/* 引用・まとめ帯・次の一歩 */
+.dyn .quote{background:transparent;border:0;border-left:10px solid var(--accent);border-radius:0;box-shadow:none;padding:6px 0 6px 34px}
+.dyn .quote .chip{background:transparent;padding:0;color:var(--accent)}
+.dyn .strip{background:transparent;padding:6px 0;border-radius:0}
+.dyn .strip p{font-size:32px;color:var(--ink)}
+.dyn .strip.tone-good p,.dyn .strip.tone-warn p{color:var(--ink)}
+.dyn .action{background:var(--navy);border:0}
+.dyn .action p{color:#fff}
+.dyn .action .badge{background:var(--accent);color:#fff}
+.dyn .hero{font-size:60px}
+/* 大きな動き：横から大きく滑り込む・拡大して出る（data-anim の7種類はそのまま、動き方だけ変える） */
+.dyn .page.active [data-anim]{animation-duration:.7s;animation-timing-function:cubic-bezier(.215,.61,.355,1)}
+.dyn .page.active [data-anim="slide-up"]{animation-name:dynUp}
+.dyn .page.active [data-anim="slide-left"]{animation-name:dynLeft}
+.dyn .page.active [data-anim="slide-right"]{animation-name:dynRight}
+.dyn .page.active [data-anim="scale-in"]{animation-name:dynZoom}
+@keyframes dynUp{from{opacity:0;transform:translateY(60px)}to{opacity:1;transform:none}}
+@keyframes dynLeft{from{opacity:0;transform:translateX(-160px)}to{opacity:1;transform:none}}
+@keyframes dynRight{from{opacity:0;transform:translateX(160px)}to{opacity:1;transform:none}}
+@keyframes dynZoom{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+"""
+
+# テロップ用セーフエリア：画面の下 230px を空け、本文の下端を Y=850px までにする（以前の telop_safe 版と同じ値）
+TELOP_CSS = """
+/* テロップ用セーフエリア：画面下部を空ける（本文の下端 Y=850px） */
+.frame{bottom:230px}
+.page-no{bottom:206px}
+"""
+
+ARROW_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" '
+             'stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>')
+
+
+# ---- テーマ ------------------------------------------------------------------
+
+def list_themes():
+    """themes/*.json（ファイルを追加すれば選択肢が増える）→ {id: 表示名}"""
+    out = {}
+    for f in sorted(THEMES_DIR.glob("*.json")):
+        try:
+            out[f.stem] = json.loads(f.read_text(encoding="utf-8")).get("name", f.stem)
+        except ValueError:
+            continue
+    return out
+
+
+def load_theme(name):
+    f = THEMES_DIR / f"{name}.json"
+    if not f.exists():
+        f = THEMES_DIR / f"{DEFAULT_THEME}.json"
+    return json.loads(f.read_text(encoding="utf-8"))
+
+
+def theme_css(theme):
+    c = dict(theme["colors"])
+    c["font"] = theme.get("font", '"Yu Gothic UI","Yu Gothic","Meiryo",sans-serif')
+    c["radius"] = f"{theme.get('radius', 28)}px"
+    c["shadow"] = theme.get("shadow", "0 14px 34px rgba(37,72,105,.08)")
+    return ":root{" + ";".join(f"--{k}:{v}" for k, v in c.items()) + "}"
+
+
+# ---- 遅延の割り当て（仕様書 6.2） ------------------------------------------------
+
+HEADER_START, HEADER_STEP = 0.2, 0.15
+GROUP_GAP, IN_GROUP_STEP = 0.4, 0.25
+MAX_TOTAL = 5.0
+
+
+def assign_delays(plan):
+    """plan: [{"key","line","header"}…]（表示順）→ {key: delay}"""
+    delays, t = {}, None
+    headers = [e for e in plan if e["header"]]
+    for i, e in enumerate(headers):
+        t = HEADER_START + HEADER_STEP * i
+        delays[e["key"]] = t
+    prev_line, first = object(), True
+    for e in plan:
+        if e["header"]:
+            continue
+        same = e["line"] is not None and e["line"] == prev_line
+        if t is None:
+            t = HEADER_START
+        elif same:
+            t += IN_GROUP_STEP
+        else:
+            t += GROUP_GAP
+        delays[e["key"]] = t
+        prev_line = e["line"]
+        first = False
+    # 全体が5秒を超える場合は間隔を比例して縮める
+    mx = max(delays.values(), default=0)
+    if mx > MAX_TOTAL:
+        k = (MAX_TOTAL - HEADER_START) / (mx - HEADER_START)
+        delays = {key: HEADER_START + (d - HEADER_START) * k for key, d in delays.items()}
+    return {key: round(d, 2) for key, d in delays.items()}
+
+
+# ---- 描画 ------------------------------------------------------------------
+
+def esc(s):
+    return html.escape(s or "", quote=False)
+
+
+def rich(s):
+    """**強調** を色付きの太字にする（それ以外はエスケープ）。"""
+    return re.sub(r"\*\*(.+?)\*\*", r'<strong class="em">\1</strong>', esc(s))
+
+
+zen_len = B.zen_len
+
+
+def tight(text, limit):
+    """文字数が上限の85%を超えたら、文字サイズを1段階下げるクラス（24pxは下回らない）。"""
+    return ' class="tight"' if zen_len(text) > limit * 0.85 else ""
+
+
+def tight_cls(text, limit, base=""):
+    t = "tight" if zen_len(text) > limit * 0.85 else ""
+    cls = " ".join(x for x in (base, t) if x)
+    return f' class="{cls}"' if cls else ""
+
+
+def icon_svg(icons, name):
+    if not name or name not in icons:
+        return ""
+    return ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+            f'stroke-linecap="round" stroke-linejoin="round">{icons[name]["svg"]}</svg>')
+
+
+def _line_of(d):
+    return d.get("line") if isinstance(d, dict) else None
+
+
+def _img(sl):
+    return sl.get("image") if isinstance(sl.get("image"), dict) else None
+
+
+BLOCK_ANIM = {"hero": "emphasize", "quote": "scale-in", "strip": "fade-in", "action": "emphasize"}
+
+
+def plan_slide(sl):
+    """表示順のアニメ要素一覧。付属要素（矢印・VS）は付属先と同じ line を自動で付ける（5.4）。"""
+    t = sl["type"]
+    P = []
+
+    def add(key, anim, line=None, header=False):
+        P.append({"key": key, "anim": anim, "line": line, "header": header})
+
+    if t == "title":
+        if sl.get("kicker"):
+            add("kicker", "fade-in", header=True)
+        add("title", "slide-up", header=True)
+        if sl.get("subtitle"):
+            add("subtitle", "slide-up", header=True)
+        add("bar", "line-reveal", header=True)
+        if not _img(sl):
+            add("mark", "scale-in", header=True)
+        return P
+    if t == "chapter":
+        add("label", "fade-in", header=True)
+        add("no", "scale-in", header=True)
+        add("title", "slide-up", header=True)
+        add("bar", "line-reveal", header=True)
+        return P
+    if t == "dialogue":
+        add("kicker", "fade-in", header=True)
+        add("title", "slide-up", header=True)
+        add("speakers", "fade-in", header=True)
+        return P
+
+    if sl.get("kicker"):
+        add("kicker", "fade-in", header=True)
+    tl = sl.get("titleLine")
+    add("title", "slide-up", line=tl, header=tl is None)
+    for bi, b in enumerate(sl.get("blocks") or []):
+        k = b["kind"]
+        items = b.get("items") or []
+        if k in BLOCK_ANIM:
+            add(f"b{bi}", BLOCK_ANIM[k], _line_of(b))
+        elif k in ("beforeAfter", "compare"):
+            add(f"b{bi}i0", "slide-left", _line_of(items[0]))
+            add(f"b{bi}c", "fade-in" if k == "beforeAfter" else "scale-in", _line_of(items[1]))
+            add(f"b{bi}i1", "slide-right", _line_of(items[1]))
+        elif k == "flow":
+            for ii, it in enumerate(items):
+                if ii:
+                    add(f"b{bi}a{ii}", "fade-in", _line_of(it))
+                add(f"b{bi}i{ii}", "slide-up", _line_of(it))
+        elif k == "lifeline":       # 軸（見出しの直後）→ 点ごとに「線がのびる → 点と出来事が出る」
+            add(f"b{bi}", "fade-in", None)
+            for ii, it in enumerate(items):
+                add(f"b{bi}s{ii}", "line-reveal", _line_of(it))
+                add(f"b{bi}i{ii}", "scale-in", _line_of(it))
+        else:   # cards / points / stat
+            for ii, it in enumerate(items):
+                anim = ("slide-left", "slide-right")[ii % 2] if k == "cards" and len(items) == 2 else \
+                    "scale-in" if k == "stat" else "slide-up"
+                add(f"b{bi}i{ii}", anim, _line_of(it))
+    return P
+
+
+def image_html(sl, icons, attrs, base_dir, extra=""):
+    """画像（data URI）か、画像が無い・アイコンに切り替えたときは大きなアイコン。
+    画像はアニメーションさせず、スライドの表示と同時に出す（data-anim を付けない）。"""
+    img = _img(sl)
+    aspect = img.get("aspect", "wide")
+    f = Path(base_dir) / img["file"] if base_dir and img.get("file") else None
+    if img.get("mode") != "icon" and f and f.exists():
+        import images
+        # 動画のスライド：ファーストフレームの画像の上に、動画を埋め込む（スライドが出たら1回流して
+        # エンドフレームで止まる）。html2video は書き出しのとき、動画をコマの時刻に合わせて画像に描き写して撮る
+        v = sl.get("video") if isinstance(sl.get("video"), dict) else None
+        vf = Path(base_dir) / v["file"] if v and v.get("file") and base_dir else None
+        if vf and vf.exists():
+            loop = " loop" if v.get("end") == "loop" else ""
+            return (f'<div class="slide-img {aspect} has-video{extra}"{attrs} data-video-slot="{sl["n"]}">'
+                    f'<img src="{images.data_uri(f)}" alt="">'
+                    f'<video data-slide-video muted playsinline preload="auto"{loop} '
+                    f'src="data:video/mp4;base64,{base64.b64encode(vf.read_bytes()).decode("ascii")}"></video></div>')
+        return (f'<div class="slide-img {aspect}{extra}"{attrs}>'
+                f'<img src="{images.data_uri(f)}" alt=""></div>')
+    ic = icon_svg(icons, img.get("icon") or "users")
+    return f'<div class="slide-img {aspect} fallback{extra}"{attrs}>{ic}</div>'
+
+
+def _tone(x):
+    return f" tone-{x['tone']}" if x.get("tone") in ("good", "warn") else ""
+
+
+def _item_card(it, attrs, icons, extra_top="", cls="card"):
+    ic = icon_svg(icons, it.get("icon"))
+    parts = [extra_top]
+    if it.get("label"):
+        parts.append(f'<span class="chip">{esc(it["label"])}</span>')
+    if ic:
+        parts.append(f'<span class="icon">{ic}</span>')
+    parts.append(f'<h3{tight(it["heading"], B.ITEM_LIMITS["heading"])}>{rich(it["heading"])}</h3>')
+    if it.get("body"):
+        parts.append(f'<p{tight(it["body"], B.ITEM_LIMITS["body"])}>{rich(it["body"])}</p>')
+    return f'<div class="{cls}{_tone(it)}"{attrs}>{"".join(parts)}</div>'
+
+
+def render_block(b, bi, icons, A, width):
+    k = b["kind"]
+    items = b.get("items") or []
+    key = f"b{bi}"
+    if k == "hero":
+        return f'<p{tight_cls(b["text"], B.TEXT_LIMITS["hero"], "hero")}{A(key)}>{rich(b["text"])}</p>'
+    if k == "quote":
+        chip = f'<span class="chip">{esc(b["label"])}</span>' if b.get("label") else ""
+        return (f'<div class="quote{_tone(b)}"{A(key)}>{chip}'
+                f'<p{tight(b["text"], B.TEXT_LIMITS["quote"])}>{rich(b["text"])}</p></div>')
+    if k == "strip":
+        return f'<div class="strip{_tone(b)}"{A(key)}><p>{rich(b["text"])}</p></div>'
+    if k == "action":
+        return (f'<div class="action"{A(key)}><span class="badge">{esc(b.get("label") or "次の一歩")}</span>'
+                f'<p{tight(b["text"], B.TEXT_LIMITS["action"])}>{rich(b["text"])}</p></div>')
+    if k in ("beforeAfter", "compare"):
+        conn = (f'<div class="connector"{A(key + "c")}>{ARROW_RIGHT}</div>' if k == "beforeAfter"
+                else f'<div class="connector vs"{A(key + "c")}>VS</div>')
+        return (f'<div class="pair">{_item_card(items[0], A(key + "i0"), icons)}{conn}'
+                f'{_item_card(items[1], A(key + "i1"), icons)}</div>')
+    if k == "flow":
+        cells = []
+        for ii, it in enumerate(items):
+            if ii:
+                cells.append(f'<div class="arrow"{A(f"{key}a{ii}")}>{ARROW_SVG}</div>')
+            cells.append(_item_card(dict(it, label=None), A(f"{key}i{ii}"), icons,
+                                    extra_top=f'<p class="step-no">{esc(it.get("label") or f"STEP {ii + 1}")}</p>'))
+        return f'<div class="flow">{"".join(cells)}</div>'
+    if k == "points":
+        cells = "".join(_item_card(it, A(f"{key}i{ii}"), icons, extra_top=f'<span class="point-no">{ii + 1}</span>')
+                        for ii, it in enumerate(items))
+        return f'<div class="points" style="grid-template-columns:repeat({len(items)},1fr)">{cells}</div>'
+    if k == "stat":
+        cells = "".join(
+            f'<div class="stat{_tone(it)}"{A(f"{key}i{ii}")}>'
+            + (f'<p class="stat-label">{esc(it["label"])}</p>' if it.get("label") else "")
+            + f'<p class="stat-num">{rich(it["heading"])}</p>'
+            + (f'<p>{rich(it["body"])}</p>' if it.get("body") else "") + '</div>'
+            for ii, it in enumerate(items))
+        return f'<div class="stats" style="grid-template-columns:repeat({len(items)},1fr)">{cells}</div>'
+    if k == "lifeline":
+        return lifeline_html(b, key, A, width)
+    if k == "seating":
+        return seating_html(b, key, A)
+    # cards
+    cols = B.cols_for("cards", len(items), width)
+    cells = "".join(_item_card(it, A(f"{key}i{ii}"), icons) for ii, it in enumerate(items))
+    return f'<div class="cards" style="grid-template-columns:repeat({cols},1fr)">{cells}</div>'
+
+
+SEATING_CSS = """
+.seating{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+.seating-card{min-width:0;padding:24px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);text-align:center}
+.seating-card h3{font-size:36px;line-height:1.35;margin:0}
+.seating-card svg{display:block;width:100%;height:270px;margin:12px 0}
+.seating-card p{font-size:28px;line-height:1.4;margin:0;color:var(--muted)}
+"""
+
+
+def seating_html(b, key, A):
+    """机・椅子・向きを固定の座標で描き、画像生成に角度の正確さを任せない。"""
+    import math
+    positions = {
+        "対面": [(200, 34, 90), (200, 266, -90)],
+        "並列": [(154, 266, -90), (246, 266, -90)],
+        "L字法": [(315, 184, 180), (202, 266, -90)],
+    }
+    cells = []
+    for ii, it in enumerate(b.get("items") or []):
+        heading = it.get("heading", "")
+        svg = ['<svg viewBox="0 0 400 300" role="img" aria-label="' + esc(heading + 'の座席配置') + '">',
+               '<rect x="135" y="80" width="130" height="140" rx="10" fill="var(--accentSoft)" stroke="var(--accent)" stroke-width="4"/>',
+               '<text x="200" y="160" text-anchor="middle" fill="var(--ink)" font-size="28">机</text>']
+        for x, y, angle in positions.get(heading, []):
+            a = math.radians(angle)
+            dx, dy = math.cos(a), math.sin(a)
+            px, py = -dy, dx
+            points = [(x + dx * 17, y + dy * 17),
+                      (x - dx * 10 + px * 12, y - dy * 10 + py * 12),
+                      (x - dx * 10 - px * 12, y - dy * 10 - py * 12)]
+            svg += [f'<rect x="{x - 26}" y="{y - 26}" width="52" height="52" rx="12" fill="var(--accent)"/>',
+                    '<polygon points="' + ' '.join(f'{a:.1f},{b:.1f}' for a, b in points) + '" fill="white"/>']
+        if heading == "L字法":
+            svg.append('<path d="M265 184 V220 H202" fill="none" stroke="var(--accent)" stroke-width="4"/>'
+                       '<circle cx="265" cy="220" r="7" fill="var(--accent2)"/>')
+        svg.append('</svg>')
+        cells.append(f'<div class="seating-card"{A(f"{key}i{ii}")}><h3>{esc(heading)}</h3>'
+                     + ''.join(svg) + f'<p>{rich(it.get("body") or "")}</p></div>')
+    return '<div class="seating">' + ''.join(cells) + '</div>'
+
+
+LF_LEFT = 130          # 縦軸の位置（左に「前向き／基準／つらい」）
+LF_PAD_Y = 126         # 一番上・一番下の点から図の端まで（出来事の文字を置く分）
+
+
+def lifeline_html(b, key, A, width):
+    """気持ちの線：基準の横線と、点をなめらかにつなぐ線（SVG）＋点と時期・出来事（HTML）。
+    横は図の幅に合わせて伸び縮みする（SVG は preserveAspectRatio=none、点の位置は %）。"""
+    items = b.get("items") or []
+    W, H = max(600, int(width)), B.LIFELINE_H
+    lo, hi = B.LIFELINE_LEVELS
+    mid = H / 2
+    step = (mid - LF_PAD_Y) / max(hi, -lo)
+    n = max(1, len(items))
+    span = (W - LF_LEFT - 30) / n
+    pts = [(LF_LEFT + 20 + span * (i + 0.5), mid - step * max(lo, min(hi, it.get("level") or 0)))
+           for i, it in enumerate(items)]
+
+    def seg(i):
+        """点 i-1 → 点 i の曲線（i=0 は縦軸の基準から最初の点まで）。Catmull-Rom を3次ベジェにしたもの。"""
+        ext = [(LF_LEFT, mid)] + pts
+        j = i + 1
+        p0, p1, p2 = ext[max(0, j - 2)], ext[j - 1], ext[j]
+        p3 = ext[min(len(ext) - 1, j + 1)]
+        c1 = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
+        c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
+        f = lambda p: f"{p[0]:.1f},{p[1]:.1f}"
+        return f"M{f(p1)} C{f(c1)} {f(c2)} {f(p2)}"
+
+    stroke = 'fill="none" vector-effect="non-scaling-stroke" stroke-linecap="round"'
+    svg = [f'<svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" aria-hidden="true">',
+           f'<g{A(key)}>'
+           f'<path d="M{LF_LEFT},{LF_PAD_Y - 40} V{H - LF_PAD_Y + 40}" stroke="var(--muted2)" stroke-width="3" {stroke}/>'
+           f'<path d="M{LF_LEFT},{mid} H{W - 24}" stroke="var(--muted)" stroke-width="3" stroke-dasharray="10 10" {stroke}/>'
+           f'<path d="M{W - 40},{mid - 12} L{W - 24},{mid} L{W - 40},{mid + 12}" stroke="var(--muted)" stroke-width="3" {stroke}/>'
+           '</g>']
+    for i in range(len(items)):
+        svg.append(f'<g{A(f"{key}s{i}")}><path d="{seg(i)}" stroke="var(--accent)" stroke-width="7" {stroke}/></g>')
+    svg.append('</svg>')
+
+    out = [f'<div class="lifeline" style="height:{H}px">', "".join(svg),
+           f'<p class="lf-axis up" style="top:{LF_PAD_Y - 52}px">前向き</p>',
+           f'<p class="lf-axis" style="top:{mid - 16:.0f}px">基準</p>',
+           f'<p class="lf-axis down" style="top:{H - LF_PAD_Y + 20}px">つらい</p>']
+    if b.get("label"):
+        out.append(f'<span class="chip lf-tag">{esc(b["label"])}</span>')
+    for i, (it, (x, y)) in enumerate(zip(items, pts)):
+        lv = it.get("level") or 0
+        cls = " up" if lv > 0 else " down" if lv < 0 else ""
+        pos = f"top:{y + 22:.0f}px" if lv < 0 else f"bottom:{H - y + 22:.0f}px"
+        when = f'<p class="lf-when">{esc(it["label"])}</p>' if it.get("label") else ""
+        out.append(f'<div class="lf-pt" style="left:{x / W * 100:.2f}%"{A(f"{key}i{i}")}>'
+                   f'<span class="lf-dot{cls}" style="top:{y - 13:.0f}px"></span>'
+                   f'<div class="lf-txt" style="{pos};width:{span + 4:.0f}px">{when}'
+                   f'<p class="lf-what">{rich(it["heading"])}</p></div></div>')
+    out.append('</div>')
+    return "".join(out)
+
+
+ARROW_RIGHT = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
+               'stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>')
+
+
+def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side="right"):
+    t = sl["type"]
+    plan = plan_slide(sl)
+    delays = assign_delays(plan)
+    info = {e["key"]: e for e in plan}
+
+    def A(key):
+        e = info[key]
+        s = f' data-anim="{e["anim"]}" data-delay="{delays[key]:g}"'
+        if e["line"] is not None and t not in ("title", "chapter", "dialogue"):
+            s += f' data-line="{e["line"]}"'
+        return s
+
+    page_cls = {"title": "title-page", "chapter": "section-page", "dialogue": "dialogue-page"}.get(
+        t, "content-page")
+    dyn = style == "dynamic"
+    if _img(sl):
+        page_cls += " has-image"
+        if dyn and t == "content":
+            page_cls += f" split img-{side}"
+    out = [f'<section class="page {page_cls}" data-document-role="page" data-label="スライド{sl["n"]}">']
+    # ダイナミック：写真は画面の端まで（タイトルは全面、本文は左右どちらか半分）。アニメーションはしない
+    if dyn and _img(sl) and t in ("title", "content"):
+        out.append(image_html(sl, icons, "", base_dir, " bleed " + ("full" if t == "title" else side)))
+    kicker = sl.get("kicker")
+
+    if t == "title":
+        if not _img(sl):
+            out.append(f'<div class="title-mark"{A("mark")}></div>')
+        out.append('<div class="frame">')
+        if _img(sl):
+            out.append('<div class="title-text panel">' if dyn else '<div class="title-text">')
+        if kicker:
+            out.append(f'<p class="kicker"{A("kicker")}>{esc(kicker)}</p>')
+        out.append(f'<h1{tight(sl["title"], 26)}{A("title")}>{esc(sl["title"])}</h1>')
+        if sl.get("subtitle"):
+            out.append(f'<p{tight_cls(sl["subtitle"], 40, "subtitle")}{A("subtitle")}>{esc(sl["subtitle"])}</p>')
+        out.append(f'<div class="accent-bar"{A("bar")}></div>')
+        if _img(sl):
+            out.append('</div>')
+            if not dyn:
+                out.append(image_html(sl, icons, "", base_dir))
+    elif t == "chapter":
+        out.append('<div class="frame">')
+        if sl.get("chapterNo") == 0:          # まとめ（最後の章扉の代わり）：番号の代わりに「まとめ」
+            out.append(f'<p class="chapter-label"{A("label")}>SUMMARY</p>')
+            out.append(f'<p class="chapter-no"{A("no")}>まとめ</p>')
+            if sl.get("title"):
+                out.append(f'<h2{tight(sl["title"], 26)}{A("title")}>{esc(sl["title"])}</h2>')
+        else:
+            out.append(f'<p class="chapter-label"{A("label")}>CHAPTER</p>')
+            out.append(f'<p class="chapter-no"{A("no")}>{int(sl.get("chapterNo") or 1):02d}</p>')
+            out.append(f'<h2{tight(sl["title"], 26)}{A("title")}>{esc(sl["title"])}</h2>')
+        out.append(f'<div class="accent-bar"{A("bar")}></div>')
+    elif t == "dialogue":
+        out.append('<div class="frame">')
+        out.append(f'<p class="kicker"{A("kicker")}>{esc(kicker or "DIALOGUE")}</p>')
+        out.append(f'<h2{A("title")}>{esc(sl.get("title"))}</h2>')
+        chips = "".join(
+            f'<div class="speaker"><span class="icon">{icon_svg(icons, "user")}</span><span>{esc(s)}</span></div>'
+            for s in (sl.get("speakers") or []) if s != "ナレーター")
+        out.append(f'<div class="speakers"{A("speakers")}>{chips}</div>')
+    else:
+        out.append('<div class="frame">')
+        if kicker:
+            out.append(f'<p class="kicker"{A("kicker")}>{esc(kicker)}</p>')
+        out.append(f'<h2{tight_cls(sl["title"], B.TITLE_LIMIT, "slide-title")}{A("title")}>{rich(sl["title"])}</h2>')
+        bl = sl.get("blocks") or []
+        img = _img(sl)
+        width = (1000 if dyn and img else B.content_width(img.get("aspect") if img else None))
+        out.append('<div class="content">')
+        total, budget = B.estimate(sl, telop)
+        roomy = " roomy" if len(bl) > 1 and total < budget * 0.75 else ""
+        fit = sl.get("fit")       # はみ出し対策の縮小（slides.auto_shrink が決める）
+        fit_attr = f' style="zoom:{fit}"' if isinstance(fit, (int, float)) and 0.5 <= fit < 1 else ""
+        out.append(f'<div class="blocks b{len(bl)}{roomy}"{fit_attr}>')
+        out += [render_block(b, bi, icons, A, width) for bi, b in enumerate(bl)]
+        out.append('</div>')
+        if img and not dyn:
+            out.append(image_html(sl, icons, "", base_dir))   # 画像はアニメーションせず最初から出す
+        out.append('</div>')
+
+    out.append(f'</div><div class="page-no">{idx:02d}</div></section>')
+    return "\n".join(out)
+
+
+VIDEO_CSS = """
+.slide-img.has-video:not(.bleed){position:relative}
+.slide-img.has-video video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+"""
+
+# 動画スライド：スライドが表示されたら頭から1回流し、エンドフレームで止まる（別のスライドに移ったら止める）
+VIDEO_JS = """<script>
+(function(){
+  const vids=[...document.querySelectorAll('video[data-slide-video]')];
+  if(!vids.length)return;
+  function sync(){
+    vids.forEach(v=>{
+      const on=v.closest('.page').classList.contains('active');
+      if(on&&!v._on){v._on=true;try{v.currentTime=0;}catch(e){} const p=v.play(); if(p)p.catch(()=>{});}
+      else if(!on&&v._on){v._on=false;v.pause();}
+    });
+  }
+  new MutationObserver(sync).observe(document.querySelector('.deck'),{subtree:true,attributes:true,attributeFilter:['class']});
+  sync();
+})();
+</script>"""
+
+
+def render_html(data, theme_name, icons, base_dir=None, telop=None):
+    """base_dir：slides.json のあるフォルダ（images\\ の画像を data URI で埋め込むため）。
+    telop：テロップ用に下を空けるか（None なら slides.json の telopSafe に従う）。"""
+    theme = load_theme(theme_name)
+    telop = bool(data.get("telopSafe", False)) if telop is None else telop
+    style = theme.get("style", "calm")
+    parts, k = [], 0
+    for i, sl in enumerate(data["slides"], 1):
+        side = "right"
+        if sl.get("type") == "content" and _img(sl):
+            side = ("right", "left")[k % 2]     # 写真の左右を交互にする
+            k += 1
+        parts.append(render_slide(sl, icons, i, base_dir, telop, style, side))
+    pages = "\n".join(parts)
+    has_video = "data-slide-video" in pages
+    body_cls = ' class="dyn"' if style == "dynamic" else ""
+    return (
+        '<!doctype html>\n<html lang="ja"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+        f'<title>{esc(data.get("title", ""))}</title><style>\n{BASE_CSS}\n\n'
+        f'{theme_css(theme)}\n{DESIGN_CSS}\n{SEATING_CSS}\n{DYNAMIC_CSS if style == "dynamic" else ""}'
+        f'{TELOP_CSS if telop else ""}{VIDEO_CSS if has_video else ""}</style></head>'
+        f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
+        f'{VIDEO_JS if has_video else ""}</body></html>\n'
+    )

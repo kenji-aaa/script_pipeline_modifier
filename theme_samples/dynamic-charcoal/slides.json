@@ -1,0 +1,357 @@
+{
+  "version": 2,
+  "title": "吐く息で整える",
+  "cast": "職員：30代、短い黒髪、淡い青の長袖シャツ、濃紺のスラックス",
+  "slides": [
+    {
+      "n": 1,
+      "type": "title",
+      "kicker": "BREATH RESET",
+      "title": "吐く息で整える",
+      "subtitle": "仕事中の緊張をゆるめる呼吸法",
+      "image": {
+        "scene": "職員が窓辺に立ち、横顔で外を眺めながらほっとした笑顔を浮かべている。窓辺から室内を少し引いて捉える",
+        "aspect": "wide",
+        "icon": "armchair",
+        "line": null,
+        "motion": null,
+        "file": "images/slide01.jpg",
+        "prompt": "Photorealistic photograph, as if taken with a full-frame camera and a 35mm lens. Real people with natural skin texture and natural expressions in a calm Japanese office. Soft natural daylight, shallow depth of field, muted true-to-life colors, candid documentary style. Not an illustration, not a drawing, not 3D render, not anime.\nCharacters in this scene (keep their appearance consistent): 職員：30代、短い黒髪、淡い青の長袖シャツ、濃紺のスラックス. Draw only the people the scene mentions; do not add other characters.\nScene: 職員が窓辺に立ち、横顔で外を眺めながらほっとした笑顔を浮かべている。窓辺から室内を少し引いて捉える\nSetting: a Japanese workplace. People show clear, warm, natural facial expressions that fit the scene (friendly smiles, nodding, relieved, encouraging, or a slightly troubled look when the scene calls for it); never blank, stiff or expressionless faces. No text, letters, numbers, logos, signs or symbols anywhere in the image. Do not depict real people, celebrities or brands. Do not portray disability, age, gender or any attribute in a stereotypical way. Natural, true-to-life colors; do not tint the image toward any theme color. Leave some quiet space around the subjects; no frames or borders.",
+        "model": "gpt-image-1-mini",
+        "taste": "photo",
+        "mode": "image"
+      },
+      "sentences": []
+    },
+    {
+      "n": 2,
+      "type": "chapter",
+      "title": "呼吸を整える基本",
+      "image": null,
+      "chapterNo": 1,
+      "sentences": []
+    },
+    {
+      "n": 3,
+      "type": "content",
+      "kicker": "WHY BREATH",
+      "title": "呼吸に意識を向けることが、気持ちの切替になる",
+      "blocks": [
+        {
+          "kind": "cards",
+          "text": null,
+          "label": null,
+          "tone": null,
+          "line": null,
+          "items": [
+            {
+              "heading": "予定外の仕事・進まない作業",
+              "body": "緊張やいら立ちで集中しにくくなることがある",
+              "label": null,
+              "icon": "annoyed",
+              "tone": "warn",
+              "line": 1
+            },
+            {
+              "heading": "呼吸に意識を向ける",
+              "body": "気持ちを切り替えるきっかけになる",
+              "label": null,
+              "icon": "heart",
+              "tone": null,
+              "line": 2
+            }
+          ]
+        },
+        {
+          "kind": "strip",
+          "text": "苦しさを感じたら止めて、自分のペースで進める",
+          "label": null,
+          "tone": "good",
+          "line": 4,
+          "items": null
+        }
+      ],
+      "image": {
+        "scene": "人のいない職場の自席を少し高い位置から捉える。机には着信中の電話と、予定外の仕事を示すメモ、途中の書類が置かれている",
+        "aspect": "tall",
+        "icon": "clipboard-list",
+        "line": null,
+        "motion": null,
+        "file": "images/slide03.jpg",
+        "prompt": "Photorealistic photograph, as if taken with a full-frame camera and a 35mm lens. Real people with natural skin texture and natural expressions in a calm Japanese office. Soft natural daylight, shallow depth of field, muted true-to-life colors, candid documentary style. Not an illustration, not a drawing, not 3D render, not anime.\nScene: 人のいない職場の自席を少し高い位置から捉える。机には着信中の電話と、予定外の仕事を示すメモ、途中の書類が置かれている\nSetting: a Japanese workplace. People show clear, warm, natural facial expressions that fit the scene (friendly smiles, nodding, relieved, encouraging, or a slightly troubled look when the scene calls for it); never blank, stiff or expressionless faces. No text, letters, numbers, logos, signs or symbols anywhere in the image. Do not depict real people, celebrities or brands. Do not portray disability, age, gender or any attribute in a stereotypical way. Natural, true-to-life colors; do not tint the image toward any theme color. Leave some quiet space around the subjects; no frames or borders.",
+        "model": "gpt-image-1-mini",
+        "taste": "photo",
+        "mode": "image"
+      },
+      "sentences": [
+        "仕事中、予定外の仕事を頼まれたり、作業が思うように進まなかったりすると、緊張やいら立ちで集中しにくくなることがあります。",
+        "そんなとき、呼吸に意識を向けることが、気持ちを切り替えるきっかけになります。",
+        "この動画では、呼吸のポイントを確認し、姿勢を整えてから実際に試します。",
+        "苦しさを感じたらいつでも止めて、ご自身のペースで進めてください。"
+      ]
+    },
+    {
+      "n": 4,
+      "type": "content",
+      "kicker": "SLOW EXHALE",
+      "title": "吸う形より、吐く息をゆっくり長く",
+      "blocks": [
+        {
+          "kind": "cards",
+          "text": null,
+          "label": null,
+          "tone": null,
+          "line": null,
+          "items": [
+            {
+              "heading": "決まりにこだわらない",
+              "body": "秒数や腹式呼吸の形に合わせなくてよい",
+              "label": null,
+              "icon": "heart",
+              "tone": null,
+              "line": 1
+            },
+            {
+              "heading": "吐く息を長く",
+              "body": "無理なく続くリズムで、ゆっくり吐く",
+              "label": null,
+              "icon": null,
+              "tone": "good",
+              "line": 3
+            }
+          ]
+        },
+        {
+          "kind": "strip",
+          "text": "緊張や疲れを息と一緒に手放すイメージ",
+          "label": null,
+          "tone": "good",
+          "line": 4,
+          "items": null
+        }
+      ],
+      "image": {
+        "scene": "職員が休憩スペースの椅子に座り、背にもたれて息を吐き始める直前。横から上半身を捉え、職員は穏やかな表情をしている",
+        "aspect": "tall",
+        "icon": null,
+        "line": null,
+        "motion": "8秒間、職員がゆっくり息を吐き、肩の力が少しずつ抜けていく。姿勢は保ち、カメラは動かさない",
+        "file": "images/slide04.jpg",
+        "prompt": "Photorealistic photograph, as if taken with a full-frame camera and a 35mm lens. Real people with natural skin texture and natural expressions in a calm Japanese office. Soft natural daylight, shallow depth of field, muted true-to-life colors, candid documentary style. Not an illustration, not a drawing, not 3D render, not anime.\nCharacters in this scene (keep their appearance consistent): 職員：30代、短い黒髪、淡い青の長袖シャツ、濃紺のスラックス. Draw only the people the scene mentions; do not add other characters.\nScene: 職員が休憩スペースの椅子に座り、背にもたれて息を吐き始める直前。横から上半身を捉え、職員は穏やかな表情をしている\nSetting: a Japanese workplace. People show clear, warm, natural facial expressions that fit the scene (friendly smiles, nodding, relieved, encouraging, or a slightly troubled look when the scene calls for it); never blank, stiff or expressionless faces. No text, letters, numbers, logos, signs or symbols anywhere in the image. Do not depict real people, celebrities or brands. Do not portray disability, age, gender or any attribute in a stereotypical way. Natural, true-to-life colors; do not tint the image toward any theme color. Leave some quiet space around the subjects; no frames or borders.",
+        "model": "gpt-image-1-mini",
+        "taste": "photo",
+        "mode": "image"
+      },
+      "sentences": [
+        "呼吸を整えるとき、決まった秒数や腹式呼吸の形にこだわる必要はありません。",
+        "まずは、無理なく自然に続けられるリズムを見つけましょう。",
+        "特に意識したいのは、吸うことよりも、吐く息をゆっくり長くすることです。",
+        "緊張や疲れを息と一緒に手放すようにイメージすると、次の呼吸へ移りやすくなります。"
+      ]
+    },
+    {
+      "n": 5,
+      "type": "chapter",
+      "title": "呼吸の実践",
+      "image": null,
+      "chapterNo": 2,
+      "sentences": []
+    },
+    {
+      "n": 6,
+      "type": "content",
+      "kicker": "GET READY",
+      "title": "楽な姿勢をつくると、呼吸に意識を向けやすい",
+      "blocks": [
+        {
+          "kind": "cards",
+          "text": null,
+          "label": null,
+          "tone": null,
+          "line": null,
+          "items": [
+            {
+              "heading": "背にもたれて座る",
+              "body": "両手を太ももの上に置く",
+              "label": null,
+              "icon": "armchair",
+              "tone": null,
+              "line": 1
+            },
+            {
+              "heading": "首や肩をゆるめる",
+              "body": "目は閉じても開けたままでもよい",
+              "label": null,
+              "icon": "accessibility",
+              "tone": "good",
+              "line": 3
+            }
+          ]
+        },
+        {
+          "kind": "strip",
+          "text": "準備ができたら、口からゆっくり息を吐く",
+          "label": null,
+          "tone": "good",
+          "line": 5,
+          "items": null
+        }
+      ],
+      "image": {
+        "scene": "職員が職場の自席で椅子の背にもたれ、両手を太ももに置いている。正面から全身を捉え、職員は安心した表情で首と肩の力を抜いている",
+        "aspect": "tall",
+        "icon": "armchair",
+        "line": null,
+        "motion": null,
+        "file": "images/slide06.jpg",
+        "prompt": "Photorealistic photograph, as if taken with a full-frame camera and a 35mm lens. Real people with natural skin texture and natural expressions in a calm Japanese office. Soft natural daylight, shallow depth of field, muted true-to-life colors, candid documentary style. Not an illustration, not a drawing, not 3D render, not anime.\nCharacters in this scene (keep their appearance consistent): 職員：30代、短い黒髪、淡い青の長袖シャツ、濃紺のスラックス. Draw only the people the scene mentions; do not add other characters.\nScene: 職員が職場の自席で椅子の背にもたれ、両手を太ももに置いている。正面から全身を捉え、職員は安心した表情で首と肩の力を抜いている\nSetting: a Japanese workplace. People show clear, warm, natural facial expressions that fit the scene (friendly smiles, nodding, relieved, encouraging, or a slightly troubled look when the scene calls for it); never blank, stiff or expressionless faces. No text, letters, numbers, logos, signs or symbols anywhere in the image. Do not depict real people, celebrities or brands. Do not portray disability, age, gender or any attribute in a stereotypical way. Natural, true-to-life colors; do not tint the image toward any theme color. Leave some quiet space around the subjects; no frames or borders.",
+        "model": "gpt-image-1-mini",
+        "taste": "photo",
+        "mode": "image"
+      },
+      "sentences": [
+        "仕事の合間に呼吸を整えたいときは、まず、落ち着いて座れる姿勢をつくります。",
+        "椅子の背にもたれ、両手を太ももの上に置きましょう。",
+        "首や肩の力を抜き、目は閉じても、開けたままでもかまいません。",
+        "姿勢を楽にすると、呼吸に意識を向けやすくなります。",
+        "準備ができたら、口からゆっくり息を吐き出します。"
+      ]
+    },
+    {
+      "n": 7,
+      "type": "content",
+      "kicker": "BREATHE",
+      "title": "自然なペースで吸い、細く長く吐く",
+      "blocks": [
+        {
+          "kind": "cards",
+          "text": null,
+          "label": null,
+          "tone": null,
+          "line": null,
+          "items": [
+            {
+              "heading": "鼻からゆっくり吸う",
+              "body": "胸やお腹の動きを感じ、分からなくても大丈夫",
+              "label": null,
+              "icon": null,
+              "tone": null,
+              "line": 1
+            },
+            {
+              "heading": "口から細く吐く",
+              "body": "息を止めず、気持ちを手放すイメージ",
+              "label": null,
+              "icon": null,
+              "tone": "good",
+              "line": 3
+            }
+          ]
+        },
+        {
+          "kind": "strip",
+          "text": "ふらつきや苦しさがあれば中断し、いつもの呼吸に戻る",
+          "label": null,
+          "tone": "warn",
+          "line": 6,
+          "items": null
+        }
+      ],
+      "image": {
+        "scene": "職員が静かな会議室の椅子に座り、横顔で胸元に片手を添えて呼吸している。目をやわらかく開け、落ち着いた表情をしている。胸から顔までの近めの構図",
+        "aspect": "tall",
+        "icon": null,
+        "line": null,
+        "motion": "8秒間、職員がゆっくり鼻から吸い、口から細く長く吐く。胸元の手が小さく動き、表情が穏やかに保たれる。カメラは動かさない",
+        "file": "images/slide07.jpg",
+        "prompt": "Photorealistic photograph, as if taken with a full-frame camera and a 35mm lens. Real people with natural skin texture and natural expressions in a calm Japanese office. Soft natural daylight, shallow depth of field, muted true-to-life colors, candid documentary style. Not an illustration, not a drawing, not 3D render, not anime.\nCharacters in this scene (keep their appearance consistent): 職員：30代、短い黒髪、淡い青の長袖シャツ、濃紺のスラックス. Draw only the people the scene mentions; do not add other characters.\nScene: 職員が静かな会議室の椅子に座り、横顔で胸元に片手を添えて呼吸している。目をやわらかく開け、落ち着いた表情をしている。胸から顔までの近めの構図\nSetting: a Japanese workplace. People show clear, warm, natural facial expressions that fit the scene (friendly smiles, nodding, relieved, encouraging, or a slightly troubled look when the scene calls for it); never blank, stiff or expressionless faces. No text, letters, numbers, logos, signs or symbols anywhere in the image. Do not depict real people, celebrities or brands. Do not portray disability, age, gender or any attribute in a stereotypical way. Natural, true-to-life colors; do not tint the image toward any theme color. Leave some quiet space around the subjects; no frames or borders.",
+        "model": "gpt-image-1-mini",
+        "taste": "photo",
+        "mode": "image"
+      },
+      "sentences": [
+        "息を吐いたら、鼻からゆっくり吸い、胸やお腹のどちらかの動きを感じてみましょう。",
+        "動きが分かりにくくても、そのままでかまいません。",
+        "吸ったあと、無理に息を止めず、口から細く長く吐きます。",
+        "自然に少し間が空く場合も、そのままでかまいません。",
+        "緊張や疲れ、不安が、吐く息とともに外へ出ていくように思い描きながら、ご自身にとって自然なペースで続けます。",
+        "ふらつきや苦しさを感じたら、すぐに中断して、いつもの呼吸に戻しましょう。"
+      ]
+    },
+    {
+      "n": 8,
+      "type": "chapter",
+      "title": "呼吸後の整え方",
+      "image": null,
+      "chapterNo": 3,
+      "sentences": []
+    },
+    {
+      "n": 9,
+      "type": "content",
+      "kicker": "AFTER BREATH",
+      "title": "動きを整えたら、次の休憩に自分のペースで試す",
+      "blocks": [
+        {
+          "kind": "cards",
+          "text": null,
+          "label": null,
+          "tone": null,
+          "line": null,
+          "items": [
+            {
+              "heading": "ゆっくり体を動かす",
+              "body": "目を開け、手や肘、腕を動かす。痛みがあれば省略",
+              "label": null,
+              "icon": "accessibility",
+              "tone": null,
+              "line": 1
+            },
+            {
+              "heading": "呼吸の3つのポイント",
+              "body": "自然なリズム、吐く息、気持ちを手放すイメージ",
+              "label": null,
+              "icon": "list-checks",
+              "tone": "good",
+              "line": 5
+            }
+          ]
+        },
+        {
+          "kind": "action",
+          "text": "次の休憩に数回試し、自分に合う方法を探す",
+          "label": "NEXT ACTION",
+          "tone": "good",
+          "line": 6,
+          "items": null
+        }
+      ],
+      "image": {
+        "scene": "職員が職場の休憩スペースで立ち、無理のない範囲で両腕を上に伸ばしている。少し離れた位置から全身を捉え、職員はほっとした笑顔を浮かべている",
+        "aspect": "tall",
+        "icon": "accessibility",
+        "line": null,
+        "motion": null,
+        "file": "images/slide09.jpg",
+        "prompt": "Photorealistic photograph, as if taken with a full-frame camera and a 35mm lens. Real people with natural skin texture and natural expressions in a calm Japanese office. Soft natural daylight, shallow depth of field, muted true-to-life colors, candid documentary style. Not an illustration, not a drawing, not 3D render, not anime.\nCharacters in this scene (keep their appearance consistent): 職員：30代、短い黒髪、淡い青の長袖シャツ、濃紺のスラックス. Draw only the people the scene mentions; do not add other characters.\nScene: 職員が職場の休憩スペースで立ち、無理のない範囲で両腕を上に伸ばしている。少し離れた位置から全身を捉え、職員はほっとした笑顔を浮かべている\nSetting: a Japanese workplace. People show clear, warm, natural facial expressions that fit the scene (friendly smiles, nodding, relieved, encouraging, or a slightly troubled look when the scene calls for it); never blank, stiff or expressionless faces. No text, letters, numbers, logos, signs or symbols anywhere in the image. Do not depict real people, celebrities or brands. Do not portray disability, age, gender or any attribute in a stereotypical way. Natural, true-to-life colors; do not tint the image toward any theme color. Leave some quiet space around the subjects; no frames or borders.",
+        "model": "gpt-image-1-mini",
+        "taste": "photo",
+        "mode": "image"
+      },
+      "sentences": [
+        "呼吸を終えたら、急に立ち上がらず、ゆっくり目を開けます。",
+        "できそうであれば、両手を前に伸ばして、グー、パーと動かしたり、肘を曲げ伸ばししたりします。",
+        "最後に、腕を動かせる範囲で上へ伸ばします。",
+        "動かしにくさや痛みがある場合は、この動きは省略してかまいません。",
+        "覚えておきたいのは、自然なリズムで呼吸すること、吐く息に意識を向けること、気持ちを息とともに手放すようにイメージすることです。",
+        "次の休憩時間に、まずは数回試してみてください。",
+        "うまくできたかを気にしすぎず、自分に合う方法を見つけていきましょう。",
+        "この動画は以上となります。",
+        "ご視聴ありがとうございました。"
+      ]
+    }
+  ],
+  "telopSafe": true,
+  "source": "C:\\Users\\user\\Desktop\\manebi再構築版動画\\04.心が落ち着く呼吸法\\01.こころが落ち着く呼吸法-ja-JP_完成台本.txt",
+  "theme": "dynamic-charcoal"
+}

@@ -1,0 +1,33 @@
+{
+  "name": "ダイナミック（ロイヤルブルー×アンバー）",
+  "style": "dynamic",
+  "imageTaste": "photo",
+  "font": "\"Yu Gothic UI\",\"Yu Gothic\",\"Meiryo\",sans-serif",
+  "radius": 6,
+  "shadow": "0 10px 26px rgba(22,44,102,.10)",
+  "colors": {
+    "ink": "#132557",
+    "muted": "#566282",
+    "muted2": "#bec4d4",
+    "accent": "#c46f0a",
+    "accentSoft": "#f7ebdd",
+    "accent2": "#162c66",
+    "accent2Soft": "#e3e6ed",
+    "neutralSoft": "#eaecf1",
+    "line": "#d0d5e0",
+    "card": "#ffffff",
+    "bg1": "#f1f2f6",
+    "bg2": "#eaecf1",
+    "titleBg1": "#162c66",
+    "titleBg2": "#162c66",
+    "titleBg3": "#2d4175",
+    "chapterNo": "#50618c",
+    "good": "#162c66",
+    "goodSoft": "#e3e6ed",
+    "goodLine": "#bec4d4",
+    "warn": "#b86809",
+    "warnSoft": "#f7ebdd",
+    "warnLine": "#e9c8a2",
+    "navy": "#162c66"
+  }
+}

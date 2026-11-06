@@ -1,0 +1,118 @@
+"""ツール全体のマニュアル用スクリーンショット（開くだけ・費用のかかるボタンは押さない）。"""
+import re
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+URL = "http://127.0.0.1:8786/?t=devpreview"
+PROJ = r"C:\Users\user\Desktop\紙芝居テスト\000_インバスケット_ケーキ屋_後編（デモ用）"
+OUT = Path(r"C:\Users\user\Desktop\ClaudeCode\script_pipeline_modifier\studio_web\manual\img")
+MARK_JS = (Path(__file__).parent / "shots_subtitle.py").read_text(encoding="utf-8").split('MARK_JS = """')[1].split('"""')[0]
+
+
+def shot(page, name, clip_sel=None, pad=12):
+    path = OUT / f"{name}.png"
+    if clip_sel:
+        box = page.locator(clip_sel).first.bounding_box()
+        vw = page.viewport_size
+        x, y = max(0, box["x"] - pad), max(0, box["y"] - pad)
+        page.screenshot(path=str(path), clip={"x": x, "y": y, "width": min(vw["width"] - x, box["width"] + pad * 2),
+                                              "height": min(vw["height"] - y, box["height"] + pad * 2)})
+    else:
+        page.screenshot(path=str(path))
+    page.evaluate("__clear()")
+    print("shot", name)
+
+
+def marks(page, items):
+    """items: [(selector, 番号, 余白)]"""
+    for sel, n, pad in items:
+        ok = page.evaluate("([s, n, p]) => __mark(s, n, p)", [sel, n, pad])
+        if not ok:
+            print("  ! no element", sel)
+
+
+def tab(page, t):
+    page.click(f'[data-tab="{t}"]')
+    page.wait_for_timeout(1500)
+    page.evaluate("document.getElementById('main').scrollTop = 0; document.querySelector('.work-main') && (document.querySelector('.work-main').scrollTop = 0)")
+    page.wait_for_timeout(300)
+
+
+with sync_playwright() as p:
+    b = p.chromium.launch(channel="msedge")
+    page = b.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=1.25)
+    page.on("dialog", lambda d: d.dismiss())
+    page.goto(URL)
+    page.wait_for_timeout(1500)
+    # メンバー（料金を見せない人）の表示にする：画面の表示だけ。設定・メンバー登録は変えない
+    page.evaluate("() => { ST.serverMode = true; ST.role = 'member'; ST.user = 'メンバー'; document.getElementById('btnBulk').hidden = true; renderServer(); }")
+    page.add_script_tag(content=MARK_JS)
+
+    # 0. 起動した直後（動画フォルダを選ぶ前）
+    marks(page, [("#sidebar", "1", 0), ("#main", "2", -6)])
+    shot(page, "g00_start")
+
+    page.evaluate("p => openProject(p)", PROJ)
+    page.wait_for_timeout(2000)
+    page.add_script_tag(content=MARK_JS)
+
+    # 1. 全体の画面
+    tab(page, "1")
+    marks(page, [(".rail", "1", 0), ("#sidebar", "2", 0), (".proj-head", "3", 2), ("#tabs", "4", 2),
+                 (".work-main", "5", 2), ("#workSide", "6", 2)])
+    shot(page, "g01_overview")
+
+    # 2. 上の帯（段階・流れ）
+    marks(page, [("#flowBar", None, 2)])
+    shot(page, "g02_flow", ".proj-head", 10)
+
+    # 3. 台本作成
+    marks(page, [("#selTranscript", "1", 2), ("#btnScript", "2", 2), ("#btnAll", "3", 2), ("#scriptList", "4", 2)])
+    shot(page, "g03_script")
+
+    # 4. 音声
+    tab(page, "v")
+    page.wait_for_timeout(2500)
+    marks(page, [("#ttsScript", "1", 2), ("#ttsSetBox > summary", "2", 2), ("#ttsDictBox > summary", "3", 2),
+                 ("#btnTts", "4", 2), ("#btnReadCheck", "5", 2), ("#ttsItems", "6", 2)])
+    shot(page, "g04_tts")
+
+    # 5. スライド作成
+    tab(page, "2")
+    page.wait_for_timeout(1500)
+    marks(page, [("#selScript", "1", 2), ("#selTheme", "2", 2), ("#selTaste", "3", 2), ("#imgBox", "4", 2),
+                 ("#btnSlides", "5", 2), ("#slideList", "6", 2)])
+    shot(page, "g05_slides")
+
+    # 6. html2video
+    tab(page, "3")
+    page.wait_for_timeout(6000)
+    marks(page, [("#selSlideHtml", "1", 2), ("#selTimeline", "2", 2), ("#h2vCheck", "3", 2), ("#frH2V", "4", 2)])
+    shot(page, "g06_h2v")
+
+    # 7. SkitScope
+    tab(page, "4")
+    page.wait_for_timeout(6000)
+    marks(page, [("#selDialogue", "1", 2), ("#frSkit", "2", 2)])
+    shot(page, "g07_skit")
+
+    # 8. 仕上げ（素材のそろい具合）
+    tab(page, "5")
+    page.wait_for_timeout(1500)
+    marks(page, [("#finTimeline", "1", 4), ("#finTelop", "2", 4), ("#finSlides", "3", 2), ("#finDialogues", "4", 2)])
+    shot(page, "g08_ready", "article.card.ready", 14)
+
+    # 9. 右の欄（次にやること・状態）
+    marks(page, [("#nextCard", "1", 2), ("#stateBox", "2", 2)])
+    shot(page, "g09_side", "#workSide", 10)
+
+    # 10. 動画の一覧
+    page.click("#btnOverview")
+    page.wait_for_timeout(2500)
+    shot(page, "g10_list")
+    page.keyboard.press("Escape")
+    page.evaluate("closeModal && closeModal()")
+    page.wait_for_timeout(500)
+
+    b.close()
+print("done")

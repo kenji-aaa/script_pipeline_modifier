@@ -1,0 +1,74 @@
+/* 字幕（テロップ）の確認・調整の画面 */
+/* 同梱フォント（assets/fonts、OFL）：PC に入っていなくてもプレビューで焼き込みと同じ字形にする */
+@font-face{font-family:"LINE Seed JP";font-weight:400;src:url("/fonts/LINESeedJP/LINESeedJP-Regular.ttf") format("truetype")}
+@font-face{font-family:"LINE Seed JP";font-weight:700;src:url("/fonts/LINESeedJP/LINESeedJP-Bold.ttf") format("truetype")}
+@font-face{font-family:"LINE Seed JP ExtraBold";font-weight:400 700;src:url("/fonts/LINESeedJP/LINESeedJP-ExtraBold.ttf") format("truetype")}
+.te{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;font-size:15px}
+.te[hidden]{display:none}
+.te-head{display:flex;align-items:center;gap:12px;padding:10px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
+.te-head h2{margin:0;font-size:17px;color:var(--accent)}
+.te-head .sp{flex:1}
+.te-state{font-size:13px;color:var(--muted)}
+.te-state.warn{color:var(--warn)}
+.te-body{flex:1;display:flex;gap:16px;padding:14px 18px;min-height:0}
+.te-left{flex:1.5;min-width:0;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.te-right{flex:1;min-width:340px;display:flex;flex-direction:column;min-height:0}
+.te-stage{position:relative;width:100%;aspect-ratio:16/9;background:#111;border-radius:10px;overflow:hidden;flex:none}
+.te-stage video{position:absolute;inset:0;width:100%;height:100%;display:block}
+.te-stage .te-novideo{position:absolute;inset:0;display:grid;place-items:center;color:#ddd;padding:30px;text-align:center;line-height:1.8}
+.te-cap{position:absolute;left:0;right:0;text-align:center;pointer-events:none;white-space:pre}
+.te-cap span{-webkit-box-decoration-break:clone;box-decoration-break:clone;paint-order:stroke fill}
+.te-panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.te-panel h4{width:100%;margin:0 0 2px;font-size:13px;color:var(--muted);font-weight:600}
+.te-panel .note{font-size:12px;color:var(--muted)}
+.te-panel label{display:inline-flex;align-items:center;gap:6px;font-size:14px}
+.te-panel input[type=range]{width:120px}
+.te-panel input[type=color]{width:40px;height:30px;padding:0;border:1px solid var(--line);border-radius:6px;background:#fff}
+.te-time{font-variant-numeric:tabular-nums;font-size:15px;min-width:120px}
+.te-big{font-size:16px;padding:8px 18px}
+.te-list{flex:1;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.te-row{padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;border-left:4px solid transparent}
+.te-row:hover{background:#f7f9fb}
+.te-row.now{border-left-color:var(--accent);background:var(--accent-soft)}
+.te-row.sel{background:#fffbe8;border-left-color:var(--warn)}
+.te-row .top{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.te-row .top b{color:var(--ink);font-size:13px}
+.te-row textarea{width:100%;margin-top:4px;font-size:15px;resize:vertical;line-height:1.5}
+.te-row .issue{font-size:12px;color:var(--warn);margin-top:3px}
+.te-ctl{display:none;margin-top:6px;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px}
+.te-row.sel .te-ctl{display:flex}
+.te-ctl .grp{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:#fff}
+.te-ctl button{padding:4px 10px;font-size:13px}
+.te-foot{display:flex;align-items:center;gap:12px;padding:10px 18px;background:var(--panel);border-top:1px solid var(--line)}
+.te-foot .sp{flex:1}
+.te-dirty{color:var(--warn);font-weight:600;font-size:14px}
+.te-job{font-size:13px;color:var(--muted);max-width:50vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #f5c400;outline-offset:1px}
+.te-stage video[hidden],.te-panel label[hidden],.te-head select[hidden]{display:none}
+/* BGM 欄 */
+.te-bgmrow{display:flex !important;width:100%;gap:8px;align-items:center;margin:2px 0}
+.te-bgmrow .lb{width:150px;flex:none;font-size:13px}
+.te-bgmrow .note{width:110px;flex:none}
+.te-bgmrow select{flex:1;min-width:0}
+.te-bgmnow{width:100%;font-size:13px;color:var(--muted)}
+.te-bgmnow.warn{color:var(--warn);font-weight:600}
+[data-bgmonly][hidden]{display:none !important}
+/* 書き出した動画を見る */
+.te-viewer{position:absolute;inset:0;z-index:5;background:rgba(10,20,30,.6);display:grid;place-items:center}
+.te-viewer[hidden]{display:none}
+.te-viewer-box{background:var(--panel);border-radius:12px;padding:10px 14px 14px;width:min(1280px,94vw)}
+.te-viewer-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.te-viewer-head .sp{flex:1}
+.te-viewer video{width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;display:block;max-height:78vh}
+.watch-video{width:100%;aspect-ratio:16/9;max-height:76vh;background:#000;border-radius:8px;display:block}
+.te-help{display:inline-block;padding:6px 12px;border:1px solid var(--line);border-radius:8px;color:var(--accent);font-weight:600;text-decoration:none;white-space:nowrap;background:#fff}
+.te-help:hover{background:var(--accent-soft)}
+/* 使い方の引き出し（help.js） */
+.help-drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,92vw);z-index:90;background:var(--panel);border-left:1px solid var(--line);box-shadow:-12px 0 30px rgba(20,30,40,.18);display:flex;flex-direction:column}
+.help-drawer[hidden]{display:none}
+.help-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.help-head b{color:var(--accent)}
+.help-head select{max-width:180px}
+.help-head .sp{flex:1}
+.help-head a{font-size:13px;color:var(--accent);white-space:nowrap}
+.help-drawer iframe{flex:1;width:100%;border:0;background:#f6f8fa}

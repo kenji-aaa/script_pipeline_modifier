@@ -1,0 +1,31 @@
+{
+  "name": "ライト・ティール",
+  "imageTaste": "illustration",
+  "font": "\"Yu Gothic UI\",\"Yu Gothic\",\"Meiryo\",sans-serif",
+  "radius": 28,
+  "shadow": "0 14px 34px rgba(30,80,90,.08)",
+  "colors": {
+    "ink": "#17324d",
+    "muted": "#5d7386",
+    "muted2": "#b9c7d3",
+    "accent": "#147a78",
+    "accentSoft": "#e3f4f1",
+    "accent2": "#2d73c8",
+    "accent2Soft": "#e8f2fd",
+    "neutralSoft": "#eef2f6",
+    "line": "#d8e4ea",
+    "card": "#ffffff",
+    "bg1": "#fbfdfd",
+    "bg2": "#eef6f6",
+    "titleBg1": "#f7fcfc",
+    "titleBg2": "#e6f4f3",
+    "titleBg3": "#e9f2fd",
+    "chapterNo": "#bfe0dc",
+    "good": "#2f7d5f",
+    "goodSoft": "#e8f5ef",
+    "goodLine": "#c8e5d8",
+    "warn": "#b8681a",
+    "warnSoft": "#fff5e8",
+    "warnLine": "#f1d6b5"
+  }
+}

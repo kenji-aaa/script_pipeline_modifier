@@ -1,0 +1,29 @@
+/* 紙芝居スタジオの中の html2video：並びはそのまま、色・文字・角丸・ボタンだけスタジオに合わせる */
+body{font-family:"Segoe UI Variable Text","Segoe UI","Yu Gothic UI","Meiryo",system-ui,sans-serif;background:#f5f6f8;color:#111827;-webkit-font-smoothing:antialiased}
+.panel{border:1px solid #e6e8ec;border-radius:14px;box-shadow:0 1px 3px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04)}
+.panel h2,body.in-studio .panel h2{color:#111827;font-size:14px;font-weight:700}
+label{color:#475569;font-weight:600;font-size:12.5px}
+.hint,details summary{color:#64748b}
+input[type=text],input[type=number],.opt-select{border:1px solid #d6dae0;border-radius:10px;font-size:13.5px;
+  box-shadow:0 1px 2px rgba(16,24,40,.05);transition:border-color .15s,box-shadow .15s}
+input[type=text]:focus,input[type=number]:focus,.opt-select:focus{outline:none;border-color:#0f766e;box-shadow:0 0 0 3px rgba(15,118,110,.22)}
+button{background:#0f766e;border-radius:10px;padding:10px 22px;font-size:14px;box-shadow:0 1px 2px rgba(16,24,40,.08);transition:background .15s}
+button:hover{background:#0b5e58}
+button:disabled{background:#cbd5e1}
+button.small{background:#fff;color:#111827;border:1px solid #d6dae0;border-radius:8px;font-weight:500}
+button.small:hover{background:#f9fafb}
+button.small:disabled{background:#f1f5f9;color:#94a3b8}
+button.secondary{background:#fff;color:#b45309;border:1px solid #f6d7a7}
+button.toggle.on{outline-color:#0f766e}
+.progress-wrap{background:#e5e7eb}
+.progress-bar{background:linear-gradient(90deg,#14b8a6,#0f766e)}
+#stageWrap{border-color:#e6e8ec;background:#eef0f3;border-radius:12px}
+#elementToolbar{background:#0f172a;border-radius:12px}
+#elementToolbar button{background:#1e293b}
+#elementToolbar button:hover{background:#334155}
+#elementToolbar input[type=number],#elementToolbar select{border-color:#475569}
+#slideNav span,#transitionNav span{color:#334155}
+#log{background:#0f172a;color:#cbd5e1}
+#exportOverlay{background:rgba(15,23,42,.84)}
+#exportOverlay .bar i{background:#14b8a6}
+video{border-radius:12px}

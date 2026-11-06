@@ -1,0 +1,45 @@
+# 依存関係
+node_modules/
+# ビルド成果物・配布物
+dist/
+dist-ssr/
+build/
+out/
+release/
+target/
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+*.blockmap
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+# ログ・キャッシュ・環境変数
+*.log
+.cache/
+.env
+*.local
+# エディタ / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+# キー・合言葉・この PC だけの設定（リポジトリに入れない）
+*_key.txt
+api_key.txt
+openai_key.txt
+custom_key.txt
+gateway_token*.txt
+settings.json
+.studio_session.json
+# 作業で増えるもの
+cache/
+output/
+input/
+.pytest_cache/
+*.jsonl

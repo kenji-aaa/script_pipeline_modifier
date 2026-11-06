@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>紙芝居スタジオ モディファイア版</title>
+<link rel="stylesheet" href="/static/studio.css">
+<link rel="stylesheet" href="/static/telop_edit.css">
+</head>
+<body>
+<nav class="rail" aria-label="スタジオのメニュー">
+  <div class="rail-logo" title="紙芝居スタジオ モディファイア版"></div>
+  <button class="rail-btn on" id="railHome" data-tip="動画"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4-2.5z" fill="currentColor"/></svg></button>
+  <button class="rail-btn" id="btnOverview" data-tip="動画の一覧"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+  <button class="rail-btn" id="btnProgress" data-tip="進行状況"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></button>
+  <button class="rail-btn" id="railCost" data-tip="費用" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M9 9l3 4 3-4M12 13v4M9.5 14h5"/></svg></button>
+  <button class="rail-btn" id="btnTastes" data-tip="画像テイスト"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg></button>
+  <div class="rail-grow"></div>
+  <button class="rail-btn" id="railHelp" data-tip="使い方"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg></button>
+  <button class="rail-btn" id="btnSettings" data-tip="設定"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
+  <div class="menu rail-me">
+    <button class="rail-avatar menu-btn" id="btnMe" title="自分・費用・使っている AI">管</button>
+    <div class="menu-list" role="menu">
+      <div class="server-info" id="serverInfo" hidden></div>
+      <button class="menu-item cost" id="btnCostMonth" title="API の費用の内訳（管理者だけ）">今月 —</button>
+      <div class="menu-note conn" id="connInfo"></div>
+    </div>
+  </div>
+</nav>
+
+<div class="layout">
+  <!-- 左：動画フォルダ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="side-resize" id="sideResize" title="ドラッグで幅を変える（ダブルクリックで元の幅）"></div>
+    <div class="root-pick">
+      <select id="rootSel" title="見るフォルダ（一覧の起点）"></select>
+      <button class="ghost small" id="btnPickRoot" title="Windows のフォルダ選択で選ぶ">フォルダを選ぶ…</button>
+    </div>
+    <div class="side-tools">
+      <label class="hide-skip"><input type="checkbox" id="chkHideSkip"> 対応不要を隠す <span id="skipCount"></span></label>
+      <button class="ghost small" id="btnBulk" hidden title="チェックを入れたものをまとめて対応不要にする（管理者）">まとめて選ぶ</button>
+    </div>
+    <div class="bulk-bar" id="bulkBar" hidden>
+      <span id="bulkCount">0件</span>
+      <button class="small" id="bulkSkip">対応不要にする</button>
+      <button class="ghost small" id="bulkUnskip">外す</button>
+      <button class="ghost small" id="bulkAll" title="いま表示しているものを全部選ぶ">全部</button>
+      <button class="ghost small" id="bulkEnd">やめる</button>
+    </div>
+    <div class="side-head">
+      <button class="icon-btn" id="btnUp" title="ひとつ上へ">↑</button>
+      <div class="crumb" id="crumb"></div>
+      <button class="icon-btn" id="btnNewFolder" title="ここに新しい動画フォルダを作る">＋</button>
+    </div>
+    <ul class="folders" id="folders"></ul>
+    <p class="hint">● は台本や docx がある動画フォルダ</p>
+  </aside>
+
+  <!-- 右：工程 -->
+  <main class="main" id="main">
+    <section id="empty" class="empty">
+      <h2>動画フォルダを選んでください</h2>
+      <p>左の一覧から、docx（トランスクリプト）や完成台本が入っているフォルダを選ぶと、<br>
+        台本 → 音声 → スライド → 動画化 → 仕上げ をここで進められます。</p>
+      <p class="note" id="emptyRoot"></p>
+      <div class="row" style="justify-content:center"><button id="btnPickRoot2">見るフォルダを選ぶ…</button>
+        <a class="te-help" href="/static/manual/index.html" target="_blank" rel="noopener">？ 使い方</a></div>
+    </section>
+
+    <section id="projectView" hidden>
+
+      <div class="proj-head">
+        <div class="proj-title"><div class="top-crumb" id="topCrumb"></div><h1 id="projName"></h1></div>
+        <div class="proj-acts">
+          <a class="te-help" href="/static/manual/index.html" target="_blank" rel="noopener" title="スタジオ全体の使い方（別のタブで開きます）">？ 使い方</a>
+          <button class="text-btn" id="btnOpenFolder">フォルダを開く</button>
+          <button class="text-btn" id="btnAddFiles" title="docx・台本・音声などをこの動画フォルダに入れる">ファイルを入れる</button>
+          <input type="file" id="addFilesInput" multiple hidden accept=".docx,.txt,.md,.mp4,.mp3,.wav,.m4a,.srt,.json,.png,.jpg,.jpeg">
+          <div class="menu" id="projMenu">
+            <button class="ghost small menu-btn" title="ほかの操作">…</button>
+            <div class="menu-list" role="menu">
+              <button class="menu-item" id="btnRefresh">再読み込み</button>
+              <button class="menu-item cost" id="btnCostProj" title="この動画にかかった API の費用">この動画 —</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow-bar" id="flowBar"></div>
+      <nav class="tabs" id="tabs">
+        <button class="tab" data-tab="1"><span class="num">1</span>台本作成<span class="tmark" id="m1"></span><span class="tpart" id="tp-script"></span></button>
+        <button class="tab" data-tab="v"><span class="num">2</span>音声<span class="tmark" id="mv"></span><span class="tpart" id="tp-tts"></span></button>
+        <button class="tab" data-tab="2"><span class="num">3</span>スライド作成<span class="tmark" id="m2"></span><span class="tpart" id="tp-slides"></span></button>
+        <button class="tab" data-tab="3"><span class="num">4</span>html2video<span class="tmark" id="m3"></span><span class="tbusy" id="m3busy" hidden></span><span class="tpart" id="tp-h2v"></span></button>
+        <button class="tab" data-tab="4"><span class="num">5</span>SkitScope<span class="tmark" id="m4"></span><span class="tbusy" id="m4busy" hidden></span><span class="tpart" id="tp-skit"></span></button>
+        <button class="tab" data-tab="5"><span class="num">6</span>仕上げ<span class="tmark" id="m5"></span><span class="tpart" id="tp-finish"></span></button>
+        <span class="fold-name" id="foldName"></span>
+        <button class="ghost small fold-btn" id="btnFold" title="上の欄（動画名・段階・担当・引き継ぎ・ツールの設定）をたたんで、作業の画面を広くする">▲ たたむ</button>
+      </nav>
+      <div class="work-body">
+      <div class="work-main">
+
+      <!-- 1 台本作成 -->
+      <div class="pane" data-pane="1" hidden>
+        <h4 class="list-head redo-head">台本を作り直す・まとめる</h4>
+        <article class="card make-card">
+          <div class="row">
+            <label>トランスクリプト</label>
+            <select id="selTranscript"></select>
+          </div>
+          <div class="tinfo" id="tInfo"></div>
+          <div class="row">
+            <button id="btnScript">台本を作る</button>
+            <button class="ghost" id="btnAll">台本からスライドまで続けて作る</button>
+            <button class="ghost" id="btnMerge" title="同じ講座の複数のトランスクリプトを、1本の台本にまとめる">まとめて1本に…</button>
+            <span class="note">スライドの設定は「2 スライド作成」のものを使います</span>
+          </div>
+        </article>
+        <div class="next" id="next1" hidden></div>
+        <h4 class="list-head out-head">完成台本</h4>
+        <div class="list out-list" id="scriptList"></div>
+        <article class="card editor" id="scriptEditor" hidden></article>
+      </div>
+
+      <!-- 2 音声（MiniMax TTS） -->
+      <div class="pane" data-pane="v" hidden>
+        <article class="card">
+          <div class="row"><label>完成台本</label><select id="ttsScript"></select></div>
+          <div class="row"><label>音声のフォルダ名</label><input id="ttsName" style="flex:1;max-width:360px"></div>
+          <details id="ttsSetBox">
+            <summary class="note">声と間の設定</summary>
+            <p class="note" id="ttsWhere"></p>
+            <div class="form-grid" style="margin-top:10px">
+              <label>モデル</label><select id="ttsModel"></select>
+              <label>ナレーターの声</label><div class="row" style="margin:0"><select id="ttsVoice"></select>
+                <input id="ttsVoiceCustom" placeholder="声の ID（カスタム）" style="flex:1"></div>
+              <label>速さ・音量・高さ</label><div class="row" style="margin:0">
+                <span class="note">速さ</span><input type="number" id="ttsSpeed" step="0.05" min="0.5" max="2" style="width:70px">
+                <span class="note">音量</span><input type="number" id="ttsVol" step="0.1" min="0" max="2" style="width:70px">
+                <span class="note">高さ</span><input type="number" id="ttsPitch" step="1" min="-12" max="12" style="width:70px"></div>
+              <label>感情</label><select id="ttsEmotion"></select>
+              <label>文分割生成</label><label class="chk" style="color:var(--ink)"><input type="checkbox" id="ttsSplit">
+                文ごとに分けて作る（文に合わせた登場に必要。オフだとスライド1枚を1回で作る）</label>
+              <label>読みの確認</label><label class="chk" style="color:var(--ink)"><input type="checkbox" id="ttsAutoReadCheck">
+                作った音声の読みも自動で確認する（Gemini）</label>
+              <label>間（秒）</label><div class="row" style="margin:0">
+                <span class="note">文と文</span><input type="number" id="ttsSplitGap" step="0.05" min="0" max="2" style="width:70px">
+                <span class="note">対話の行</span><input type="number" id="ttsDlgGap" step="0.05" min="0" max="5" style="width:70px"></div>
+              <label>動画用（秒）</label><div class="row" style="margin:0">
+                <span class="note">頭の無音</span><input type="number" id="ttsLead" step="0.1" min="0" max="5" style="width:70px">
+                <span class="note">終わりの無音</span><input type="number" id="ttsTail" step="0.1" min="0" max="5" style="width:70px">
+                <span class="note">fps</span><input type="number" id="ttsFps" step="1" min="1" max="60" style="width:70px"></div>
+              <label>対話の話者</label><div id="ttsSpeakers"></div>
+            </div>
+            <div class="row" style="margin-top:10px"><button class="small" id="ttsSaveSet">設定を保存</button>
+              <span class="note">TTS UI のプロジェクトから読み込む：</span><select id="ttsMmxp" style="max-width:360px"></select>
+              <button class="ghost small" id="ttsImport">読み込む</button></div>
+          </details>
+          <details id="ttsDictBox">
+            <summary class="note" title="音声を作るときだけ置き換える。台本・スライドの文字は変わりません。全部の動画で共通">読み替え辞書</summary>
+            <p class="note">音声を作るときだけ置き換えます。台本・スライド・テロップの文字は変わりません。全部の動画で共通です。</p>
+            <div id="ttsDict" style="margin-top:8px"></div>
+            <div class="row"><button class="ghost small" id="ttsDictAdd">行を足す</button><button class="small" id="ttsDictSave">辞書を保存</button>
+              <span class="note">例：報連相 → ほうれんそう、1on1 → ワンオンワン。「。」は使えません</span></div>
+          </details>
+          <details id="ttsPauseBox">
+            <summary class="note" title="この言葉の前・後に間を入れる。音声を作るときだけ。全部の動画で共通">間の登録</summary>
+            <p class="note">この言葉の前・後に間を入れます。音声を作るときだけ。全部の動画で共通です。</p>
+            <div id="ttsPauses" style="margin-top:8px"></div>
+            <div class="row"><button class="ghost small" id="ttsPauseAdd">行を足す</button><button class="small" id="ttsPauseSave">間を保存</button>
+              <span class="note">例：「まずは」の後に0.3秒、「ポイントは」の後に0.5秒。言葉はそのまま探すので、「まずは」のように区切りまで書いてください（「まず」だと「まずは」の途中にも入ります）。入った所は各スライドの「読み」で見られます</span></div>
+          </details>
+          <p class="status-line" id="ttsCost"></p>
+          <div class="row act-row">
+            <button id="btnTts">音声を作る（まだの分・台本が変わった分）</button>
+            <button class="ghost small" id="btnReadCheck" title="できた音声を Gemini に聞かせて、読み間違い（一日＝いちにち／ついたち など）を探す">読みをチェック…</button>
+            <button class="ghost small" id="btnTtsSel">チェックした音声を作り直す</button>
+            <button class="text-btn" id="btnTtsExport" title="音声は作らず、動画用の timeline.json とつなげた音声だけ作り直す">動画用に書き出し直す</button>
+          </div>
+          <div class="rc-next" id="rcNext" hidden></div>
+        </article>
+        <h4 class="list-head">スライドごとの音声</h4>
+        <div class="list" id="ttsItems"></div>
+      </div>
+
+      <!-- 2 スライド作成 -->
+      <div class="pane" data-pane="2" hidden>
+        <h4 class="list-head redo-head">設定を変えてスライドを作り直す</h4>
+        <article class="card make-card">
+          <div class="row"><label>完成台本</label><select id="selScript"></select></div>
+          <div class="grid2">
+            <div class="row"><label>テーマ</label><select id="selTheme"></select>
+              <button class="ghost small" id="btnThemeSample" title="このテーマで作ったときの見本">見本</button>
+              <button class="ghost small" id="btnThemeGallery" title="全部のテーマの見本を並べて見る">テーマを見比べる</button></div>
+            <div class="row"><label>画像</label><select id="selTaste"></select></div>
+            <div class="row"><label>出力フォルダ名</label><input id="outName" placeholder="空欄なら「〇〇_スライド」"></div>
+          </div>
+          <div id="imgBox">
+            <div class="row checks">
+              <label>画像を入れる</label>
+              <label class="chk"><input type="radio" name="imgMode" value="auto" id="imgAuto"> AIにおまかせ（上限
+                <input type="number" id="numMax" min="0" style="width:64px"> 枚）</label>
+              <label class="chk"><input type="radio" name="imgMode" value="pick" id="imgPickMode"> スライドを選ぶ</label>
+              <button class="ghost small" id="btnVisualPlan" title="スライドごとに 画像／図解／文字 のどれで見せるかを AI が判定し、選択に入れます（テキストの AI 1回）">AIで見せ方を判定</button>
+              <span class="note" id="imgCount"></span>
+            </div>
+            <div class="pick-list" id="imgPick" hidden></div>
+          </div>
+          <div class="row checks">
+            <label class="chk"><input type="checkbox" id="chkTelop"> テロップ用に下を空ける</label>
+            <label class="chk"><input type="checkbox" id="chkReview"> 生成後に画像を確認する</label>
+          </div>
+          <div class="row"><button id="btnSlides">スライドを作る</button></div>
+        </article>
+        <div class="next" id="next2" hidden></div>
+        <h4 class="list-head out-head">できたスライド</h4>
+        <div class="list out-list" id="slideList"></div>
+        <div class="list" id="ttsList" hidden></div>
+      </div>
+
+      <!-- 3 html2video -->
+      <div class="pane tool-pane" data-pane="3" hidden>
+        <div class="tool-bar">
+          <label>スライド</label><select id="selSlideHtml"></select>
+          <label>timeline.json</label><select id="selTimeline"></select>
+          <button class="small" id="btnH2V">読み込み直す</button>
+          <span class="tool-status" id="h2vStatus"></span>
+          <span class="note" title="隠れている間は一時停止します">書き出し中は窓を最小化・裏に隠さない</span>
+          <button class="ghost small full-btn" title="ツールを画面いっぱいに広げる（もう一度押すか Esc で戻る）">⛶ 広げる</button>
+        </div>
+        <div class="tool-check" id="h2vCheck"></div>
+        <iframe id="frH2V" title="html2video"></iframe>
+      </div>
+
+      <!-- 4 SkitScope -->
+      <div class="pane tool-pane" data-pane="4" hidden>
+        <div class="tool-bar">
+          <label>対話シーン</label><select id="selDialogue"></select>
+          <button class="small" id="btnSkit">読み込み直す</button>
+          <span class="tool-status" id="skitStatus"></span>
+          <button class="ghost small full-btn" title="ツールを画面いっぱいに広げる（もう一度押すか Esc で戻る）">⛶ 広げる</button>
+        </div>
+        <div id="skitCheck" class="tool-check"></div>
+        <iframe id="frSkit" title="SkitScope"></iframe>
+      </div>
+
+      <!-- 5 仕上げ -->
+      <div class="pane" data-pane="5" hidden>
+        <article class="card ready">
+          <h3 class="card-title">素材のそろい具合</h3>
+          <div class="row"><label>音声（timeline）</label><span id="finTimeline" class="meta"></span></div>
+          <div class="row"><label>テロップ</label><span id="finTelop"></span>
+            <button class="ghost small" id="btnTelop"></button></div>
+          <div class="row"><label>スライドの動画</label><select id="finSlides"></select></div>
+          <div id="finSlidesNote"></div>
+          <div id="finDialogues"></div>
+          <p class="note">html2video・SkitScope で書き出した MP4 は、自動で「動画素材」に保存され、ここで選べます。</p>
+        </article>
+        <article class="card" style="margin-top:14px">
+          <h3 class="card-title">書き出す</h3>
+          <div class="row checks">
+            <label>書き出すもの</label>
+            <label class="chk"><input type="checkbox" id="finPremiere" checked> Premiere 用（XML ＋ テロップの SRT）</label>
+            <label class="chk"><input type="checkbox" id="finMp4"> 1本の MP4</label>
+            <label class="chk"><input type="checkbox" id="finBurn"> テロップ入りの MP4（Canva など向け）</label>
+          </div>
+          <div class="row checks"><label></label>
+            <label class="chk" title="動画フォルダに空の「（名前）.prproj」を置きます。開いたら「完成」の XML と SRT を読み込んでください。.prproj がもうあるときは作りません（編集済みを壊さないため）"><input type="checkbox" id="finPrproj"> Premiere プロジェクト（.prproj）も作る</label></div>
+          <div class="row checks"><label>声</label>
+            <span class="note">ナレーション・対話シーンの音量</span><input type="number" id="finNarGain" step="1" style="width:64px"><span class="note">dB</span></div>
+          <div class="row checks"><label>BGM</label>
+            <label class="chk"><input type="checkbox" id="finBgm"> 章ごとに BGM を付ける（最後のスライドは ED）</label>
+            <span class="note" title="どの曲も同じ大きさにそろえてから、声よりこれだけ小さくします">声より</span><input type="number" id="finBgmGain" step="1" min="0" style="width:64px"><span class="note">dB 小さく（曲ごとにそろえる）</span></div>
+          <details class="more">
+            <summary class="note">BGM の切り方・フェード</summary>
+            <div class="mini-grid">
+              <span>章の終わりで切る位置</span><span><input type="number" id="finBgmTrans" step="0.1" min="0" style="width:64px"> 秒前<small>（次の章扉の切り替えの長さ。html2video と同じにする）</small></span>
+              <span>フェードアウト</span><span><input type="number" id="finBgmFade" step="0.5" min="0" style="width:64px"> 秒</span>
+              <span>第2章以降のフェードイン</span><span><input type="number" id="finBgmFadeIn" step="0.5" min="0" style="width:64px"> 秒</span>
+            </div>
+          </details>
+          <div id="finBgmList" class="pick-list" hidden></div>
+          <div class="row"><label>ファイル名</label><input id="finName" style="flex:1;max-width:420px"></div>
+          <div class="row act-row"><button id="btnFinish">書き出す</button>
+            <span class="note">書き出し先：動画フォルダの「完成」。MP4 は数分かかります</span></div>
+          <details class="more">
+            <summary class="note">書き出したファイルの使い方</summary>
+            <div class="note" style="line-height:1.8">
+              <b>Premiere：</b>「ファイル → 読み込み」で XML を選ぶと、並べ終わったシーケンスで開きます。テロップは SRT を読み込んで、キャプションのトラックに置きます。<br>
+              <b>Canva など：</b>テロップ入りの MP4 をアップロードします。
+            </div>
+          </details>
+        </article>
+        <article class="card" style="margin-top:14px">
+          <h3 class="card-title">字幕（テロップ）の確認・調整</h3>
+          <div class="row act-row"><button id="btnTelopEdit">字幕を調整する</button>
+            <a class="te-help" href="/static/manual/subtitle.html" target="_blank" rel="noopener">？ 使い方</a>
+            <span class="note" id="telopEditNote">書き出した動画を再生しながら、声とテロップのタイミング・文字・フォントを直せます。直したら「テロップ入りで書き出す」で作り直します（Premiere は不要です）</span></div>
+        </article>
+        <h4 class="list-head">完成フォルダ</h4>
+        <div class="list" id="finList"></div>
+      </div>
+      </div>
+      <aside class="work-side" id="workSide">
+        <div class="side-card next-card" id="nextCard"></div>
+        <div class="side-card"><h4>この工程の担当</h4><div class="part-bar" id="partBar"></div></div>
+        <div class="side-card"><h4>この動画の状態</h4><div id="stateBox"></div></div>
+        <div class="side-card"><h4>素材の新しさ</h4><div id="freshBox"></div></div>
+        <div class="side-card"><h4>引き継ぎ</h4><div class="carry" id="carry"></div></div>
+      </aside>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 作業ログ -->
+<div class="logbar" id="logbar" hidden>
+  <div class="log-head">
+    <span id="jobTitle">作業</span><span class="job-status" id="jobStatus"></span>
+    <div class="spacer"></div>
+    <button class="ghost small" id="btnLogToggle">たたむ</button>
+  </div>
+  <pre class="log" id="log"></pre>
+</div>
+
+<!-- モーダル -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-box" id="modalBox">
+    <div class="modal-head"><h3 id="modalTitle"></h3><button class="icon-btn" id="modalClose">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<script src="/static/studio.js"></script>
+<script src="/static/telop_edit.js"></script>
+<script src="/static/help.js"></script>
+</body>
+</html>

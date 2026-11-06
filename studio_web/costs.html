@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>費用ダッシュボード</title>
+<style>
+  .viz-root{
+    color-scheme:light;
+    --surface-0:#f3f5f8; --surface-1:#fcfcfb; --line:#e3e6ea; --grid:#eceef1;
+    --text-primary:#1d2a3a; --text-secondary:#52514e; --text-muted:#7c7b76;
+    --accent:#147a78;
+    /* 種類の色（基本の色の1〜5番を固定の順で：テキスト・画像・動画・テロップ・音声） */
+    --series-1:#2a78d6; --series-2:#eb6834; --series-3:#1baf7a; --series-4:#eda100; --series-5:#e87ba4;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:where(:not([data-theme="light"])) .viz-root{
+      color-scheme:dark;
+      --surface-0:#121211; --surface-1:#1a1a19; --line:#33332f; --grid:#2a2a27;
+      --text-primary:#ffffff; --text-secondary:#c3c2b7; --text-muted:#8f8e86; --accent:#3fb3ae;
+      --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500; --series-5:#d55181;
+    }
+  }
+  :root[data-theme="dark"] .viz-root{
+    color-scheme:dark;
+    --surface-0:#121211; --surface-1:#1a1a19; --line:#33332f; --grid:#2a2a27;
+    --text-primary:#ffffff; --text-secondary:#c3c2b7; --text-muted:#8f8e86; --accent:#3fb3ae;
+    --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --series-4:#c98500; --series-5:#d55181;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--surface-0);font-family:"Yu Gothic UI","Yu Gothic","Meiryo",sans-serif;color:var(--text-primary)}
+  .viz-root{background:var(--surface-0);min-height:100vh;padding:18px 22px 40px}
+  h1{font-size:18px;margin:0 0 12px}
+  .filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface-1)}
+  .seg button{font:inherit;font-size:13px;border:0;background:transparent;color:var(--text-secondary);padding:6px 12px;cursor:pointer}
+  .seg button.on{background:var(--accent);color:#fff}
+  select{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface-1);color:var(--text-primary);max-width:340px}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px}
+  .tile{background:var(--surface-1);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .tile .k{font-size:12px;color:var(--text-secondary)}
+  .tile .v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+  .tile .s{font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums}
+  .grid2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}
+  @media (max-width:900px){.grid2{grid-template-columns:1fr}}
+  .card{background:var(--surface-1);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:14px;position:relative;min-width:0}
+  .card h2{font-size:14px;margin:0 0 2px}
+  .card .sub{font-size:12px;color:var(--text-muted);margin-bottom:8px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin:4px 0 6px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  svg{display:block;width:100%;overflow:visible}
+  .axis text{font-size:11px;fill:var(--text-muted)}
+  .grid line{stroke:var(--grid);stroke-width:1}
+  .baseline{stroke:var(--line);stroke-width:1}
+  .lbl{font-size:11px;fill:var(--text-secondary);font-variant-numeric:tabular-nums}
+  .name{font-size:12px;fill:var(--text-primary)}
+  .hit{fill:transparent;cursor:default}
+  .hit:hover + g rect, .col:hover rect.seg{opacity:.85}
+  .tip{position:fixed;pointer-events:none;background:var(--surface-1);border:1px solid var(--line);border-radius:8px;
+    box-shadow:0 6px 18px rgba(0,0,0,.15);padding:8px 10px;font-size:12px;color:var(--text-primary);display:none;z-index:9;min-width:160px}
+  .tip b{display:block;margin-bottom:4px}
+  .tip .row{display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums}
+  .tip .row i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;color:var(--text-primary)}
+  th{color:var(--text-secondary);font-weight:600}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .empty{color:var(--text-muted);font-size:13px;padding:30px 0;text-align:center}
+  .note{font-size:12px;color:var(--text-muted);line-height:1.7}
+  details summary{cursor:pointer;font-size:12px;color:var(--text-secondary);margin-top:6px}
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <h1>費用ダッシュボード</h1>
+  <div class="filters">
+    <div class="seg" id="range">
+      <button data-r="month" class="on">今月</button><button data-r="last">先月</button>
+      <button data-r="30">直近30日</button><button data-r="all">全期間</button>
+    </div>
+    <select id="proj"><option value="">すべての動画</option></select>
+    <span class="note" id="updated"></span>
+  </div>
+  <div class="tiles" id="tiles"></div>
+  <div class="card">
+    <h2>日ごとの費用</h2><div class="sub" id="daySub"></div>
+    <div class="legend" id="legend1"></div>
+    <div id="dayChart"></div>
+    <details><summary>表で見る</summary><div id="dayTable"></div></details>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>動画ごとの費用</h2><div class="sub">期間内。多い順（上位12本、残りは「その他」）</div>
+      <div class="legend" id="legend2"></div>
+      <div id="projChart"></div>
+    </div>
+    <div class="card">
+      <h2>モデルごと</h2><div class="sub">期間内</div>
+      <div id="modelTable"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>最近の作業</h2><div class="sub">期間内・新しい順（50件まで）</div>
+    <div id="jobTable"></div>
+  </div>
+  <p class="note">API を呼んだ量（トークン・枚数・秒数）と公開料金（2026-10）から計算した目安です。キャッシュを使ったぶんは含みません。
+    Gemini は無料枠の範囲なら実際は0円。MiniMax（音声）などスタジオの外の費用は含みません。円は1ドル150円で換算。</p>
+</div>
+<div class="tip" id="tip"></div>
+<script src="/static/costs.js"></script>
+</body>
+</html>
