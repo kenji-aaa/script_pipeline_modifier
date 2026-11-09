@@ -57,7 +57,7 @@ MATERIAL_DIR = "動画素材"     # html2video / SkitScope で書き出した MP
 FINISH_DIR = "完成"           # 仕上げ（Premiere 用 XML・MP4）の書き出し先
 _PROBE_CACHE = {}
 DEFAULT_ROOT = Path.home() / "Desktop" / "manebi再構築版動画"
-PORT = int(os.environ.get("STUDIO_PORT") or (8795 if "--server" in sys.argv else 8780))  # サーバーは普段のと別のポート（8790 はキキトルもん）
+PORT = int(os.environ.get("STUDIO_PORT") or (8797 if "--server" in sys.argv else 8782))  # サーバーは普段のと別のポート（8790 はキキトルもん）
 TOKEN = os.environ.get("STUDIO_TOKEN") or secrets.token_urlsafe(16)   # 開発用に固定もできる
 HEARTBEAT_TIMEOUT = 30 * 60   # 画面から応答がこれだけ無ければ終了（念のため）。窓を最小化すると Edge はタイマーを
                               # 止めたり1分おきにしたりするので、短くすると作業中に止まってしまう
@@ -833,7 +833,8 @@ def state():
     for name, pr in llm.PRESETS.items():
         conns[name] = {
             "label": pr["label"], "baseUrl": llm.get_base_url(name),
-            "keyFile": str(llm.get_key_file(name)), "keyOk": llm.get_key_file(name).exists(),
+            "keyFile": str(llm.get_key_file(name)), "keyOk": bool(llm.key_source(name)),
+            "keySource": llm.key_source(name), "keyEnv": llm.key_env(name),
             "model": llm.get_model(name), "models": pr["models"],
             "imageModel": llm.get_model(name, "image"), "imageModels": llm.IMAGE_MODELS[name],
         }
@@ -1494,6 +1495,23 @@ def telop_info(d):
             "weights": [[k, v[0], v[1], v[2]] for k, v in FN.TELOP_WEIGHTS.items()], "width": FN.WIDTH, "height": FN.HEIGHT}
 
 
+_WAVE_CACHE = {}
+
+
+def telop_wave(p):
+    """タイムラインの波形（動画ごと・更新日時ごとに覚えておく）。"""
+    f = Path(p)
+    key = (str(f.resolve()), f.stat().st_mtime)
+    if key not in _WAVE_CACHE:
+        if len(_WAVE_CACHE) > 20:
+            _WAVE_CACHE.clear()
+        try:
+            _WAVE_CACHE[key] = {"rate": FN.WAVE_RATE, "peaks": FN.audio_peaks(f)}
+        except FN.FinishError as e:
+            return {"rate": FN.WAVE_RATE, "peaks": [], "error": str(e)}
+    return _WAVE_CACHE[key]
+
+
 def telop_save(body):
     """字幕調整の画面で直したテロップを保存（仕上げをやり直しても、元のテロップが同じなら残る）。"""
     srt = Path(body["srt"])
@@ -1901,6 +1919,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not in_root(d) or not Path(d).is_dir():
                     return self._send(403, {"error": "forbidden"})
                 return self._send(200, telop_info(d))
+            if path == "/api/telopWave":               # 字幕調整のタイムライン：音の波形
+                p = q.get("path", [""])[0]
+                if not servable(p) or not Path(p).is_file():
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, telop_wave(p))
             if path == "/api/transcriptInfo":          # トランスクリプトの長さ・保存済みの概要
                 p = q.get("path", [""])[0]
                 if not servable(p) or not Path(p).is_file():

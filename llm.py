@@ -27,6 +27,28 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
 SETTINGS = BASE / "settings.json"
+ENV_FILE = BASE / ".env.local"      # この PC だけのキー（git に入れない）。書き方は .env.local.example
+
+
+def load_env_local(path=ENV_FILE):
+    """.env.local の「名前=値」を環境変数に入れる（すでに環境変数があればそちらを優先）。"""
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    except OSError:
+        return
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip().removeprefix("export ").strip(), v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+            v = v[1:-1]
+        if k and v:
+            os.environ.setdefault(k, v)
+
+
+load_env_local()
 
 # 接続先のプリセット。GUIの「API」欄の選択肢。
 PRESETS = {
@@ -41,6 +63,7 @@ PRESETS = {
             "gemini-pro-latest（課金）",
         ],
         "default_key": "api_key.txt",
+        "env": "GEMINI_API_KEY",
     },
     "openai": {
         "label": "OpenAI",
@@ -48,6 +71,7 @@ PRESETS = {
         "default_model": "gpt-6-luna",
         "models": ["gpt-6-luna", "gpt-6.1-sol", "gpt-5-mini"],
         "default_key": "openai_key.txt",
+        "env": "OPENAI_API_KEY",
     },
     "custom": {
         "label": "カスタム",
@@ -55,6 +79,7 @@ PRESETS = {
         "default_model": "",
         "models": [],
         "default_key": "custom_key.txt",
+        "env": "CUSTOM_API_KEY",
     },
 }
 
@@ -153,6 +178,21 @@ def set_current_connection(name, role="text"):
     save_settings(data)
 
 
+def key_env(name):
+    """キーを入れる環境変数の名前（.env.local に書く名前）。中継役を使うときはそのトークン。"""
+    g = gateway()
+    return "GATEWAY_TOKEN" if g and name in GATEWAY_PATHS else PRESETS[name]["env"]
+
+
+def key_source(name):
+    """キーの在りか（画面の表示用）：".env.local" / "ファイル" / None"""
+    if os.environ.get(key_env(name), "").strip():
+        return ".env.local"
+    g = gateway()
+    f = g["token_file"] if g and name in GATEWAY_PATHS else get_key_file(name)
+    return "ファイル" if f.exists() else None
+
+
 def get_key_file(name):
     p = str(_conn_settings(name).get("key_file", "")).strip()
     return Path(p) if p else BASE / PRESETS[name]["default_key"]
@@ -191,12 +231,15 @@ def get_api_key(name):
             os.environ["OPENAI_BASE_URL"] = g["url"] + GATEWAY_PATHS["openai"]
         else:
             os.environ.pop("OPENAI_BASE_URL", None)
+    env = key_env(name)
+    if os.environ.get(env, "").strip():          # .env.local（または環境変数）を優先する
+        return os.environ[env].strip()
     f = g["token_file"] if g and name in GATEWAY_PATHS else get_key_file(name)
     label = PRESETS[name]["label"] + ("（中継役のトークン）" if g and name in GATEWAY_PATHS else "")
     if not f.exists():
         raise LLMError(
-            f"{label} のAPIキーのファイルが見つかりません: {f}\n"
-            "キーを1行だけ書いたテキストファイルを用意し、GUIの「参照」で選んでください。"
+            f"{label} のAPIキーが見つかりません（.env.local の {env} にも、ファイル {f} にもありません）。\n"
+            f"スタジオのフォルダの .env.local に「{env}=キー」と1行書いてください（書き方は .env.local.example）。"
         )
     for line in _read_text_any(f).splitlines():
         if line.strip():

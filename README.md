@@ -27,12 +27,18 @@ API はすべて OpenAI 形式（Chat Completions）で呼びます（`llm.py`�
 1. https://aistudio.google.com を開く（Google AI+ と同じGoogleアカウントでOK）
 2. 「Get API key」→ キーを発行（クレカ不要）
 
-### 2. キーをファイルに保存
-キーを1行だけ書いたテキストファイルを作り、好きな場所に保存します
-（例: `C:\Users\自分\Documents\gemini_key.txt`）。Gemini と OpenAI は別々のファイルです。
-- GUIで「API」を選び、「APIキーのファイル」→「参照」でそのファイルを選ぶ（APIごとに `settings.json` に記憶され、次回から自動）
-- 何も選ばなければ Gemini は `script_pipeline\api_key.txt`、OpenAI は `script_pipeline\openai_key.txt` を読みます
-- ※キーのファイルは他人に共有しないこと。フォルダごと配るときは別の場所に置くのが安全です
+### 2. キーを `.env.local` に書く
+このフォルダの `.env.local.example` をコピーして `.env.local` という名前にし、`=` の右にキーを書きます。
+```
+OPENAI_API_KEY=sk-...
+GEMINI_API_KEY=...
+MINIMAX_API_KEY=...
+```
+- 書いたらスタジオを起動し直す。使わないキーは空のままでよい
+- `.env.local` は git に入りません（`.gitignore` で除外）。PC ごとに1つ作ります
+- 右上の「設定」で、どのキーが `.env.local` から読めているかを確かめられます
+- 旧方式のキーのファイル（`openai_key.txt` など）も使えますが、`.env.local` にあればそちらが優先です
+- ※`.env.local` は他人に共有しないこと
 
 ### 3. モデルIDを確認
 アプリの「3.1 Pro」等とAPIのモデルIDは名前が違うことがあります。
@@ -121,7 +127,7 @@ D:\台本\
 - 作業は同時に2つまで（ほかは「順番待ち」）。同じ動画フォルダで別の作業が動いている間は実行できない（「○○さんの…が動いています」）
 - トンネル越し（離れた場所）からは「フォルダを開く」の代わりにファイル一覧からダウンロード。フォルダ選択の窓は使えない
 - 「＋」で今見ているフォルダに新しい動画フォルダ、「ファイルを入れる」で docx・台本・音声などを入れられる。アップロードは 50MB ずつ分けて送る（トンネルは1回100MBまで）
-- キー（api_key.txt など）や settings.json は画面に渡さない（script_pipeline の中は cache・output などだけ）
+- キー（.env.local・api_key.txt など）や settings.json は画面に渡さない（script_pipeline の中は cache・output などだけ）
 - 本番は、会社のドメインで名前付きトンネル＋Cloudflare Access（ログイン）にする予定
 
 ## GUIで使う（コマンド不要・チーム運用向け）

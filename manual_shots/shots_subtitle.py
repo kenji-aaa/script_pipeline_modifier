@@ -108,6 +108,7 @@ with sync_playwright() as p:
     mark(page, ".te-left > div:nth-child(2)", "2", 2)
     mark(page, "#teList", "3")
     mark(page, ".te-foot", "4", 0)
+    mark(page, "#teTl", "5", 0)
     shot(page, "04_editor")
 
     # 5. 再生中：今の行が光る
@@ -127,6 +128,23 @@ with sync_playwright() as p:
       __mark(g[0], '2', 2); __mark(g[1], '3', 2);
       __mark(document.querySelector('.te-row[data-i="1"] textarea'), '4', 2); }""")
     shot(page, "06_row", '.te-row[data-i="1"]', 22)
+
+    # 6b. タイムライン：選んだ行の端・真ん中、元に戻す・吸い付く・広さ
+    page.click("#teZoomIn")
+    page.click("#teZoomIn")
+    page.wait_for_timeout(300)
+    page.evaluate("""() => { const sc = document.getElementById('teTlScroll'), c = document.querySelector('.te-clip[data-i="1"]');
+      sc.scrollLeft = c.offsetLeft - 160; document.getElementById('teVideo').currentTime = 19.6; }""")
+    page.wait_for_timeout(800)
+    page.evaluate("""() => { const c = document.querySelector('.te-clip[data-i="1"]');
+      __mark(c.querySelector('.h.l'), '1', 3); __mark(c.querySelector('.txt'), '2', 3); __mark(c.querySelector('.h.r'), '3', 3);
+      __mark(document.getElementById('teTlHead'), '4', 2);
+      const sc = document.getElementById('teTlScroll').getBoundingClientRect();
+      const w = document.createElement('div'); Object.assign(w.style, {position:'fixed', left:(sc.left+4)+'px', top:(sc.top+70)+'px', width:(sc.width-8)+'px', height:'50px'});
+      document.body.appendChild(w); __mark(w, '5', 0); w.remove();
+      __mark(document.getElementById('teUndo'), '6', 2); __mark(document.getElementById('teSnap').closest('label'), '7', 2);
+      __mark(document.querySelector('.te-zoom'), '8', 2); }""")
+    shot(page, "12_timeline", "#teTl", 18)
 
     # 7. 全体のずれ
     page.evaluate("__clear(); document.querySelectorAll('[data-shift]').forEach((b,i) => __mark(b, String(i+1), 2))")

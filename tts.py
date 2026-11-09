@@ -117,20 +117,20 @@ def key_file():
 
 def key_source():
     """キーの在りか（画面の表示用）。"""
-    if key_file().exists():
-        return f"ファイル：{key_file()}"
-    return "環境変数 MINIMAX_API_KEY（TTS UI と同じ）" if os.environ.get("MINIMAX_API_KEY") else "なし"
+    if os.environ.get("MINIMAX_API_KEY", "").strip():
+        return ".env.local（または環境変数）の MINIMAX_API_KEY"
+    return f"ファイル：{key_file()}" if key_file().exists() else "なし"
 
 
 def api_key():
-    """キーのファイル → 無ければ環境変数 MINIMAX_API_KEY（TTS UI と同じキー）。"""
+    """.env.local（または環境変数）の MINIMAX_API_KEY → 無ければキーのファイル。"""
+    env = os.environ.get("MINIMAX_API_KEY", "").strip()
+    if env:
+        return env
     f = key_file()
     if not f.exists():
-        env = os.environ.get("MINIMAX_API_KEY", "").strip()
-        if env:
-            return env
-        raise TTSError(f"MiniMax の API キーが見つかりません（ファイル：{f}／環境変数 MINIMAX_API_KEY もなし）。\n"
-                       "キーを1行だけ書いたテキストファイルを用意し、設定の「MiniMax のキーファイル」で選んでください。")
+        raise TTSError(f"MiniMax の API キーが見つかりません（.env.local の MINIMAX_API_KEY にも、ファイル {f} にもありません）。\n"
+                       "スタジオのフォルダの .env.local に「MINIMAX_API_KEY=キー」と1行書いてください。")
     for line in f.read_text(encoding="utf-8-sig").splitlines():
         if line.strip():
             return line.strip()

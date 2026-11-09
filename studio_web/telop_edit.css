@@ -45,6 +45,36 @@
 .te-job{font-size:13px;color:var(--muted);max-width:50vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #f5c400;outline-offset:1px}
 .te-stage video[hidden],.te-panel label[hidden],.te-head select[hidden]{display:none}
+/* タイムライン */
+.te-tl{flex:none;margin:0 18px 10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px 2px}
+.te-tl-bar{display:flex;align-items:center;gap:10px;font-size:13px;margin-bottom:4px;min-height:30px}
+.te-tl-bar b{color:var(--accent)}
+.te-tl-bar .sp{flex:1}
+.te-tl-bar label{display:inline-flex;align-items:center;gap:4px}
+.te-tl-info{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.te-tl-info b{color:var(--warn)}
+.te-zoom{display:inline-flex;gap:2px}
+.te-zoom button{min-width:34px}
+.te-tl-scroll{position:relative;overflow-x:auto;overflow-y:hidden;user-select:none;touch-action:none}
+.te-tl-inner{position:relative;height:122px;min-width:100%}
+.te-tl-inner canvas{position:absolute;top:0;left:0;pointer-events:none}
+.te-tl-clips{position:absolute;left:0;right:0;top:22px;height:44px}
+.te-clip{position:absolute;top:0;height:44px;box-sizing:border-box;background:#3d7fd1;color:#fff;border:1px solid #2a5f9f;border-radius:5px;overflow:hidden;cursor:grab;font-size:12px;line-height:1.3}
+.te-clip:hover{filter:brightness(1.08)}
+.te-clip.now{box-shadow:inset 0 -3px 0 #fff}
+.te-clip.warn{background:#c9693a;border-color:#9c4b22}
+.te-clip.sel{background:#f0b400;border-color:#b98a00;color:#1d2833;z-index:2}
+.te-clip.drag{cursor:grabbing;opacity:.92;z-index:3}
+.te-clip .txt{position:absolute;left:8px;right:8px;top:4px;bottom:4px;overflow:hidden;pointer-events:none;word-break:break-all}
+.te-clip .h{position:absolute;top:0;bottom:0;width:9px;cursor:ew-resize;z-index:1}
+.te-clip .h.l{left:0;border-left:3px solid rgba(255,255,255,.55)}
+.te-clip .h.r{right:0;border-right:3px solid rgba(255,255,255,.55)}
+.te-clip .h:hover{background:rgba(255,255,255,.35)}
+.te-clip.sel .h.l,.te-clip.sel .h.r{border-color:rgba(0,0,0,.35)}
+.te-clip.narrow .h{width:4px}
+.te-clip.narrow .txt{display:none}
+.te-tl-head{position:absolute;top:0;height:122px;width:2px;margin-left:-1px;background:#e0342f;pointer-events:none;z-index:5}
+.te-tl-head::before{content:"";position:absolute;top:0;left:-5px;border:6px solid transparent;border-top:8px solid #e0342f}
 /* BGM 欄 */
 .te-bgmrow{display:flex !important;width:100%;gap:8px;align-items:center;margin:2px 0}
 .te-bgmrow .lb{width:150px;flex:none;font-size:13px}

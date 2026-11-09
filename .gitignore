@@ -30,6 +30,9 @@ venv/
 .DS_Store
 Thumbs.db
 # キー・合言葉・この PC だけの設定（リポジトリに入れない）
+.env.local
+.env*.local
+!.env.local.example
 *_key.txt
 api_key.txt
 openai_key.txt

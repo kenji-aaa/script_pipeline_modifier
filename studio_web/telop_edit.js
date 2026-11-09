@@ -4,7 +4,7 @@
 // 「テロップ入りで書き出す」で、テロップなしの MP4 に焼き込み直す（組み立て直さないので速い）。
 (() => {
   const TE = { data: null, item: null, entries: [], style: null, dirty: false, sel: -1, until: null,
-               styleTimer: null, ratio: {}, jobTimer: null };
+               styleTimer: null, ratio: {}, jobTimer: null, pps: 0, wave: null, undo: [] };
   const STEP = 0.1;
   const fmt = (t) => {
     t = Math.max(0, t || 0);
@@ -70,6 +70,23 @@
         <div class="te-list" id="teList"></div>
       </div>
     </div>
+    <div class="te-tl" id="teTl">
+      <div class="te-tl-bar">
+        <b>タイムライン</b>
+        <span class="te-tl-info" id="teTlInfo">テロップの端をドラッグで伸び縮み、真ん中をドラッグで移動。ダブルクリックでその行を再生</span>
+        <span class="sp"></span>
+        <button class="ghost small" id="teUndo" disabled title="元に戻す（Ctrl+Z）">↶ 元に戻す</button>
+        <label title="ドラッグしたとき、再生位置や前後のテロップの端にぴたっと合わせる（Alt を押しながらだと合わせない）"><input type="checkbox" id="teSnap" checked> 吸い付く</label>
+        <span class="te-zoom"><button class="ghost small" id="teZoomOut" title="縮める">－</button><button class="ghost small" id="teZoomFit" title="全体を見る">全体</button><button class="ghost small" id="teZoomIn" title="広げる（Ctrl+ホイールでも）">＋</button></span>
+      </div>
+      <div class="te-tl-scroll" id="teTlScroll">
+        <div class="te-tl-inner" id="teTlInner">
+          <canvas id="teTlCanvas"></canvas>
+          <div class="te-tl-clips" id="teTlClips"></div>
+          <div class="te-tl-head" id="teTlHead"></div>
+        </div>
+      </div>
+    </div>
     <div class="te-foot">
       <span class="te-dirty" id="teDirty"></span>
       <span class="te-job" id="teJob"></span>
@@ -126,7 +143,11 @@
     TE.item = it;
     TE.entries = it.entries.map(([a, b, t]) => ({ a, b, t }));
     TE.sel = -1;
+    TE.undo = [];
+    updateUndo();
     setDirty(false);
+    TE.pps = 0;                      // 動画の長さが分かったら、ちょうどよい広さにする
+    loadWave(it);
     q("teNoVideo").hidden = !!it.video;
     video.hidden = !it.video;
     if (it.video) {
@@ -140,6 +161,8 @@
     q("teState").className = "te-state";
     renderList();
     renderCap();
+    showInfo();
+    requestAnimationFrame(layoutTl);
   }
 
   // ---- 再生 ----
@@ -165,6 +188,7 @@
     if (document.activeElement !== q("teSeek")) q("teSeek").value = dur() ? (t / dur()) * 100 : 0;
     renderCap();
     markNow();
+    moveHead();
     if (!video.paused) raf = requestAnimationFrame(tick);
   }
   video.addEventListener("play", () => {
@@ -179,13 +203,14 @@
   q("teFwd").onclick = () => seek(video.currentTime + 2);
   q("teSeek").oninput = () => { TE.until = null; seek((q("teSeek").value / 100) * dur()); };
   q("teRate").onchange = () => { video.playbackRate = Number(q("teRate").value); };
-  window.addEventListener("resize", () => { if (!el.hidden) renderCap(); });
+  window.addEventListener("resize", () => { if (!el.hidden) { renderCap(); layoutTl(); } });
   document.addEventListener("keydown", (e) => {
     if (el.hidden || !q("teViewer").hidden) return;      // 書き出した動画の小窓を見ている間は、後ろの動画を動かさない
     const typing = /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "range"
                    && document.activeElement.type !== "checkbox";
     if (e.key === " " && !typing) { e.preventDefault(); togglePlay(); }
     if (e.key === "s" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+    if (e.key.toLowerCase() === "z" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !typing) { e.preventDefault(); undo(); }
   });
 
   // ---- テロップの重ね表示（焼き込みと同じ大きさ・位置） ----
@@ -272,7 +297,9 @@
         </div>
       </div>`;
     }).join("");
+    lastNow = -1;
     markNow();
+    renderClips();
   }
   function refreshRow(i) {
     const row = q("teList").querySelector(`.te-row[data-i="${i}"]`);
@@ -291,19 +318,27 @@
     if (i === lastNow) return;
     lastNow = i;
     q("teList").querySelectorAll(".te-row.now").forEach((r) => r.classList.remove("now"));
+    q("teTlClips").querySelectorAll(".te-clip.now").forEach((r) => r.classList.remove("now"));
+    const clip = i >= 0 && q("teTlClips").querySelector(`.te-clip[data-i="${i}"]`);
+    if (clip) clip.classList.add("now");
     const row = i >= 0 && q("teList").querySelector(`.te-row[data-i="${i}"]`);
     if (row) {
       row.classList.add("now");
       if (!video.paused) row.scrollIntoView({ block: "nearest" });
     }
   }
-  function select(i, jump) {
+  function select(i, jump, fromTl) {
     if (TE.sel !== i) {
       q("teList").querySelectorAll(".te-row.sel").forEach((r) => r.classList.remove("sel"));
+      q("teTlClips").querySelectorAll(".te-clip.sel").forEach((r) => r.classList.remove("sel"));
       TE.sel = i;
       const row = q("teList").querySelector(`.te-row[data-i="${i}"]`);
-      if (row) row.classList.add("sel");
+      if (row) { row.classList.add("sel"); if (fromTl) row.scrollIntoView({ block: "nearest" }); }
+      const clip = q("teTlClips").querySelector(`.te-clip[data-i="${i}"]`);
+      if (clip) { clip.classList.add("sel"); if (!fromTl) showInTl(TE.entries[i].a, TE.entries[i].b); }
+      drawTl();
     }
+    showInfo();
     if (jump && TE.item.video) { video.pause(); TE.until = null; seek(TE.entries[i].a + 0.05); }
   }
   q("teList").addEventListener("click", (e) => {
@@ -316,9 +351,13 @@
     const t = video.currentTime;
     const act = b.dataset.do;
     if (act === "play") return playRange(en.a, en.b);
+    if (act === "b=" && t <= en.a + STEP) return toast("「消える」は「出る」より後にしてください。");
     if (act === "del") {
       if (!confirm(`${i + 1}行目「${en.t.replace(/\n/g, " ")}」を消しますか？`)) return;
+      pushUndo();
       TE.entries.splice(i, 1);
+    } else pushUndo();
+    if (act === "del") {
       TE.sel = -1;
     }
     if (act === "a-") en.a = Math.max(0, en.a - STEP);
@@ -340,6 +379,8 @@
     setDirty(true);
     refreshRow(i);
     renderCap();
+    const tx = q("teTlClips").querySelector(`.te-clip[data-i="${i}"] .txt`);
+    if (tx) tx.textContent = TE.entries[i].t.replace(/\n/g, " ");
   });
   q("teList").addEventListener("focusin", (e) => {
     const row = e.target.closest(".te-row");
@@ -347,11 +388,265 @@
   });
   el.querySelectorAll("[data-shift]").forEach((b) => b.onclick = () => {
     const d = Number(b.dataset.shift);
+    pushUndo();
     TE.entries.forEach((e) => { e.a = Math.max(0, Math.round((e.a + d) * 1000) / 1000); e.b = Math.max(e.a + STEP, Math.round((e.b + d) * 1000) / 1000); });
     setDirty(true);
     renderList();
     renderCap();
   });
+
+  // ---- タイムライン（プレミアのように、テロップの端をドラッグして伸び縮み・真ん中をドラッグして移動） ----
+  const TL = { RULER: 20, CLIP_TOP: 22, CLIP_H: 44, WAVE_TOP: 70, H: 122, MIN: 0.2, MAX_PPS: 400 };
+  const tlScroll = q("teTlScroll"), tlInner = q("teTlInner"), tlCanvas = q("teTlCanvas");
+  const fmt2 = (t) => {
+    t = Math.max(0, t || 0);
+    const m = Math.floor(t / 60), s = t - m * 60;
+    return `${m}:${s.toFixed(2).padStart(5, "0")}`;
+  };
+  const tlDur = () => Math.max(dur(), ...TE.entries.map((e) => e.b), 1) + 1;
+  const fitPps = () => Math.max(1, (tlScroll.clientWidth - 4) / tlDur());
+  function layoutTl() {
+    if (el.hidden || !TE.item) return;
+    if (!TE.pps) TE.pps = Math.max(fitPps(), Math.min(60, TL.MAX_PPS));
+    tlInner.style.width = `${Math.ceil(tlDur() * TE.pps)}px`;
+    renderClips();
+    moveHead();
+    drawTl();
+  }
+  function zoom(f, anchorT) {
+    const old = TE.pps || fitPps();
+    const t = anchorT ?? (tlScroll.scrollLeft + tlScroll.clientWidth / 2) / old;
+    const x = t * old - tlScroll.scrollLeft;            // 画面の上で同じ場所に来るように
+    TE.pps = Math.min(TL.MAX_PPS, Math.max(fitPps(), old * f));
+    layoutTl();
+    tlScroll.scrollLeft = t * TE.pps - x;
+    drawTl();
+  }
+  q("teZoomIn").onclick = () => zoom(1.6, video.currentTime);
+  q("teZoomOut").onclick = () => zoom(1 / 1.6, video.currentTime);
+  q("teZoomFit").onclick = () => { TE.pps = fitPps(); layoutTl(); tlScroll.scrollLeft = 0; drawTl(); };
+  tlScroll.addEventListener("wheel", (e) => {
+    if (!(e.ctrlKey || e.metaKey)) {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { tlScroll.scrollLeft += e.deltaY; e.preventDefault(); }   // ホイールで横に動かす
+      return;
+    }
+    e.preventDefault();
+    const r = tlScroll.getBoundingClientRect();
+    zoom(e.deltaY < 0 ? 1.25 : 0.8, (e.clientX - r.left + tlScroll.scrollLeft) / TE.pps);
+  }, { passive: false });
+  tlScroll.addEventListener("scroll", () => drawTl());
+
+  async function loadWave(it) {
+    TE.wave = null;
+    drawTl();
+    if (!it.video) return;
+    try {
+      const w = await api(`/api/telopWave?path=${encodeURIComponent(it.video)}`);
+      if (TE.item === it) { TE.wave = w; drawTl(); }
+    } catch (e) {}
+  }
+  function drawTl() {
+    if (el.hidden || !TE.item) return;
+    const w = tlScroll.clientWidth, sl = tlScroll.scrollLeft, pps = TE.pps || 1, dpr = devicePixelRatio || 1;
+    tlCanvas.style.left = `${sl}px`;
+    tlCanvas.style.width = `${w}px`;
+    tlCanvas.style.height = `${TL.H}px`;
+    if (tlCanvas.width !== Math.round(w * dpr)) tlCanvas.width = Math.round(w * dpr);
+    tlCanvas.height = Math.round(TL.H * dpr);
+    const c = tlCanvas.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, TL.H);
+    const t0 = sl / pps, t1 = (sl + w) / pps;
+    // 目盛り
+    c.fillStyle = "#eef2f6"; c.fillRect(0, 0, w, TL.RULER);
+    const step = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300].find((s) => s * pps >= 70) || 600;
+    c.strokeStyle = "#9aa7b4"; c.fillStyle = "#4a5866"; c.font = "11px sans-serif"; c.lineWidth = 1;
+    c.beginPath();
+    for (let t = Math.floor(t0 / step) * step; t <= t1; t += step) {
+      const x = Math.round(t * pps - sl) + 0.5;
+      c.moveTo(x, 8); c.lineTo(x, TL.RULER);
+      for (let k = 1; k < 5; k++) { const xx = Math.round((t + step * k / 5) * pps - sl) + 0.5; c.moveTo(xx, 15); c.lineTo(xx, TL.RULER); }
+      const lab = step < 1 ? fmt2(t).replace(/0$/, "") : `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
+      c.fillText(lab, x + 3, 11);
+    }
+    c.stroke();
+    // 音の波形（テロップの下に。テロップが出ている間を薄く塗る）
+    const wy = TL.WAVE_TOP, wh = TL.H - TL.WAVE_TOP - 2, mid = wy + wh / 2;
+    c.fillStyle = "#f3f6f9"; c.fillRect(0, wy, w, wh);
+    TE.entries.forEach((e, i) => {
+      if (e.b < t0 || e.a > t1) return;
+      c.fillStyle = i === TE.sel ? "rgba(245,180,0,.28)" : "rgba(40,120,200,.10)";
+      c.fillRect(e.a * pps - sl, wy, (e.b - e.a) * pps, wh);
+    });
+    const wv = TE.wave;
+    if (wv && wv.peaks && wv.peaks.length) {
+      c.fillStyle = "#2f8f6a";
+      const per = wv.rate / pps;                         // 1px あたりの点の数
+      for (let x = 0; x < w; x++) {
+        const a = Math.floor((sl + x) * per), b = Math.max(a + 1, Math.floor((sl + x + 1) * per));
+        let m = 0;
+        for (let k = a; k < b && k < wv.peaks.length; k++) if (wv.peaks[k] > m) m = wv.peaks[k];
+        if (!m) continue;
+        const h = Math.max(1, (m / 100) * (wh / 2 - 2));
+        c.fillRect(x, mid - h, 1, h * 2);
+      }
+    } else {
+      c.fillStyle = "#8a96a3"; c.font = "12px sans-serif";
+      c.fillText(TE.item.video ? "音の波形を読み込んでいます…" : "動画がないため、音の波形は出せません", 10, mid + 4);
+    }
+    c.fillStyle = "#6b7885"; c.font = "11px sans-serif";
+    c.fillText("音", 4, wy + 12);
+  }
+  function renderClips() {
+    if (!TE.item) return;
+    const pps = TE.pps || fitPps();
+    q("teTlClips").innerHTML = TE.entries.map((e, i) => {
+      const w = Math.max(2, (e.b - e.a) * pps);
+      const cls = ["te-clip", i === TE.sel ? "sel" : "", i === lastNow ? "now" : "", issues(i).length ? "warn" : "", w < 24 ? "narrow" : ""].join(" ");
+      return `<div class="${cls}" data-i="${i}" style="left:${e.a * pps}px;width:${w}px" title="${i + 1}行目 ${fmt2(e.a)} → ${fmt2(e.b)}（${(e.b - e.a).toFixed(2)}秒）\n${esc(e.t)}">
+        <span class="h l"></span><span class="txt">${esc(e.t.replace(/\n/g, " "))}</span><span class="h r"></span></div>`;
+    }).join("");
+  }
+  function placeClip(i) {
+    const e = TE.entries[i], node = q("teTlClips").querySelector(`.te-clip[data-i="${i}"]`);
+    if (!node) return;
+    node.style.left = `${e.a * TE.pps}px`;
+    node.style.width = `${Math.max(2, (e.b - e.a) * TE.pps)}px`;
+  }
+  function moveHead() {
+    if (!TE.pps) return;
+    const x = video.currentTime * TE.pps;
+    q("teTlHead").style.left = `${x}px`;
+    if (!video.paused && !TE.drag) {                     // 再生中は、再生位置が見えるように送る
+      const sl = tlScroll.scrollLeft, w = tlScroll.clientWidth;
+      if (x > sl + w - 30 || x < sl) tlScroll.scrollLeft = x - w * 0.15;
+    }
+  }
+  function showInTl(a, b) {
+    const sl = tlScroll.scrollLeft, w = tlScroll.clientWidth;
+    if (a * TE.pps < sl + 10 || b * TE.pps > sl + w - 10) tlScroll.scrollLeft = Math.max(0, a * TE.pps - w * 0.3);
+  }
+  function showInfo(mode) {
+    const e = TE.entries[TE.sel];
+    if (!e) { q("teTlInfo").textContent = "テロップの端をドラッグで伸び縮み、真ん中をドラッグで移動。ダブルクリックでその行を再生"; return; }
+    const b = (m, s) => (mode === m ? `<b>${s}</b>` : s);
+    q("teTlInfo").innerHTML = `${TE.sel + 1}行目　${b("l", `出る ${fmt2(e.a)}`)}　${b("r", `消える ${fmt2(e.b)}`)}　（${(e.b - e.a).toFixed(2)}秒）`;
+  }
+
+  // 元に戻す
+  function pushUndo() {
+    TE.undo.push(JSON.stringify(TE.entries));
+    if (TE.undo.length > 100) TE.undo.shift();
+    updateUndo();
+  }
+  function updateUndo() { q("teUndo").disabled = !TE.undo.length; }
+  function undo() {
+    if (!TE.undo.length) return;
+    TE.entries = JSON.parse(TE.undo.pop());
+    if (TE.sel >= TE.entries.length) TE.sel = -1;
+    updateUndo();
+    setDirty(true);
+    renderList();
+    renderCap();
+    drawTl();
+    showInfo();
+  }
+  q("teUndo").onclick = undo;
+
+  // ドラッグ
+  function snapTo(t, i, px) {
+    if (!q("teSnap").checked || px.alt) return t;
+    const cands = [video.currentTime];
+    TE.entries.forEach((e, k) => { if (k !== i) cands.push(e.a, e.b); });
+    const lim = 8 / TE.pps;
+    let best = t, bd = lim;
+    for (const c of cands) { const d = Math.abs(c - t); if (d < bd) { bd = d; best = c; } }
+    return best;
+  }
+  let seekRaf = 0;
+  function previewAt(t) {                                  // ドラッグ中、動かしている端の映像とテロップを見せる
+    if (!TE.item.video) return;
+    cancelAnimationFrame(seekRaf);
+    seekRaf = requestAnimationFrame(() => { video.currentTime = Math.max(0, t); });
+  }
+  tlScroll.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || !TE.item) return;
+    const r = tlScroll.getBoundingClientRect();
+    if (ev.clientY - r.top > TL.H) return;                 // 横のスクロールバー
+    const clip = ev.target.closest(".te-clip");
+    ev.preventDefault();
+    try { tlScroll.setPointerCapture(ev.pointerId); } catch (e) {}
+    if (!clip) {                                           // 目盛り・波形：そこへ再生位置を動かす（なぞると追いかける）
+      TE.drag = { mode: "seek" };
+      video.pause(); TE.until = null;
+      seek((ev.clientX - r.left + tlScroll.scrollLeft) / TE.pps);
+      return;
+    }
+    const i = Number(clip.dataset.i), e = TE.entries[i];
+    const mode = ev.target.classList.contains("l") ? "l" : ev.target.classList.contains("r") ? "r" : "m";
+    const prev = TE.entries[i - 1], next = TE.entries[i + 1];
+    video.pause(); TE.until = null;
+    TE.drag = { mode, i, x0: ev.clientX, a0: e.a, b0: e.b, moved: false,
+                lo: prev ? Math.min(prev.b, e.a) : 0, hi: next ? Math.max(next.a, e.b) : Math.max(tlDur(), e.b) };
+    select(i, false, true);
+    showInfo(mode);
+    clip.classList.add("drag");
+  });
+  tlScroll.addEventListener("pointermove", (ev) => {
+    const d = TE.drag;
+    if (!d) {
+      const clip = ev.target.closest(".te-clip");          // 端に来たら伸び縮みのカーソル
+      tlScroll.style.cursor = clip ? "" : "text";
+      return;
+    }
+    const r = tlScroll.getBoundingClientRect();
+    if (d.mode === "seek") return seek(Math.max(0, (ev.clientX - r.left + tlScroll.scrollLeft) / TE.pps));
+    const dx = ev.clientX - d.x0;
+    if (!d.moved && Math.abs(dx) < 3) return;
+    if (!d.moved) { d.moved = true; pushUndo(); }
+    const e = TE.entries[d.i], dt = dx / TE.pps, px = { alt: ev.altKey };
+    if (d.mode === "l") {
+      e.a = Math.min(Math.max(snapTo(d.a0 + dt, d.i, px), d.lo), d.b0 - TL.MIN);
+      previewAt(e.a + 0.02);
+    } else if (d.mode === "r") {
+      e.b = Math.max(Math.min(snapTo(d.b0 + dt, d.i, px), d.hi), d.a0 + TL.MIN);
+      previewAt(e.b - 0.04);
+    } else {
+      const len = d.b0 - d.a0;
+      let a = d.a0 + dt;
+      const sa = snapTo(a, d.i, px), sb = snapTo(a + len, d.i, px);
+      if (sa !== a) a = sa; else if (sb !== a + len) a = sb - len;
+      a = Math.min(Math.max(a, d.lo), d.hi - len);
+      e.a = a; e.b = a + len;
+      previewAt(e.a + 0.02);
+    }
+    e.a = Math.round(e.a * 100) / 100; e.b = Math.round(e.b * 100) / 100;
+    placeClip(d.i);
+    showInfo(d.mode);
+    drawTl();
+    // 端まで来たら横に送る
+    const x = ev.clientX - r.left;
+    if (x > r.width - 20) tlScroll.scrollLeft += 12; else if (x < 20) tlScroll.scrollLeft -= 12;
+  });
+  function endDrag() {
+    const d = TE.drag;
+    TE.drag = null;
+    if (!d || d.mode === "seek") return;
+    q("teTlClips").querySelectorAll(".te-clip.drag").forEach((x) => x.classList.remove("drag"));
+    if (!d.moved) { if (TE.item.video) seek(TE.entries[d.i].a + 0.05); return; }   // ただのクリック：その行の頭へ
+    setDirty(true);
+    renderList();
+    renderCap();
+    drawTl();
+    showInfo(d.mode);
+  }
+  tlScroll.addEventListener("pointerup", endDrag);
+  tlScroll.addEventListener("pointercancel", endDrag);
+  tlScroll.addEventListener("dblclick", (ev) => {
+    const clip = ev.target.closest(".te-clip");
+    if (clip) { const e = TE.entries[Number(clip.dataset.i)]; playRange(e.a, e.b); }
+  });
+  video.addEventListener("loadedmetadata", () => { TE.pps = 0; layoutTl(); });
 
   // ---- 見た目 ----
   function syncStyleInputs() {

@@ -2245,7 +2245,8 @@ $("btnSettings").onclick = () => {
   const conn = (role, cur) => Object.entries(c).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(v.label)}</option>`).join("");
   const keyRows = Object.entries(c).map(([k, v]) => `
     <label>${esc(v.label)} のキーファイル</label>
-    <div><input data-k="${k}" data-f="keyFile" value="${esc(v.keyFile)}" style="width:100%"><span class="note">${v.keyOk ? "✓ ファイルあり" : "✕ ファイルがありません"}</span></div>
+    <div><input data-k="${k}" data-f="keyFile" value="${esc(v.keyFile)}" style="width:100%"><span class="note">${v.keySource === ".env.local" ? `✓ .env.local の ${esc(v.keyEnv)} を使っています（ファイルより優先）`
+        : v.keyOk ? `✓ ファイルあり（.env.local に ${esc(v.keyEnv)} を書くと、そちらを使います）` : `✕ キーがありません（.env.local に ${esc(v.keyEnv)}=キー を書いてください）`}</span></div>
     ${k === "custom" ? `<label>カスタムの接続先URL</label><input data-k="custom" data-f="baseUrl" value="${esc(v.baseUrl)}">` : ""}`).join("");
   const admin = IS_ADMIN();
   modal("設定", (admin ? `
@@ -2277,7 +2278,7 @@ $("btnSettings").onclick = () => {
       <label>prproj のテンプレート</label><div><input id="sPrTemplate" value="${esc(ST.premiereTemplate)}" style="width:100%">
         <span class="note">「Premiere プロジェクトも作る」で使う空のプロジェクト。空にすると同梱のもの（Premiere 26.2）に戻します</span></div>
       <label>MiniMax のキーファイル</label><div><input id="sTtsKey" value="${esc(ST.ttsKeyFile)}" style="width:100%">
-        <span class="note">今のキー：${esc(ST.ttsKeySource)}（ファイルが無ければ環境変数 MINIMAX_API_KEY を使います）</span></div></div>` : ""}
+        <span class="note">今のキー：${esc(ST.ttsKeySource)}（.env.local に MINIMAX_API_KEY があれば、ファイルよりそちらを使います）</span></div></div>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:16px"><button id="sSave">保存</button></div>`);
   $("sSave").onclick = async () => {        // ゲスト：動画の設定だけ
     ST = await api("/api/settings", { videoModel: $("sVidModel").value, videoResolution: $("sVidRes").value, videoEnd: $("sVidEnd").value });

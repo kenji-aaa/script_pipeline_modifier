@@ -88,6 +88,28 @@ def probe(path):
             "width": v.get("width"), "height": v.get("height")}
 
 
+WAVE_RATE = 50          # 波形の細かさ（1秒あたりの点の数）
+
+
+def audio_peaks(path, rate=WAVE_RATE):
+    """字幕調整のタイムラインに描く音の波形。1/rate 秒ごとの音の大きさ（0〜100）のリスト。"""
+    sr = 8000
+    r = subprocess.run([_tool("ffmpeg"), "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(sr),
+                        "-f", "s16le", "-"], capture_output=True)
+    if r.returncode != 0:
+        raise FinishError("音を読めませんでした：" + r.stderr.decode("utf-8", "replace")[-300:])
+    import array
+    a = array.array("h")
+    a.frombytes(r.stdout[: len(r.stdout) // 2 * 2])
+    if sys.byteorder != "little":
+        a.byteswap()
+    step = sr // rate
+    peaks = [max(max(a[i:i + step]), -min(a[i:i + step])) for i in range(0, len(a) - step + 1, step)]
+    top = sorted(peaks)[int(len(peaks) * 0.995)] if peaks else 0       # ごく一部の大きな音に引っぱられないように
+    top = max(top, 1)
+    return [min(100, round(100 * (p / top) ** 0.7)) for p in peaks]   # 小さい声も見えるよう少し持ち上げる
+
+
 # ---- ピクセル比の書き方を直す（Premiere 対策） ------------------------------------------
 # スタジオ（Edge のアプリ窓）の html2video / SkitScope は、H.264 にピクセル比を「拡張形式（255）」で書く。
 # 値は 1:1 なのに、Premiere はこれを正しく扱えず、映像が約1.78倍に拡大されてしまう。
@@ -1130,6 +1152,35 @@ def burn_telop(src, entries, out, log=print, style=None):
     return alt
 
 
+DIALOGUE_DIP_SEC = 1.0      # 対話パートの前後のつなぎ：暗転の長さ（暗くなる半分＋明るくなる半分）。0 で切り替えなし
+DIALOGUE_DIP_AUDIO = 0.2    # 暗転のところの声のフェード（片側の秒数。プツッという音を防ぐ。声を食わないよう短く）
+
+
+def dialogue_dips(plan, sec=DIALOGUE_DIP_SEC):
+    """対話パートの前後のつなぎ目の時刻と、片側の長さ：[(時刻, 片側の秒数)]。動画の長さは変えない。"""
+    out, clips = [], plan["clips"]
+    for k in range(1, len(clips)):
+        p, c = clips[k - 1], clips[k]
+        if (p["kind"] == "dialogue") == (c["kind"] == "dialogue") or not sec:
+            continue
+        half = min(sec / 2, (p["src_out"] - p["src_in"]) / 2, (c["src_out"] - c["src_in"]) / 2)
+        if half > 0.04:
+            out.append((c["at"], half))
+    return out
+
+
+def dip_filters(dips):
+    """暗転の ffmpeg フィルタ（映像・声）。つなぎ目の前後だけ効かせる（enable）ので、何か所でも続けて書ける。"""
+    v, a = [], []
+    for t, h in dips:
+        v.append(f"fade=t=out:st={t - h:.4f}:d={h:.4f}:enable='between(t,{t - h:.4f},{t:.4f})'")
+        v.append(f"fade=t=in:st={t:.4f}:d={h:.4f}:enable='between(t,{t:.4f},{t + h:.4f})'")
+        d = min(DIALOGUE_DIP_AUDIO, h)
+        a.append(f"afade=t=out:st={t - d:.4f}:d={d:.4f}:enable='between(t,{t - d:.4f},{t:.4f})'")
+        a.append(f"afade=t=in:st={t:.4f}:d={d:.4f}:enable='between(t,{t:.4f},{t + d:.4f})'")
+    return ",".join(v), ",".join(a)
+
+
 def assemble_mp4(plan, out, telop_entries=None, log=print):
     """並びどおりに1本の MP4 にする。telop_entries（完成の時間軸）を渡すと焼き込む。"""
     ffmpeg = _tool("ffmpeg")
@@ -1157,8 +1208,14 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
             else:
                 graph.append(f"anullsrc=r={SAMPLE_RATE}:cl=stereo,atrim=duration={dur:.4f},{norm_a}[a{k}]")
         cat.append(f"[v{k}][a{k}]")
-    graph.append(f"{''.join(cat)}concat=n={len(plan['clips'])}:v=1:a=1[vc][ac0]")
-    aout = "[ac0]"
+    graph.append(f"{''.join(cat)}concat=n={len(plan['clips'])}:v=1:a=1[vc][ac00]")
+    dips = dialogue_dips(plan)
+    dip_v, dip_a = dip_filters(dips)
+    if dips:
+        log(f"    対話パートの前後を暗転でつなぎます（{len(dips)}か所・{DIALOGUE_DIP_SEC:g}秒）")
+        graph.append(f"[ac00]{dip_a}[ac0]")
+    else:
+        graph.append("[ac00]anull[ac0]")
     if plan.get("bgm"):                                         # BGM を、その区切りの時刻から混ぜる
         mix = ["[ac0]"]
         for k, b in enumerate(plan["bgm"]):
@@ -1177,6 +1234,9 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
         graph.append(f"[{i}:v]{norm_v},setpts=PTS-STARTPTS+{o['at']:.4f}/TB[ov{k}]")
         graph.append(f"{vout}[ov{k}]overlay=0:0:eof_action=pass[vo{k}]")
         vout = f"[vo{k}]"
+    if dips:                                                # 暗転は動画スライドを重ねた後に（重ねた動画も一緒に暗くする）
+        graph.append(f"{vout}{dip_v}[vd]")
+        vout = "[vd]"
     with tempfile.TemporaryDirectory() as tmp:
         if telop_entries:
             write_ass(telop_entries, Path(tmp) / "telop.ass")
