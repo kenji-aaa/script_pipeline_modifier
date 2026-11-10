@@ -51,8 +51,8 @@ import readcheck as RC
 BASE = Path(__file__).resolve().parent
 WEB = BASE / "studio_web"
 TOOLS = {
-    "html2video": BASE.parent / "html2video-web",
-    "skitscope": BASE.parent / "SkitScope",
+    "html2video": BASE / "tools" / "html2video-web",   # 同梱（リポジトリの中）
+    "skitscope": BASE / "tools" / "SkitScope",         # 同梱。元は dialogue-web を build-standalone.js で1枚にしたもの
 }
 MATERIAL_DIR = "動画素材"     # html2video / SkitScope で書き出した MP4 を自動で保存する場所
 FINISH_DIR = "完成"           # 仕上げ（Premiere 用 XML・MP4）の書き出し先

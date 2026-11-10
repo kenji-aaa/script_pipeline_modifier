@@ -107,7 +107,8 @@ D:\台本\
   - タブを行き来しても html2video / SkitScope の編集中の内容は消えない（引き継ぎを変えたときだけ開き直す）
 - 右上の「設定」で API・モデル・キーのファイル・作品フォルダ、「画像テイスト」でテイストの編集と試し生成
 - 窓を閉じるとサーバーも自動で終わります
-- html2video-web と SkitScope は `ClaudeCode` フォルダの中の `html2video-web/` `SkitScope/` を使います
+- html2video-web・SkitScope・テロップ作成（align_srt.py）は、このフォルダの `tools/` に同梱しています（リポジトリだけで動きます）
+  - SkitScope を直したときは、元の `dialogue-web` で `node build-standalone.js` を実行し、できた `index.standalone.html` を `tools/SkitScope/index.html` に上書きします
 
 ### みんなで使う（サーバーモード・Cloudflare Tunnel）
 

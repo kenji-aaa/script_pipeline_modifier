@@ -27,7 +27,7 @@ import urllib.parse
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
-TRANSCRIBE_DIR = BASE.parent / "transcribe_srt"
+TRANSCRIBE_DIR = BASE / "tools" / "transcribe_srt"   # 同梱（align_srt.py だけ。キーはスタジオから渡す）
 
 WIDTH, HEIGHT = 1920, 1080
 SAMPLE_RATE = 48000

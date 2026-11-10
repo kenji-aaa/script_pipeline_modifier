@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>html2video</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Noto Sans JP","Yu Gothic",system-ui,sans-serif;background:#f4f5f3;color:#1c2a29}
+  header{background:#2e7770;color:#fff;padding:18px 28px}
+  header h1{margin:0;font-size:20px}
+  header p{margin:4px 0 0;font-size:13px;opacity:.85}
+  main{max-width:920px;margin:0 auto;padding:24px 28px 60px}
+  .panel{background:#fff;border:1px solid #dde5e2;border-radius:14px;padding:22px 26px;margin-bottom:20px;box-shadow:0 4px 14px rgba(0,0,0,.03)}
+  .panel h2{margin:0 0 14px;font-size:15px;color:#2e7770}
+  label{display:block;font-size:13px;font-weight:700;margin-bottom:4px;color:#3a4a48}
+  .row{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}
+  .row.two{grid-template-columns:repeat(2,1fr)}
+  input[type=text],input[type=number]{width:100%;padding:8px 10px;border:1px solid #c9d5d1;border-radius:8px;font-size:14px}
+  input[type=file]{font-size:13px}
+  details{margin-top:6px}
+  details summary{cursor:pointer;font-size:13px;color:#61706d;margin-bottom:10px}
+  button{background:#2e7770;color:#fff;border:none;border-radius:999px;padding:12px 30px;font-size:15px;font-weight:700;cursor:pointer}
+  button:disabled{background:#a9c2be;cursor:default}
+  button.secondary{background:#e89b55}
+  #log{white-space:pre-wrap;font-family:Consolas,monospace;font-size:12px;background:#0e1a19;color:#bfe9df;border-radius:10px;padding:14px;max-height:220px;overflow:auto;margin-top:14px}
+  .progress-wrap{background:#e6ece9;border-radius:999px;height:10px;overflow:hidden;margin-top:14px}
+  .progress-bar{background:#2e7770;height:100%;width:0%;transition:width .15s}
+  /* 書き出し中は全画面を覆って操作を止める(途中で編集すると映像が途中から変わってしまうため。SkitScope と同じ) */
+  /* 紙芝居スタジオの中(?studio=1)：ファイル選択や説明はスタジオがするので隠して、プレビューを上に詰める */
+  body.in-studio header, body.in-studio #fileInput, body.in-studio #fileInput + .hint{display:none}
+  body.in-studio main{padding-top:8px}
+  /* スタジオの中：timeline.json・大きさ・fps はスタジオが入れるので出さない（切り替えの設定だけ残す） */
+  body.in-studio .studio-hide{display:none !important}
+  body.in-studio .panel h2{font-size:15px;margin:0 0 8px}
+  button.toggle{opacity:.55}
+  button.toggle.on{opacity:1;outline:2px solid #2e7770}
+  #exportOverlay{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:1000;color:#fff;
+    display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;text-align:center;padding:20px}
+  #exportOverlay[hidden]{display:none}
+  #exportOverlay .pct{font-size:28px;font-weight:700}
+  #exportOverlay .bar{width:min(420px,80vw);height:10px;background:rgba(255,255,255,.2);border-radius:999px;overflow:hidden}
+  #exportOverlay .bar i{display:block;height:100%;width:0%;background:#5fc4b8;transition:width .2s}
+  #exportOverlay .sub{font-size:15px;color:#ddd}
+  #exportOverlay .note{font-size:13px;color:#bbb}
+  #exportOverlay .paused{font-size:15px;color:#ffd27a;font-weight:600}
+  video{width:100%;border-radius:10px;margin-top:14px;background:#000}
+  .hint{font-size:12px;color:#82918e;margin-top:2px}
+  #stageWrap{width:100%;max-width:860px;overflow:hidden;border:1px solid #dde5e2;border-radius:10px;background:#e9eeec;margin-top:12px}
+  iframe#stage{border:0;display:block}
+  #editHint{display:none;font-size:12px;color:#9a5b2b;background:#fff3e8;border-radius:8px;padding:8px 12px;margin-top:8px}
+  button.small{padding:6px 16px;font-size:13px;border-radius:8px;background:#61706d}
+  button.small:disabled{background:#c9d1cf}
+  #slideNav{display:none;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
+  #slideNav span{font-size:13px;font-weight:700;color:#3a4a48}
+  .opt-select{width:100%;padding:8px 10px;border:1px solid #c9d5d1;border-radius:8px;font-size:14px;background:#fff}
+  .opt-select.inline{width:auto;padding:6px 10px;font-size:13px}
+  #transitionNav{display:none;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+  #transitionNav span{font-size:13px;font-weight:700;color:#3a4a48}
+  #transitionNav select:disabled{background:#eef1f0;color:#9aa5a2}
+  #elementToolbar{display:none;align-items:center;flex-wrap:wrap;gap:16px;background:#20302e;color:#fff;
+    font-size:13px;padding:10px 16px;border-radius:10px;margin-top:10px}
+  #elementToolbar .et-group{display:flex;align-items:center;gap:6px}
+  #elementToolbar button{width:26px;height:26px;padding:0;font:bold 15px/1 sans-serif;border:none;
+    border-radius:6px;background:#3a5450;color:#fff;cursor:pointer;flex:none}
+  #elementToolbar button:hover{background:#4c6c66}
+  #elementToolbar input[type=number]{width:52px;height:26px;padding:0 6px;font-size:13px;text-align:center;
+    border:1px solid #6b9a92;border-radius:6px}
+  #elementToolbar select{height:26px;font-size:13px;border:1px solid #6b9a92;border-radius:6px;color:#1c2a29}
+  #elementToolbar input[type=color]{width:28px;height:26px;padding:0;border:none;border-radius:6px;cursor:pointer}
+  #elementToolbar input[type=range]{width:90px}
+  #elementToolbar .__h2v-opacity-value{font-size:12px;color:#c8d6d3;width:34px;display:inline-block}
+  #restoreBanner{display:none;align-items:center;gap:12px;background:#eaf3fa;border:1px solid #a9cbe0;
+    border-radius:10px;padding:12px 16px;margin-bottom:20px}
+  #restoreBanner p{margin:0;font-size:13px;color:#1c3a52;flex:1}
+  #restoreBanner button{padding:6px 16px;font-size:13px;border-radius:8px}
+  #restoreBannerNo{background:#8a9aa5}
+</style>
+</head>
+<body>
+<header>
+  <h1>html2video</h1>
+  <p>動的HTML(CSSアニメーション主体のスライド)をブラウザだけでMP4に変換する。サーバー・外部プロセス不要。</p>
+</header>
+<main>
+  <div id="restoreBanner">
+    <p id="restoreBannerLabel"></p>
+    <button type="button" id="restoreBannerYes">復元する</button>
+    <button type="button" id="restoreBannerNo">削除する</button>
+  </div>
+
+  <div class="panel">
+    <h2>① HTMLファイルを選ぶ・プレビューで編集</h2>
+    <input type="file" id="fileInput" accept=".html,.htm">
+    <p class="hint">スライド内で画像を使う場合は data:URI 埋め込み済みのファイルを推奨(相対パスの画像は読み込めません)。</p>
+    <div id="stageWrap"><iframe id="stage"></iframe></div>
+    <div id="elementToolbar">
+      <span class="et-group">文字<button type="button" class="__h2v-fontsize-minus">−</button>
+        <input type="number" min="6" max="400" step="1" class="__h2v-fontsize-input">
+        <button type="button" class="__h2v-fontsize-plus">+</button>px</span>
+      <span class="et-group __h2v-delay-wrap" style="display:none">
+        <select class="__h2v-animstyle-select">
+          <option value="fade">フェードイン</option>
+          <option value="slide-top">スライドイン(上から)</option>
+          <option value="slide-bottom">スライドイン(下から)</option>
+          <option value="slide-left">スライドイン(左から)</option>
+          <option value="slide-right">スライドイン(右から)</option>
+        </select>
+        開始<input type="number" min="0" step="0.1" class="__h2v-delay-input">秒後
+      </span>
+      <span class="et-group __h2v-line-wrap" style="display:none">
+        登場タイミング<select class="__h2v-line-select"></select>
+      </span>
+      <span class="et-group __h2v-opacity-wrap" style="display:none">
+        透明度<input type="range" min="0" max="100" step="1" class="__h2v-opacity-input">
+        <span class="__h2v-opacity-value">100%</span>
+      </span>
+      <span class="et-group __h2v-textcolor-wrap" style="display:none">
+        文字色<input type="color" class="__h2v-textcolor-input">
+      </span>
+      <span class="et-group __h2v-shapecolor-wrap" style="display:none">
+        塗り<input type="color" class="__h2v-fillcolor-input">
+        <button type="button" class="__h2v-fillcolor-none" title="塗りなし">×</button>
+        線<input type="color" class="__h2v-bordercolor-input">
+        <button type="button" class="__h2v-bordercolor-none" title="線なし">×</button>
+      </span>
+    </div>
+    <div id="slideNav">
+      <button type="button" class="small" id="prevSlideBtn">‹ 前のスライド</button>
+      <span id="slideIndicator">1 / 1</span>
+      <button type="button" class="small" id="nextSlideBtn">次のスライド ›</button>
+      <button type="button" class="small" id="playBtn">▶ アニメーション再生</button>
+      <button type="button" class="small toggle" id="snapToggle" title="ドラッグで、スライドの端・中央・余白・ほかの要素に吸い付く（Alt を押している間は吸い付かない）">🧲 吸い付き</button>
+      <button type="button" class="small toggle" id="rulerToggle" title="上と左にルーラーを出す（書き出しには写らない）">📏 ルーラー</button>
+      <span style="flex-basis:100%;width:0"></span>
+      <button type="button" class="small" id="insertImageBtn">🖼 画像を挿入</button>
+      <input type="file" id="insertImageInput" accept="image/*" style="display:none">
+      <button type="button" class="small" id="insertTextBtn">🔤 テキストを挿入</button>
+      <button type="button" class="small" id="insertRectBtn">▭ 四角を挿入</button>
+      <button type="button" class="small" id="insertCircleBtn">⚫ 丸を挿入</button>
+    </div>
+    <div id="transitionNav">
+      <span>このスライドへの切り替え:</span>
+      <select id="slideTransType" class="opt-select inline">
+        <option value="inherit">全体設定に従う</option>
+        <option value="none">なし(カット)</option>
+        <option value="fade">フェード</option>
+        <option value="push">プッシュ</option>
+        <option value="wipe">ワイプ</option>
+        <option value="zoom">ズーム</option>
+      </select>
+      <select id="slideTransDir" class="opt-select inline">
+        <option value="inherit">方向: 全体設定に従う</option>
+        <option value="left">← 左へ</option>
+        <option value="right">→ 右へ</option>
+        <option value="up">↑ 上へ</option>
+        <option value="down">↓ 下へ</option>
+      </select>
+    </div>
+    <details id="editHintBox"><summary class="hint" style="cursor:pointer">操作のヒント</summary>
+    <p id="editHint">
+      プレビュー内の要素をクリックで選択(赤枠)→ドラッグで移動(十字キーで1px、Shift+十字キーで10px)、右下の緑ハンドルをドラッグでサイズ変更、
+      Delete/Backspaceキーで削除できます。ダブルクリックでその場で文字を編集できます(追加した素材も
+      同じ操作で編集でき、入りアニメーションの種類・開始タイミングは選択中に出るツールで調整できます)。
+      編集内容はそのまま「変換開始」の映像に反映されます(元のファイルは変更されません)。
+    </p>
+    </details>
+  </div>
+
+  <div class="panel">
+    <h2>② 書き出し設定</h2>
+    <div class="studio-hide" style="margin-bottom:18px">
+      <label>タイムライン(timeline.json、任意)</label>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <input type="file" id="timelineInput" accept=".json">
+        <button type="button" class="small" id="timelineClearBtn" style="display:none">解除</button>
+      </div>
+      <p class="hint">読み込むと、以下の秒数関連の設定を自動計算した値で上書き・ロックします(MiniMax TTS UIの「動画用に書き出し」で出力したファイル)。</p>
+      <div id="timelineInfo" style="display:none;font-size:13px;color:#1c3a2f;background:#eaf3ee;border:1px solid #bcdcc9;border-radius:8px;padding:10px 14px;margin-top:8px;line-height:1.6"></div>
+    </div>
+    <div class="row studio-hide">
+      <div><label>fps</label><input type="number" id="fps" value="24" min="1" max="60"></div>
+      <div><label>幅(px)</label><input type="number" id="width" value="1920"></div>
+      <div><label>高さ(px)</label><input type="number" id="height" value="1080"></div>
+      <div><label>各スライド静止秒数</label><input type="number" id="hold" value="2" step="0.1"></div>
+    </div>
+    <div class="row two studio-hide">
+      <div>
+        <label>要素間の間隔を揃える(秒、空欄=元のHTMLのタイミングのまま)</label>
+        <input type="number" id="sequentialGap" placeholder="例: 0.3" step="0.1">
+      </div>
+    </div>
+    <p class="hint studio-hide">
+      「要素間の間隔」を入れると、元HTMLのdelay値を無視し、1つ目は元のタイミングのまま、
+      以降は「前の要素のアニメが終わったら指定秒後に次が始まる」という順番送りに組み直す(ファイルは書き換えない)。
+    </p>
+    <div class="row">
+      <div>
+        <label>スライド切り替え(全体設定)</label>
+        <select id="transitionType" class="opt-select">
+          <option value="none">なし(カット)</option>
+          <option value="fade">フェード</option>
+          <option value="push" selected>プッシュ</option>
+          <option value="wipe">ワイプ</option>
+          <option value="zoom">ズーム</option>
+        </select>
+      </div>
+      <div>
+        <label>方向(プッシュ/ワイプ)</label>
+        <select id="transitionDir" class="opt-select">
+          <option value="left">← 左へ</option>
+          <option value="right">→ 右へ</option>
+          <option value="up">↑ 上へ</option>
+          <option value="down">↓ 下へ</option>
+        </select>
+      </div>
+      <div><label>切り替えの長さ(秒)</label><input type="number" id="transitionSec" value="1" step="0.1" min="0.1"></div>
+    </div>
+    <p class="hint">
+      切り替えは、前のスライドの最後の「長さ」ぶんに次のスライドの冒頭を重ねて作る(スライドの境界時刻・
+      総フレーム数・ナレーションとの同期は変わらない)。スライドごとの設定は、プレビューのスライド切り替え
+      ボタンの下で変えられる。対話スライドをはさむ境界や、秒数0のスライドには付かない。
+    </p>
+    <p class="hint studio-hide">スライドの切り出し方(要素の並び・表示中クラス)は自動検出する。うまく検出できない場合のみ下記で上書きする。</p>
+    <details class="studio-hide">
+      <summary>詳細設定(自動検出がうまくいかない場合のみ)</summary>
+      <div class="row">
+        <div><label>スライドのセレクタ(空欄=自動検出)</label><input type="text" id="pageSelector" placeholder="自動"></div>
+        <div><label>アニメ再生バッファ秒</label><input type="number" id="animBuffer" value="0.7" step="0.1"></div>
+        <div><label>スライド枚数(空欄=自動検出)</label><input type="number" id="slideCount" placeholder="自動"></div>
+        <div><label>各スライド秒数を直接指定(JSON配列)</label><input type="text" id="durations" placeholder="例: [4,5,3]"></div>
+      </div>
+    </details>
+  </div>
+
+  <div class="panel">
+    <h2>③ 変換</h2>
+    <button id="startBtn">変換開始</button>
+    <div class="progress-wrap"><div class="progress-bar" id="progressBar"></div></div>
+    <div id="exportOverlay" hidden role="status" aria-live="polite">
+      <div class="pct">書き出し中… <span id="exportPct">0%</span></div>
+      <div class="bar"><i id="exportBar"></i></div>
+      <div class="sub" id="exportSub"></div>
+      <div class="paused" id="exportPaused" hidden>⏸ 窓が隠れているため一時停止しています（前に出すと続きから書き出します）</div>
+      <div class="note">完了までこのままお待ちください（他の操作はできません）。窓を最小化したり、ほかのソフトの裏に隠したりしないでください。</div>
+    </div>
+    <div id="log"></div>
+    <video id="preview" controls style="display:none"></video>
+    <div id="downloadWrap" style="display:none;margin-top:14px">
+      <a id="downloadLink" download="output.mp4"><button class="secondary">MP4をダウンロード</button></a>
+    </div>
+  </div>
+</main>
+
+<script src="lib/html2canvas.min.js"></script>
+<script src="lib/mp4-muxer.classic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
