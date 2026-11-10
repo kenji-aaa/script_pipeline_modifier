@@ -1331,12 +1331,27 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None):
     return out
 
 
+def source_script(slides_json, data=None):
+    """スライドの元の完成台本。記録は作ったときの場所なので、動画フォルダの名前を変えた・動かした・写したときは、
+    同じ動画フォルダ（スライドのフォルダの1つ上）にある同じ名前の台本を使う。"""
+    sj = Path(slides_json)
+    if data is None:
+        data = json.loads(sj.read_text(encoding="utf-8"))
+    src = data.get("source")
+    if not src:
+        return None
+    local = sj.parent.parent / Path(src).name
+    if local.exists():
+        return str(local)
+    return src if Path(src).exists() else None
+
+
 def script_changes(slides_json):
     """スライドを作ったあとに台本が変わったか。{changed: [番号], content: [本文で変わった番号], structural: 枚数・種類が変わった}
     本文は記録してある文（sentences）、タイトル・章扉・対話は台本から作った欄と、今の台本を比べる。"""
     data = json.loads(Path(slides_json).read_text(encoding="utf-8"))
-    src = data.get("source")
-    if not src or not Path(src).exists():
+    src = source_script(slides_json, data)
+    if not src:
         return {"changed": [], "content": [], "structural": False, "noSource": True}
     from pipeline import read_input
     parsed = {p["n"]: p for p in parse_script(read_input(src))}

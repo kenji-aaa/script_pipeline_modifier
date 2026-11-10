@@ -77,14 +77,16 @@ with sync_playwright() as p:
     page.locator("#btnFinish").scroll_into_view_if_needed()
     page.evaluate("document.getElementById('btnFinish').closest('article').scrollIntoView({block:'start'})")
     page.wait_for_timeout(400)
-    page.check("#finMp4")
-    page.check("#finBurn")
-    page.uncheck("#finPremiere")
-    mark(page, 'label.chk:has(#finMp4)', "1")
-    mark(page, 'label.chk:has(#finBurn)', "2")
-    mark(page, 'label.chk:has(#finBgm)', "3")
-    mark(page, '#btnFinish', "4")
+    page.evaluate("document.getElementById('finMore').open = false")
+    mark(page, 'label.chk:has(#finBgm)', "1")
+    mark(page, '#btnFinish', "2")
+    mark(page, '#finMore > summary', "3", 2)
     shot(page, "02_finish", "article.card:has(#btnFinish)")
+    # 2b. 詳しい設定を開いたところ（閉じて戻す）
+    page.evaluate("document.getElementById('finMore').open = true")
+    page.wait_for_timeout(200)
+    shot(page, "02b_finish_more", "#finMore", 10)
+    page.evaluate("document.getElementById('finMore').open = false")
 
     # 3. 字幕を調整する ボタン・完成フォルダの「見る」
     page.evaluate("document.getElementById('btnTelopEdit').closest('article').scrollIntoView({block:'start'})")
@@ -105,10 +107,11 @@ with sync_playwright() as p:
     page.evaluate("v => { const x = document.getElementById('teVideo'); x.currentTime = v; }", 19.6)
     page.wait_for_timeout(1500)
     mark(page, "#teStage", "1")
-    mark(page, ".te-left > div:nth-child(2)", "2", 2)
+    mark(page, "#teCtl", "2", 2)
     mark(page, "#teList", "3")
     mark(page, ".te-foot", "4", 0)
     mark(page, "#teTl", "5", 0)
+    mark(page, ".te-tabs", "6", 2)
     shot(page, "04_editor")
 
     # 5. 再生中：今の行が光る
@@ -148,26 +151,35 @@ with sync_playwright() as p:
 
     # 7. 全体のずれ
     page.evaluate("__clear(); document.querySelectorAll('[data-shift]').forEach((b,i) => __mark(b, String(i+1), 2))")
-    shot(page, "07_shift", ".te-left > div:nth-child(3)", 18)
+    shot(page, "07_shift", ".te-shift", 18)
 
-    # 8. 見た目
-    page.evaluate("document.getElementById('teStyle').scrollIntoView({block:'center'})")
-    page.wait_for_timeout(300)
+    # 8. 見た目（右上のタブ「見た目」）
+    page.click('[data-tetab="style"]')
+    page.wait_for_timeout(400)
+    mark(page, '[data-tetab="style"]', "1", 2)
+    mark(page, "#teCap span", None, 6)
+    shot(page, "08b_style_tab")
+    page.wait_for_timeout(200)
     page.evaluate("""() => { const q = s => document.querySelector(s).closest('label');
       __mark(q('[data-st="font"]'), '1', 2); __mark(q('[data-st="size"]'), '2', 2); __mark(q('[data-st="weight"]'), '3', 2);
       __mark(q('[data-st="marginV"]'), '4', 2); __mark(document.getElementById('teStyleReset'), '5', 2); }""")
     shot(page, "08_style", "#teStyle", 20)
 
-    # 9. BGM
-    page.evaluate("document.getElementById('teBgm').scrollIntoView({block:'center'})")
+    # 9. BGM（右上のタブ「BGM」）
+    page.click('[data-tetab="bgm"]')
+    page.wait_for_timeout(300)
     if not page.is_checked("#teBgmOn"):
         page.check("#teBgmOn")
         page.wait_for_timeout(6000)
     page.evaluate("document.getElementById('teBgm').scrollIntoView({block:'center'})")
     page.wait_for_timeout(300)
     page.evaluate("""() => { __mark(document.getElementById('teBgmOn').closest('label'), '1', 2);
-      __mark(document.getElementById('teBgmList'), '2', 2); __mark(document.getElementById('teBgmNow'), '3', 2); }""")
+      __mark(document.getElementById('teBgmList'), '2', 2); __mark(document.getElementById('teBgmNow'), '3', 2);
+      __mark(document.querySelector('#teBgmList [data-bgmplay]'), '4', 2); }""")
     shot(page, "09_bgm", "#teBgm", 20)
+
+    page.click('[data-tetab="list"]')
+    page.wait_for_timeout(300)
 
     # 10. 下のボタン
     page.evaluate("""() => { __mark(document.getElementById('teView'), '1', 2); __mark(document.getElementById('teSave'), '2', 2);

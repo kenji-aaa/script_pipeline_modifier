@@ -17,6 +17,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import math
 import re
 import secrets
 import tempfile
@@ -280,6 +281,35 @@ def latest_script(d):
     return scripts[-1] if scripts else None
 
 
+def deliver_sets(d):
+    """納品する一式：「完成」フォルダの、動画ごとの テロップ入り MP4・テロップなし MP4・字幕 SRT。
+    そろっているか（ok）と、古いまま納品しそうなとき（warn）も返す。"""
+    fd = Path(d) / FINISH_DIR
+    out = []
+    for srt in sorted(fd.glob("*_テロップ.srt")) if fd.is_dir() else []:
+        name = srt.name[: -len("_テロップ.srt")]
+        files = {"burned": fd / f"{name}_テロップ入り.mp4", "clean": fd / f"{name}.mp4", "srt": srt}
+        info = {k: ({"path": str(f), "name": f.name, "size": f.stat().st_size, "mtime": f.stat().st_mtime}
+                    if f.is_file() else None) for k, f in files.items()}
+        warn = []
+        if not info["burned"]:
+            warn.append("テロップ入りの動画がありません。字幕の調整画面の「テロップ入りで書き出す」で作ってください")
+        if not info["clean"]:
+            warn.append("テロップなしの動画がありません。仕上げの「動画を書き出す」で作ってください")
+        if info["burned"] and info["srt"]["mtime"] > info["burned"]["mtime"] + 1:
+            warn.append("字幕を直したあと、テロップ入りの動画を書き出し直していません")
+        if info["burned"] and info["clean"] and info["clean"]["mtime"] > info["burned"]["mtime"] + 1:
+            warn.append("テロップなしの動画を作り直したあと、テロップ入りの動画を書き出し直していません")
+        changed = FN.changed_inputs(files["clean"]) if info["clean"] else []
+        if changed:
+            warn.append(f"動画を書き出したあとに、素材が変わっています（{'・'.join(changed)}）。"
+                        "仕上げの「動画を書き出す」で書き出し直してください")
+        if (fd / f".{name}_テロップ入り.書き出し中.mp4").is_file() or (fd / f".{name}.書き出し中.mp4").is_file():
+            warn.append("書き出しの途中のファイルがあります（書き出し中か、途中で止まった書き出しの残りです）")
+        out.append({"name": name, **info, "ok": bool(info["burned"] and info["clean"]), "warn": warn})
+    return out
+
+
 def stage_action(d, body, me, role):
     """段階を進める。編集を始める → 納品（確認待ち）→ 承認で完成（鍵）／差し戻しで編集中に戻る。"""
     d = Path(d)
@@ -303,6 +333,14 @@ def stage_action(d, body, me, role):
                 raise ValueError(f"納品は担当の{editor}さんか管理者だけができます")
             n = int(body.get("version") or 0)
             vdir = d / DELIVER_DIR / f"v{n}"
+            if body.get("fromFinish") and n == len(st["versions"]) + 1:
+                # 「完成」フォルダの一式（テロップ入り・テロップなしの MP4 と字幕の SRT）を、そのまま納品の版に写す
+                ds = next((x for x in deliver_sets(d) if x["name"] == body["fromFinish"]), None)
+                if not ds or not ds["ok"]:
+                    raise ValueError("「完成」フォルダに、テロップ入り・テロップなしの動画と字幕（SRT）がそろっていません")
+                vdir.mkdir(parents=True, exist_ok=True)
+                for k in ("burned", "clean", "srt"):
+                    shutil.copy2(ds[k]["path"], vdir / Path(ds[k]["path"]).name)
             mp4s = sorted(vdir.glob("*.mp4")) if vdir.is_dir() else []
             if n != len(st["versions"]) + 1 or not mp4s:
                 raise ValueError("完成動画（MP4）をアップロードしてから納品してください")
@@ -462,7 +500,9 @@ def auto_take_part(d, part, me):
 def latest_mp4(st):
     """いちばん新しい版の完成動画（MP4）。"""
     for v in reversed(st.get("versions") or []):
-        for f in v.get("files") or []:
+        files = v.get("files") or []
+        # テロップ入り・なしの2本を納品したときは、テロップ入りを先に見る
+        for f in sorted(files, key=lambda x: not x.endswith("_テロップ入り.mp4")):
             if f.lower().endswith(".mp4") and Path(f).is_file():
                 return f
     return None
@@ -1059,7 +1099,7 @@ def project(d):
         slide_dirs.append({
             "path": str(sj.parent), "name": str(sj.parent.relative_to(d)),
             "html": str(sj.parent / "training_animated.html") if (sj.parent / "training_animated.html").exists() else None,
-            "slidesJson": str(sj), "source": data.get("source"), "version": data.get("version", 1),
+            "slidesJson": str(sj), "source": SL.source_script(sj, data), "version": data.get("version", 1),
             "theme": data.get("theme"), "count": len(data.get("slides", [])), "telopSafe": data.get("telopSafe", False),
             "mtime": sj.stat().st_mtime,
             # スライドそのもの（slides.json）と各 timeline.json の食い違い。元の台本が無くても確かめられる
@@ -1119,7 +1159,7 @@ def project(d):
             "parts": parts_view(d, stage_info(d)),
             "hasXml": bool(list((d / FINISH_DIR).glob("*.xml"))) if (d / FINISH_DIR).is_dir() else False,
             "hasPrproj": bool(latest_prproj(d)),
-            "deliverDir": str(d / DELIVER_DIR),
+            "deliverDir": str(d / DELIVER_DIR), "deliverSets": deliver_sets(d),
             "dir": str(d), "name": d.name, "transcripts": transcripts, "scripts": scripts,
             "scriptSummaries": summaries, "slideDirs": slide_dirs, "tts": tts, "checks": checks, "videos": videos,
             "audioState": {s: audio_state_safe(d, s) for s in scripts}}
@@ -1419,8 +1459,8 @@ def run_slides_partial(job, body):
     """できたスライドを元に、画像・動画を足す・外す。画像を足すスライドと選んだスライドだけ AI で組み直す。"""
     sj = Path(body["slidesJson"])
     data = json.loads(sj.read_text(encoding="utf-8"))
-    script = data.get("source")
-    if not script or not Path(script).exists():
+    script = SL.source_script(sj, data)
+    if not script:
         raise ValueError("このスライドの元の完成台本が見つかりません（作り直せません）。")
     st = state()
     conn = llm.Connection(llm.current_connection_name("text"))
@@ -1459,12 +1499,28 @@ def run_telop(job, body):
     return {"telop": str(out)}
 
 
+WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+
+def safe_file_name(name, fallback="動画"):
+    """Windows で作れるファイル名にする（使えない文字・最後の点や空白・予約された名前・長すぎ・空）。"""
+    n = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", str(name or "")).strip().rstrip(". ")
+    n = n[:80].rstrip(". ")
+    if not n:
+        n = re.sub(r'[\\/:*?"<>|]', "_", fallback or "動画")[:80] or "動画"
+    if n.split(".")[0].upper() in WIN_RESERVED:
+        n = "_" + n
+    return n
+
+
 def run_finish(job, body):
     """仕上げ：Premiere 用 XML・1本の MP4・テロップ入り MP4。"""
     d = Path(body["dir"])
     if not allowed_path(d):
         raise ValueError("フォルダが見つかりません")
-    name = re.sub(r'[\\/:*?"<>|]', "_", body.get("name") or d.name)
+    name = safe_file_name(body.get("name") or d.name, d.name)
+    if name != (body.get("name") or d.name):
+        job.log(f"    ファイル名に使えない文字・名前があったので「{name}」にしました")
     made = FN.finish(body["timeline"], body["slidesVideo"], {int(k): v for k, v in body.get("dialogues", {}).items()},
                      d / FINISH_DIR, name, telop_srt=body.get("telop"), premiere=bool(body.get("premiere")),
                      mp4=bool(body.get("mp4")), burn=bool(body.get("burn")), log=job.log,
@@ -1486,6 +1542,7 @@ def telop_info(d):
                       "video": str(video) if video.exists() else None,
                       "videoMtime": video.stat().st_mtime if video.exists() else None,
                       "mix": FN.load_mix(video) if video.exists() else None,
+                      "changed": FN.changed_inputs(video) if video.exists() else [],
                       "burned": str(burned) if burned.exists() else None,
                       "burnedMtime": burned.stat().st_mtime if burned.exists() else None,
                       "srtMtime": srt.stat().st_mtime, "edited": bool(rec.get("savedAt")),
@@ -1517,16 +1574,27 @@ def telop_save(body):
     srt = Path(body["srt"])
     if srt.parent.name != FINISH_DIR or not srt.name.endswith("_テロップ.srt") or not in_root(srt):
         raise ValueError("このファイルは保存できません")
+    # 画面を開いたあとに、仕上げの書き出しなどでテロップが作り直されていたら、古い直しで上書きしない
+    if body.get("srtMtime") and srt.exists() and abs(srt.stat().st_mtime - float(body["srtMtime"])) > 1:
+        raise ValueError("この画面を開いたあとに、テロップが作り直されています（仕上げで書き出し直した など）。"
+                         "いまの直しは保存していません。画面を閉じて開き直してから、もう一度直してください")
     entries = []
     for e in body.get("entries") or []:
-        a, b, t = float(e[0]), float(e[1]), str(e[2]).replace("\r", "").strip()
-        if t and b > a >= 0:
+        try:
+            a, b = float(e[0]), float(e[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        # 空の行は SRT では「次の行の区切り」になり、そのあとの文字が消えるので詰める
+        t = re.sub(r"\n\s*\n+", "\n", str(e[2]).replace("\r", "")).strip()
+        if t and b > a >= 0 and math.isfinite(a) and math.isfinite(b):
             entries.append((a, b, t))
+    if not entries:
+        raise ValueError("テロップが1行もありません（全部の行の文字が空です）。保存していません")
     entries.sort(key=lambda x: x[0])
     FN.write_srt(entries, srt)
     video = srt.with_name(srt.name[: -len("_テロップ.srt")] + ".mp4")
     FN.mark_edited(srt, FN.probe(video)["duration"] if video.exists() else None)
-    return {"ok": True, "count": len(entries)}
+    return {"ok": True, "count": len(entries), "srtMtime": srt.stat().st_mtime}
 
 
 def run_telop_burn(job, body):
@@ -1535,7 +1603,7 @@ def run_telop_burn(job, body):
     name = srt.name[: -len("_テロップ.srt")]
     video = srt.with_name(f"{name}.mp4")
     if srt.parent.name != FINISH_DIR or not in_root(srt) or not video.exists():
-        raise ValueError("テロップなしの MP4 が見つかりません。仕上げで「1本の MP4」を書き出してください。")
+        raise ValueError("テロップなしの動画が見つかりません。仕上げの「動画を書き出す」で書き出してください。")
     entries = FN.read_srt(srt)
     if not entries:
         raise ValueError("テロップが空です")
@@ -1846,6 +1914,17 @@ class Handler(BaseHTTPRequestHandler):
                 if not servable(p):
                     return self._send(403, {"error": "forbidden"})
                 return self._file(p, download=q.get("dl", [""])[0] == "1")
+            if path == "/bgm":                         # BGM の試聴：BGM のフォルダの曲（一覧に出している曲）だけ渡す
+                p = q.get("path", [""])[0]
+                tracks, ed = FN.bgm_tracks()
+                ok = {str(Path(t).resolve()) for t in list(tracks) + ([ed] if ed else [])}
+                try:
+                    rp = str(Path(p).resolve())
+                except (OSError, ValueError):
+                    rp = ""
+                if not p or rp not in ok:
+                    return self._send(403, {"error": "forbidden"})
+                return self._file(rp)
             if path == "/api/files":                   # フォルダの中のファイル一覧（ダウンロード用）
                 d = q.get("dir", [""])[0]
                 if not in_root(d) or not Path(d).is_dir():

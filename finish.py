@@ -395,15 +395,25 @@ def _note_source(srt, source, duration):
 MIX_FILE = ".仕上げの音.json"            # 完成フォルダ：テロップなしの MP4 に入れた BGM・声の音量の記録
 
 
-def record_mix(mp4, bgm, narration_gain):
-    """テロップなしの MP4 に入れた音の設定を記録する（字幕調整の画面で、変わったら組み立て直すため）。"""
+def record_mix(mp4, bgm, narration_gain, inputs=None):
+    """テロップなしの MP4 に入れた音の設定を記録する（字幕調整の画面で、変わったら組み立て直すため）。
+    inputs：作るのに使った素材（{名前: パス}）。あとで素材が変わったか（書き出し直しが要るか）を調べるのに使う。
+    動画フォルダの中の素材は、動画フォルダからの相対の位置で覚える（動画フォルダの名前を変えても追えるように）。"""
     mp4 = Path(mp4)
     f = mp4.parent / MIX_FILE
     try:
         data = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    data[mp4.name] = {"bgm": bgm, "narrationGain": narration_gain, "mtime": mp4.stat().st_mtime}
+    proj = mp4.parent.parent.resolve()
+    ins = {}
+    for k, v in (inputs or {}).items():
+        if v and Path(v).exists():
+            rp = Path(v).resolve()
+            ins[k] = {"path": str(rp), "mtime": rp.stat().st_mtime}
+            if proj in rp.parents:
+                ins[k]["rel"] = str(rp.relative_to(proj))
+    data[mp4.name] = {"bgm": bgm, "narrationGain": narration_gain, "mtime": mp4.stat().st_mtime, "inputs": ins}
     f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
@@ -419,12 +429,35 @@ def load_mix(mp4):
     return rec
 
 
+def changed_inputs(mp4):
+    """テロップなしの MP4 を作ったあとに、変わった・無くなった素材の名前の一覧（記録が無ければ []）。"""
+    rec = load_mix(mp4)
+    out = []
+    proj = Path(mp4).parent.parent
+    if not Path(mp4).exists():
+        return out
+    if not rec or "inputs" not in rec:
+        # 素材の記録が無い（前の版で書き出した動画）：動画フォルダの音声・テロップ・動画素材の日時と比べる
+        made = Path(mp4).stat().st_mtime
+        names = {"音声（timeline）": list(proj.glob("*/video_export/timeline.json")),
+                 "テロップ": list(proj.glob("*/video_export/*_telop.srt")),
+                 "スライド・対話の動画": list((proj / "動画素材").glob("*.mp4"))}
+        return [k for k, fs in names.items() if any(f.stat().st_mtime > made + 2 for f in fs)]
+    for k, v in ((rec or {}).get("inputs") or {}).items():
+        p = proj / v["rel"] if v.get("rel") else Path(v["path"])
+        if not p.exists():
+            out.append(f"{k}（見つかりません）")
+        elif p.stat().st_mtime > v["mtime"] + 2:
+            out.append(k)
+    return out
+
+
 def kept_edit(srt, source, duration):
     """手で調整した SRT をそのまま使えるか（元のテロップも動画の長さも変わっていない）。"""
     rec = load_edits(srt).get(Path(srt).name) or {}
     if not rec.get("savedAt") or not Path(srt).exists():
         return None
-    if rec.get("source") != str(source) or not Path(source).exists():
+    if Path(rec.get("source") or "").name != Path(source).name or not Path(source).exists():
         return False
     if Path(source).stat().st_mtime > rec.get("sourceMtime", 0) + 1:
         return False
@@ -490,8 +523,11 @@ def build_plan(timeline_path, slides_video, dialogue_videos):
     narration = Path(timeline_path).parent / tl.get("audio", "narration.mp3")
     if not narration.exists():
         raise FinishError(f"ナレーション音声が見つかりません：{narration}")
-    if not slides_video or not Path(slides_video).exists():
+    if not slides_video:
         raise FinishError("スライドの動画（html2video で書き出したもの）を選んでください。")
+    if not Path(slides_video).exists():
+        raise FinishError(f"選んでいるスライドの動画が見つかりません（{Path(slides_video).name}）。"
+                          "消したか名前を変えたときは、「4 html2video」で書き出し直すか、仕上げで選び直してください。")
     sv = probe(slides_video)
     total = float(tl.get("totalSec") or 0)
     if total and abs(sv["duration"] - total) > 2.0:
@@ -510,8 +546,11 @@ def build_plan(timeline_path, slides_video, dialogue_videos):
         if seg.get("kind") == "dialogue":
             for n in seg.get("slides", []):
                 v = dialogue_videos.get(n) or dialogue_videos.get(str(n))
-                if not v or not Path(v).exists():
+                if not v:
                     raise FinishError(f"スライド{n}の対話動画（SkitScope で書き出したもの）を選んでください。")
+                if not Path(v).exists():
+                    raise FinishError(f"スライド{n}の対話動画が見つかりません（{Path(v).name}）。"
+                                      "消したか名前を変えたときは、「5 SkitScope」で書き出し直すか、仕上げで選び直してください。")
                 info = probe(v)
                 clips.append({"kind": "dialogue", "slide": n, "src": str(v), "src_in": 0.0,
                               "src_out": info["duration"], "at": at, "audio": info["audio"]})
@@ -1133,23 +1172,33 @@ def burn_telop(src, entries, out, log=print, style=None):
             m = re.match(r"out_time_us=(\d+)", line.strip())
             if m and dur:
                 pct = min(int(int(m.group(1)) / 1e6 / dur * 100), 100)
-                if pct // 10 > last // 10:
+                if pct // 5 > last // 5:
                     log(f"    テロップの焼き込み中 … {pct}%")
                     last = pct
         err = proc.stderr.read()
         if proc.wait() != 0:
             tmp_out.unlink(missing_ok=True)
             raise FinishError("テロップの焼き込みに失敗しました。\n" + err.strip()[-800:])
-    for _ in range(8):       # 前のファイルを動画プレーヤーなどが開いていると置き換えられない → 少し待って試す
+    return _put_in_place(tmp_out, out)
+
+
+def _put_in_place(tmp_out, out):
+    """書き出し中の名前で作ったファイルを、本当の名前に置き換える。
+    前のファイルを動画プレーヤーなどが開いていると置き換えられないので、少し待って試す。
+    だめなら別の名前にはせず（字幕調整・納品が古い方を使ってしまう）、分かる言葉で止める。"""
+    tmp_out, out = Path(tmp_out), Path(out)
+    for _ in range(10):
         try:
             tmp_out.replace(out)
             return out
         except PermissionError:
             time.sleep(0.5)
-    alt = out.with_name(f"{out.stem}_{time.strftime('%m%d_%H%M')}{out.suffix}")
-    tmp_out.replace(alt)
-    log(f"    ⚠ 「{out.name}」がほかのソフトで開かれていたため、「{alt.name}」として保存しました")
-    return alt
+    try:
+        tmp_out.unlink(missing_ok=True)
+    except OSError:
+        pass
+    raise FinishError(f"「{out.name}」がほかのソフト（動画プレーヤーなど）で開かれていて、新しい動画に置き換えられませんでした。"
+                      "そのソフトを閉じてから、もう一度書き出してください。")
 
 
 DIALOGUE_DIP_SEC = 1.0      # 対話パートの前後のつなぎ：暗転の長さ（暗くなる半分＋明るくなる半分）。0 で切り替えなし
@@ -1237,6 +1286,8 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
     if dips:                                                # 暗転は動画スライドを重ねた後に（重ねた動画も一緒に暗くする）
         graph.append(f"{vout}{dip_v}[vd]")
         vout = "[vd]"
+    out = Path(out).resolve()
+    tmp_mp4 = out.with_name("." + out.stem + ".書き出し中.mp4")     # 「.」始まり：完成フォルダの一覧に出さない
     with tempfile.TemporaryDirectory() as tmp:
         if telop_entries:
             write_ass(telop_entries, Path(tmp) / "telop.ass")
@@ -1247,7 +1298,7 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
             cmd += ["-i", str(Path(p).resolve())]
         cmd += ["-filter_complex", ";".join(graph), "-map", vout, "-map", "[ac]",
                 "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", f"{fps}",
-                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(Path(out).resolve())]
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp_mp4)]
         proc = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, encoding="utf-8", errors="replace")
         last = -1
@@ -1255,13 +1306,15 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
             m = re.match(r"out_time_us=(\d+)", line.strip())
             if m and plan["duration"]:
                 pct = min(int(int(m.group(1)) / 1e6 / plan["duration"] * 100), 100)
-                if pct // 10 > last // 10:
+                if pct // 5 > last // 5:
                     log(f"    書き出し中 … {pct}%")
                     last = pct
         err = proc.stderr.read()
         if proc.wait() != 0:
+            tmp_mp4.unlink(missing_ok=True)
             raise FinishError("動画の書き出しに失敗しました。\n" + err.strip()[-800:])
-    return Path(out)
+    # 書き出し中の名前で作ってから置き換える（途中で止まっても、前の動画が壊れたまま残らない）
+    return _put_in_place(tmp_mp4, out)
 
 
 # ---- まとめ ---------------------------------------------------------------------
@@ -1294,6 +1347,14 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
             if t:
                 sc["track"] = t
         bgm_copy = out_dir.parent / "動画素材" / "BGM"          # 使った曲を動画フォルダにまとめる（D ドライブが無くても開ける）
+        for sc in secs:
+            if sc.get("track") and not Path(sc["track"]).exists():
+                kept = bgm_copy / Path(sc["track"]).name        # 前に動画フォルダへ写した同じ曲があれば、それを使う
+                if kept.exists():
+                    log(f"    BGM：{Path(sc['track']).name} が元の場所に無いので、動画素材\BGM の写しを使います")
+                    sc["track"] = str(kept)
+                else:
+                    log(f"    ⚠ BGM：{sc['label']} の曲が見つかりません（{sc['track']}）。この章は BGM なしになります")
         for sc in secs:
             if sc.get("track") and Path(sc["track"]).exists():
                 src = Path(sc["track"])
@@ -1374,7 +1435,10 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
     if mp4 or burn:     # テロップ入りも、テロップなしの MP4 に焼き込んで作る（字幕調整の画面はこの MP4 で確認する）
         log("    1本の MP4 に書き出し …" if mp4 else "    テロップなしの MP4 に書き出し …（字幕調整の画面でも使います）")
         clean = assemble_mp4(plan, out_dir / f"{name}.mp4", None, log)
-        record_mix(clean, bgm if bgm and bgm.get("on") else None, plan.get("narrationGain"))
+        ins = {"音声（timeline）": timeline_path, "スライドの動画": slides_video, "テロップ": telop_srt}
+        for k, v in sorted((dialogue_videos or {}).items()):
+            ins[f"対話の動画（スライド{k}）"] = v
+        record_mix(clean, bgm if bgm and bgm.get("on") else None, plan.get("narrationGain"), ins)
         made.append(str(clean))
         log(f"✅ MP4：{clean}")
     if burn:

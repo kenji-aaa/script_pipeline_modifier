@@ -257,45 +257,41 @@
           <p class="note">html2video・SkitScope で書き出した MP4 は、自動で「動画素材」に保存され、ここで選べます。</p>
         </article>
         <article class="card" style="margin-top:14px">
-          <h3 class="card-title">書き出す</h3>
-          <div class="row checks">
-            <label>書き出すもの</label>
-            <label class="chk"><input type="checkbox" id="finPremiere" checked> Premiere 用（XML ＋ テロップの SRT）</label>
-            <label class="chk"><input type="checkbox" id="finMp4"> 1本の MP4</label>
-            <label class="chk"><input type="checkbox" id="finBurn"> テロップ入りの MP4（Canva など向け）</label>
-          </div>
-          <div class="row checks"><label></label>
-            <label class="chk" title="動画フォルダに空の「（名前）.prproj」を置きます。開いたら「完成」の XML と SRT を読み込んでください。.prproj がもうあるときは作りません（編集済みを壊さないため）"><input type="checkbox" id="finPrproj"> Premiere プロジェクト（.prproj）も作る</label></div>
-          <div class="row checks"><label>声</label>
-            <span class="note">ナレーション・対話シーンの音量</span><input type="number" id="finNarGain" step="1" style="width:64px"><span class="note">dB</span></div>
+          <h3 class="card-title"><span class="fin-step">1</span>動画を書き出す</h3>
+          <p class="fin-lead">スライド・対話・声・BGM を1本の動画にまとめ、テロップを入れた動画も一緒に作ります。</p>
           <div class="row checks"><label>BGM</label>
-            <label class="chk"><input type="checkbox" id="finBgm"> 章ごとに BGM を付ける（最後のスライドは ED）</label>
-            <span class="note" title="どの曲も同じ大きさにそろえてから、声よりこれだけ小さくします">声より</span><input type="number" id="finBgmGain" step="1" min="0" style="width:64px"><span class="note">dB 小さく（曲ごとにそろえる）</span></div>
-          <details class="more">
-            <summary class="note">BGM の切り方・フェード</summary>
-            <div class="mini-grid">
-              <span>章の終わりで切る位置</span><span><input type="number" id="finBgmTrans" step="0.1" min="0" style="width:64px"> 秒前<small>（次の章扉の切り替えの長さ。html2video と同じにする）</small></span>
-              <span>フェードアウト</span><span><input type="number" id="finBgmFade" step="0.5" min="0" style="width:64px"> 秒</span>
-              <span>第2章以降のフェードイン</span><span><input type="number" id="finBgmFadeIn" step="0.5" min="0" style="width:64px"> 秒</span>
-            </div>
-          </details>
+            <label class="chk"><input type="checkbox" id="finBgm"> BGM を付ける<span class="note">（章ごとに曲が変わり、最後はエンディングの曲）</span></label></div>
           <div id="finBgmList" class="pick-list" hidden></div>
           <div class="row"><label>ファイル名</label><input id="finName" style="flex:1;max-width:420px"></div>
-          <div class="row act-row"><button id="btnFinish">書き出す</button>
-            <span class="note">書き出し先：動画フォルダの「完成」。MP4 は数分かかります</span></div>
-          <details class="more">
-            <summary class="note">書き出したファイルの使い方</summary>
-            <div class="note" style="line-height:1.8">
-              <b>Premiere：</b>「ファイル → 読み込み」で XML を選ぶと、並べ終わったシーケンスで開きます。テロップは SRT を読み込んで、キャプションのトラックに置きます。<br>
-              <b>Canva など：</b>テロップ入りの MP4 をアップロードします。
+          <div class="row act-row"><button id="btnFinish">動画を書き出す</button>
+            <span class="note" id="finWhat">数分かかります。できた動画は下の「完成フォルダ」に並びます</span></div>
+          <details class="more" id="finMore">
+            <summary class="note">詳しい設定（ふつうは変えなくて大丈夫です）</summary>
+            <div class="mini-grid">
+              <span>声の大きさ</span><span><input type="number" id="finNarGain" step="1" style="width:64px"> dB<small>（ナレーションと対話の声を、元の音よりどれだけ大きくするか）</small></span>
+              <span>BGM の大きさ</span><span>声より <input type="number" id="finBgmGain" step="1" min="0" style="width:64px"> dB 小さく<small>（数を大きくすると BGM が小さくなります）</small></span>
+              <span>章の終わりで BGM を切る位置</span><span><input type="number" id="finBgmTrans" step="0.1" min="0" style="width:64px"> 秒前<small>（次の章扉の切り替えの長さ。html2video と同じにする）</small></span>
+              <span>BGM のフェードアウト</span><span><input type="number" id="finBgmFade" step="0.5" min="0" style="width:64px"> 秒</span>
+              <span>第2章以降の BGM のフェードイン</span><span><input type="number" id="finBgmFadeIn" step="0.5" min="0" style="width:64px"> 秒</span>
+              <span>Premiere 用</span><span><label class="chk"><input type="checkbox" id="finPremiere"> Premiere 用の XML ＋ テロップの SRT も作る</label>
+                <label class="chk" title="動画フォルダに空の「（名前）.prproj」を置きます。開いたら「完成」の XML と SRT を読み込んでください。.prproj がもうあるときは作りません（編集済みを壊さないため）"><input type="checkbox" id="finPrproj"> Premiere プロジェクト（.prproj）も作る</label>
+                <small>（Premiere を使う人だけ。使わなければチェックは要りません）</small></span>
             </div>
           </details>
         </article>
         <article class="card" style="margin-top:14px">
-          <h3 class="card-title">字幕（テロップ）の確認・調整</h3>
+          <h3 class="card-title"><span class="fin-step">2</span>字幕を確かめて、仕上げる</h3>
+          <p class="fin-lead" id="telopEditNote">書き出した動画を再生しながら、声とテロップのずれ・文字・見た目を直せます。直したら、調整画面の「テロップ入りで書き出す」でできあがりです。</p>
           <div class="row act-row"><button id="btnTelopEdit">字幕を調整する</button>
-            <a class="te-help" href="/static/manual/subtitle.html" target="_blank" rel="noopener">？ 使い方</a>
-            <span class="note" id="telopEditNote">書き出した動画を再生しながら、声とテロップのタイミング・文字・フォントを直せます。直したら「テロップ入りで書き出す」で作り直します（Premiere は不要です）</span></div>
+            <a class="te-help" href="/static/manual/subtitle.html" target="_blank" rel="noopener">？ 使い方</a></div>
+          <details class="more">
+            <summary class="note">できあがるファイル</summary>
+            <div class="note" style="line-height:1.8">
+              <b>（名前）_テロップ入り.mp4</b>：できあがりの動画です。Canva などにもそのまま使えます。<br>
+              <b>（名前）.mp4</b>：テロップの入っていない動画です。字幕の調整画面で使います。<br>
+              <b>（名前）_テロップ.srt</b>：テロップの文字と時刻です。
+            </div>
+          </details>
         </article>
         <h4 class="list-head">完成フォルダ</h4>
         <div class="list" id="finList"></div>

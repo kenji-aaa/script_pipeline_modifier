@@ -25,12 +25,15 @@
     </div>
     <div class="te-body">
       <div class="te-left">
-        <div class="te-stage" id="teStage">
-          <video id="teVideo" preload="auto" playsinline></video>
-          <div class="te-cap" id="teCap"></div>
-          <div class="te-novideo" id="teNoVideo" hidden></div>
-        </div>
-        <div class="te-panel">
+        <div class="te-stagebox">
+         <div class="te-stagecol">
+          <div class="te-stage" id="teStage">
+            <video id="teVideo" preload="auto" playsinline></video>
+            <div class="te-cap" id="teCap"></div>
+            <div class="te-sample" id="teSample" hidden>見本：この時間にはテロップは出ません（見た目を確かめるための表示です）</div>
+            <div class="te-novideo" id="teNoVideo" hidden></div>
+          </div>
+        <div class="te-panel" id="teCtl">
           <button class="ghost" id="teBack" title="2秒戻る">⏪ 2秒</button>
           <button class="te-big" id="tePlay">▶ 再生</button>
           <button class="ghost" id="teFwd" title="2秒進む">2秒 ⏩</button>
@@ -38,36 +41,51 @@
           <span class="te-time" id="teTime">0:00.0 / 0:00.0</span>
           <label>速さ <select id="teRate"><option value="0.75">ゆっくり</option><option value="1" selected>ふつう</option><option value="1.25">はやく</option></select></label>
         </div>
-        <div class="te-panel">
-          <h4>声とテロップのずれ（全部の行をまとめて動かす）</h4>
-          <button class="ghost" data-shift="-0.1">テロップを 0.1秒 早く</button>
-          <button class="ghost" data-shift="0.1">テロップを 0.1秒 遅く</button>
-          <span class="note">1行だけずれているときは、右の一覧でその行を選んで直します</span>
-        </div>
-        <div class="te-panel" id="teStyle">
-          <h4>テロップの見た目（全部の動画で共通）</h4>
-          <label>フォント <select data-st="font"></select></label>
-          <label>大きさ <input type="range" data-st="size" min="30" max="100" step="1"><span data-show="size"></span></label>
-          <label>太さ <select data-st="weight"></select></label>
-          <label>文字の色 <input type="color" data-st="color"></label>
-          <label>縁取りの色 <input type="color" data-st="outlineColor"></label>
-          <label>縁取りの太さ <input type="range" data-st="outline" min="0" max="10" step="1"><span data-show="outline"></span></label>
-          <label>下からの位置 <input type="range" data-st="marginV" min="10" max="300" step="5"><span data-show="marginV"></span></label>
-          <label><input type="checkbox" data-st="box"> 帯を敷く</label>
-          <label data-boxonly>帯の色 <input type="color" data-st="boxColor"></label>
-          <label data-boxonly>帯の濃さ <input type="range" data-st="boxOpacity" min="10" max="100" step="5"><span data-show="boxOpacity"></span></label>
-          <button class="ghost" id="teStyleReset">最初の見た目に戻す</button>
-        </div>
-        <div class="te-panel" id="teBgm">
-          <h4>BGM（この動画の音）</h4>
-          <label><input type="checkbox" id="teBgmOn"> 章ごとに BGM を付ける</label>
-          <label data-bgmonly>声より <input type="number" id="teBgmGain" min="0" step="1" style="width:64px"> dB 小さく</label>
-          <div id="teBgmList" data-bgmonly style="width:100%"></div>
-          <div class="te-bgmnow" id="teBgmNow"></div>
+         </div>
         </div>
       </div>
       <div class="te-right">
-        <div class="te-list" id="teList"></div>
+        <div class="te-tabs" role="tablist">
+          <button role="tab" data-tetab="list" class="on" aria-selected="true">字幕の文字・時間</button>
+          <button role="tab" data-tetab="style" aria-selected="false">見た目（フォント・色）</button>
+          <button role="tab" data-tetab="bgm" aria-selected="false">BGM</button>
+        </div>
+        <div class="te-pane" data-pane="list">
+          <div class="te-panel te-shift">
+            <h4>声とテロップのずれ（全部の行をまとめて動かす）</h4>
+            <button class="ghost" data-shift="-0.1">テロップを 0.1秒 早く</button>
+            <button class="ghost" data-shift="0.1">テロップを 0.1秒 遅く</button>
+            <span class="note">1行だけずれているときは、下の一覧でその行を選ぶか、タイムラインで直します</span>
+          </div>
+          <div class="te-list" id="teList"></div>
+        </div>
+        <div class="te-pane" data-pane="style" hidden>
+          <div class="te-panel" id="teStyle">
+            <h4>テロップの見た目（全部の動画で共通）</h4>
+            <p class="note">変えるとすぐ左の動画に映ります。止めている時間にテロップが無いときは、点線の枠で見本を出します（書き出した動画には出ません）。</p>
+            <label>フォント <select data-st="font"></select></label>
+            <label>大きさ <input type="range" data-st="size" min="30" max="100" step="1"><span data-show="size"></span></label>
+            <label>太さ <select data-st="weight"></select></label>
+            <label>文字の色 <input type="color" data-st="color"></label>
+            <label>縁取りの色 <input type="color" data-st="outlineColor"></label>
+            <label>縁取りの太さ <input type="range" data-st="outline" min="0" max="10" step="1"><span data-show="outline"></span></label>
+            <label>下からの位置 <input type="range" data-st="marginV" min="10" max="300" step="5"><span data-show="marginV"></span></label>
+            <label class="ck"><input type="checkbox" data-st="box"> 文字の後ろに帯を敷く</label>
+            <label data-boxonly>帯の色 <input type="color" data-st="boxColor"></label>
+            <label data-boxonly>帯の濃さ <input type="range" data-st="boxOpacity" min="10" max="100" step="5"><span data-show="boxOpacity"></span></label>
+            <button class="ghost" id="teStyleReset">最初の見た目に戻す</button>
+          </div>
+        </div>
+        <div class="te-pane" data-pane="bgm" hidden>
+          <div class="te-panel" id="teBgm">
+            <h4>BGM（この動画の音）</h4>
+            <label><input type="checkbox" id="teBgmOn"> 章ごとに BGM を付ける</label>
+            <label data-bgmonly>声より <input type="number" id="teBgmGain" min="0" step="1" style="width:64px"> dB 小さく</label>
+            <div id="teBgmList" data-bgmonly style="width:100%"></div>
+            <div class="te-bgmnow" id="teBgmNow"></div>
+            <p class="note" data-bgmonly>「▶ 試聴」で選んでいる曲を頭から聞けます（もう一度押すと止まります）。動画を再生すると止まります。</p>
+          </div>
+        </div>
       </div>
     </div>
     <div class="te-tl" id="teTl">
@@ -87,17 +105,28 @@
         </div>
       </div>
     </div>
+    <div class="te-busy" id="teBusy" hidden>
+      <span class="te-spin"></span>
+      <b id="teBusyTitle">書き出し中です</b>
+      <span class="te-busy-bar"><i id="teBusyBar"></i></span>
+      <span class="te-busy-pct" id="teBusyPct"></span>
+      <span class="te-busy-step" id="teBusyStep"></span>
+      <span class="sp"></span>
+      <span class="te-busy-note">この画面を閉じても、書き出しは続きます</span>
+    </div>
     <div class="te-foot">
       <span class="te-dirty" id="teDirty"></span>
       <span class="te-job" id="teJob"></span>
       <span class="sp"></span>
       <button class="ghost" id="teView" hidden>▶ 書き出した動画を見る</button>
+      <button class="ghost" id="teDeliver" hidden title="「完成」フォルダのテロップ入り・テロップなしの動画と字幕（SRT）を納品します">納品する…</button>
       <button class="ghost" id="teSave">保存</button>
       <button id="teBurn">テロップ入りで書き出す</button>
     </div>
     <div class="te-viewer" id="teViewer" hidden>
       <div class="te-viewer-box">
-        <div class="te-viewer-head"><b id="teViewTitle"></b><span class="sp"></span><button class="ghost" id="teViewClose">閉じる</button></div>
+        <div class="te-viewer-head"><b id="teViewTitle"></b><span class="te-view-ask" id="teViewAsk" hidden>書き出しました。確かめて、よければ納品できます</span><span class="sp"></span>
+          <button id="teViewDeliver" hidden>この動画で納品する…</button><button class="ghost" id="teViewClose">閉じる</button></div>
         <video id="teViewVideo" controls playsinline></video>
       </div>
     </div>`;
@@ -111,7 +140,7 @@
     let d;
     try { d = await api(`/api/telop?dir=${encodeURIComponent(PROJ.dir)}`); }
     catch (e) { return toast(e.message); }
-    if (!d.items.length) return toast("まだテロップを書き出していません。\n上の「書き出す」で「1本の MP4」か「テロップ入りの MP4」にチェックを入れて書き出してから、もう一度押してください。");
+    if (!d.items.length) return toast("まだテロップを書き出していません。\n上の「① 動画を書き出す」を押して書き出してから、もう一度押してください（テロップがまだ無いときは、先に「テロップを作る」を押します）。");
     TE.data = d;
     TE.style = { ...d.style };
     q("teFile").innerHTML = d.items.map((it, i) => `<option value="${i}">${esc(it.name)}</option>`).join("");
@@ -121,7 +150,11 @@
     el.querySelector('[data-st="weight"]').innerHTML = d.weights.map(([k, , , label]) => `<option value="${esc(k)}">${esc(label)}</option>`).join("");
     el.hidden = false;
     document.body.style.overflow = "hidden";
-    pickItem(0);
+    // 名前を変えて書き出したなどで2本以上あるときは、いちばん新しく書き出した動画を開く
+    let first = 0;
+    d.items.forEach((it, i) => { if ((it.videoMtime || 0) > (d.items[first].videoMtime || 0)) first = i; });
+    q("teFile").value = String(first);
+    pickItem(first);
     syncStyleInputs();
     await measureFonts();
     renderCap();
@@ -134,6 +167,7 @@
     video.pause();
     video.removeAttribute("src");
     video.load();
+    stopBgmPreview();
     el.hidden = true;
     document.body.style.overflow = "";
     TE.dirty = false;
@@ -154,11 +188,16 @@
       video.src = fileUrl(it.video, Math.round(it.videoMtime || 0));
     } else {
       video.removeAttribute("src");
-      q("teNoVideo").innerHTML = "テロップなしの動画（" + esc(it.name) + ".mp4）がありません。<br>仕上げの「書き出す」で「1本の MP4」にチェックを入れて書き出すと、ここで再生して確認できます。";
+      q("teNoVideo").innerHTML = "テロップなしの動画（" + esc(it.name) + ".mp4）がありません。<br>仕上げの「① 動画を書き出す」を押すと、ここで再生して確認できます。";
     }
     q("teView").hidden = !it.burned;
-    q("teState").textContent = it.edited ? "手で直したテロップです" : "";
-    q("teState").className = "te-state";
+    renderDeliver();
+    // この動画を書き出したあとに素材（音声・スライドの動画・対話・テロップ）が変わっていたら、書き出し直しを知らせる
+    const ch = it.changed || [];
+    q("teState").textContent = ch.length
+      ? `⚠ この動画を書き出したあとに素材が変わりました（${ch.join("・")}）。仕上げの「動画を書き出す」で書き出し直してください`
+      : it.edited ? "手で直したテロップです" : "";
+    q("teState").className = "te-state" + (ch.length ? " warn" : "");
     renderList();
     renderCap();
     showInfo();
@@ -203,7 +242,16 @@
   q("teFwd").onclick = () => seek(video.currentTime + 2);
   q("teSeek").oninput = () => { TE.until = null; seek((q("teSeek").value / 100) * dur()); };
   q("teRate").onchange = () => { video.playbackRate = Number(q("teRate").value); };
+  video.addEventListener("play", () => { stopBgmPreview(); if (TE.tab === "style") renderCap(); });
+  video.addEventListener("pause", () => { if (TE.tab === "style") renderCap(); });
   window.addEventListener("resize", () => { if (!el.hidden) { renderCap(); layoutTl(); } });
+  // 動画の枠は空いている場所に合わせて大きさが変わるので、変わったらテロップの大きさも合わせ直す
+  if (window.ResizeObserver) new ResizeObserver(() => { if (!el.hidden) renderCap(); }).observe(q("teStage"));
+  // 再生ボタンの欄は狭いと2段になるので、高さを測って動画の枠の計算に使う（--te-ctl）
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    const h = q("teCtl").offsetHeight;
+    if (h) el.querySelector(".te-stagebox").style.setProperty("--te-ctl", `${h + 10}px`);
+  }).observe(q("teCtl"));
   document.addEventListener("keydown", (e) => {
     if (el.hidden || !q("teViewer").hidden) return;      // 書き出した動画の小窓を見ている間は、後ろの動画を動かさない
     const typing = /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "range"
@@ -246,6 +294,12 @@
     cap.style.lineHeight = `${lh}px`;
     cap.style.fontWeight = bold ? 700 : 400;
     cap.style.color = s.color;
+    // 「見た目」のタブで止めているときだけ、テロップが無い時間でも見本を出す（変えた結果が分かるように）。
+    // 本物のテロップと間違えないよう、点線の枠と「見本」の札を付ける。再生中は出さない
+    const sample = !now && TE.tab === "style" && video.paused;
+    if (sample) now = TE.entries[TE.sel] || TE.entries.find((e) => e.a >= t) || TE.entries[0] || { t: "テロップの見本です" };
+    cap.classList.toggle("sample", sample);
+    q("teSample").hidden = !sample;
     if (!now) { cap.innerHTML = ""; return; }
     // 焼き込みと同じ重ね方：下に縁（または帯）つきの文字、上に文字色の縁で太らせた文字
     const wrap = document.createElement("span");
@@ -280,7 +334,18 @@
     if (n && e.b > n.a + 0.001) out.push("次の行と重なっています");
     if (!e.t.trim()) out.push("文字が空です（保存すると消えます）");
     if (e.t.split("\n").length > 2) out.push("3行以上あります");
+    if (tooWide(e.t)) out.push("1行が長すぎて、画面の横からはみ出します（途中で改行してください）");
     return out;
+  }
+  // 書き出すときは自動で折り返さないので、いまの見た目（フォント・大きさ）で1行の幅を測る
+  const widthCtx = document.createElement("canvas").getContext("2d");
+  function tooWide(text) {
+    const s = TE.style, d = TE.data;
+    if (!s || !d) return false;
+    const fs = s.size / (TE.ratio[s.font] || 1.3);
+    widthCtx.font = `700 ${fs}px "${s.font}", sans-serif`;
+    const max = d.width - 160 - (s.outline || 0) * 2;
+    return text.split("\n").some((ln) => widthCtx.measureText(ln).width > max);
   }
   function renderList() {
     q("teList").innerHTML = TE.entries.map((e, i) => {
@@ -587,7 +652,7 @@
     const prev = TE.entries[i - 1], next = TE.entries[i + 1];
     video.pause(); TE.until = null;
     TE.drag = { mode, i, x0: ev.clientX, a0: e.a, b0: e.b, moved: false,
-                lo: prev ? Math.min(prev.b, e.a) : 0, hi: next ? Math.max(next.a, e.b) : Math.max(tlDur(), e.b) };
+                lo: prev ? Math.min(prev.b, e.a) : 0, hi: next ? Math.max(next.a, e.b) : Math.max(dur() || tlDur(), e.b) };   // 最後の行は動画の終わりまで
     select(i, false, true);
     showInfo(mode);
     clip.classList.add("drag");
@@ -648,6 +713,21 @@
   });
   video.addEventListener("loadedmetadata", () => { TE.pps = 0; layoutTl(); });
 
+  // ---- 右のタブ（字幕の文字・時間／見た目／BGM） ----
+  TE.tab = "list";
+  function showTab(name) {
+    TE.tab = name;
+    el.querySelectorAll("[data-tetab]").forEach((b) => {
+      const on = b.dataset.tetab === name;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    el.querySelectorAll("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== name; });
+    if (name !== "bgm") stopBgmPreview();
+    renderCap();
+  }
+  el.querySelectorAll("[data-tetab]").forEach((b) => b.onclick = () => showTab(b.dataset.tetab));
+
   // ---- 見た目 ----
   function syncStyleInputs() {
     const s = TE.style;
@@ -670,6 +750,8 @@
     TE.style[k] = inp.type === "checkbox" ? inp.checked : inp.type === "range" ? Number(inp.value) : inp.value;
     syncStyleInputs();
     renderCap();
+    clearTimeout(TE.listTimer);
+    TE.listTimer = setTimeout(renderList, 400);     // 大きさ・フォントを変えると「はみ出す」の知らせが変わる
     saveStyleSoon();
   });
   q("teStyleReset").onclick = () => {
@@ -697,22 +779,29 @@
   }
   async function save() {
     if (!TE.item) return false;
+    TE.entries.forEach((e) => { e.t = e.t.replace(/\r/g, "").replace(/\n\s*\n+/g, "\n").trim(); });   // 空の行は詰める（サーバーと同じ）
     try {
-      const r = await api("/api/telopSave", { srt: TE.item.srt, entries: TE.entries.map((e) => [e.a, e.b, e.t]) });
+      const r = await api("/api/telopSave", { srt: TE.item.srt, srtMtime: TE.item.srtMtime,
+                                                entries: TE.entries.map((e) => [e.a, e.b, e.t]) });
+      TE.item.srtMtime = r.srtMtime;
       TE.entries = TE.entries.filter((e) => e.t.trim()).sort((x, y) => x.a - y.a);
       TE.item.entries = TE.entries.map((e) => [e.a, e.b, e.t]);
       TE.item.edited = true;
       setDirty(false);
       renderList();
-      q("teState").textContent = "手で直したテロップです";
+      if (!(TE.item.changed || []).length) q("teState").textContent = "手で直したテロップです";
       q("teJob").textContent = `保存しました（${r.count}行）`;
       return true;
     } catch (e) { toast(e.message); return false; }
   }
   q("teSave").onclick = save;
   q("teBurn").onclick = async () => {
-    if (!TE.item.video) return toast("テロップなしの動画がないため、書き出せません。仕上げで「1本の MP4」を書き出してください。");
-    if (JOB) return toast("ほかの作業が終わってから押してください。");
+    if (!TE.item.video) return toast("テロップなしの動画がないため、書き出せません。仕上げの「① 動画を書き出す」を押してください。");
+    if (JOB || TE.burning) return toast("ほかの作業が終わってから押してください。");
+    TE.burning = true;          // 押してから作業が始まるまでの間に、もう一度押されても2つ頼まない
+    try { await startBurn(); } finally { TE.burning = false; }
+  };
+  async function startBurn() {
     if (TE.dirty && !await save()) return;
     clearTimeout(TE.styleTimer);
     try { await api("/api/telopStyle", { style: TE.style }); } catch (e) { return toast(e.message); }
@@ -728,22 +817,53 @@
     } else {
       await runJob({ kind: "telopBurn", srt: TE.item.srt }, "テロップ入りで書き出す");
     }
+    if (!JOB) return;           // 作業が始まらなかった（断られた・ほかの作業中）
     q("teBurn").disabled = true;
     q("teView").hidden = true;
+    const started = Date.now();
+    showBusy(mix.rebuild ? "BGM を入れ直して、テロップ入りで書き出し中です" : "テロップ入りで書き出し中です", "", null, 0);
     clearInterval(TE.jobTimer);
     TE.jobTimer = setInterval(async () => {
       const lines = $("log").textContent.trim().split("\n");
-      q("teJob").textContent = lines[lines.length - 1] || "書き出しています…";
+      q("teJob").textContent = "";
+      // 進み具合：組み立て直すときは「書き出し中 → 焼き込み中」の2段。それぞれの % を全体の割合にする
+      let pct = null;
+      for (let k = lines.length - 1; k >= 0; k--) {
+        const m = lines[k].match(/(書き出し中|テロップの焼き込み中) … (\d+)%/);
+        if (m) {
+          const p = Number(m[2]);
+          pct = !mix.rebuild ? p : m[1] === "書き出し中" ? p * 0.8 : 80 + p * 0.2;
+          break;
+        }
+      }
+      if (JOB) showBusy(null, (lines[lines.length - 1] || "").trim(), pct, Date.now() - started);
       if (!JOB) {
         clearInterval(TE.jobTimer);
+        hideBusy();
         q("teBurn").disabled = false;
         const ok = /✅ テロップ入り MP4/.test($("log").textContent);
         await refresh(name);
         q("teJob").textContent = ok ? `書き出しました：${name}_テロップ入り.mp4（完成フォルダ）` : "書き出せませんでした。下の記録を見てください";
-        if (ok && !el.hidden) openViewer();
+        if (ok && !el.hidden) openViewer(true);
       }
     }, 700);
-  };
+  }
+
+  // 書き出し中の帯（進み具合・経った時間・いまの作業）
+  function showBusy(title, step, pct, ms) {
+    q("teBusy").hidden = false;
+    if (title) q("teBusyTitle").textContent = title;
+    q("teBusyBar").style.width = pct == null ? "" : `${Math.max(2, Math.min(100, pct))}%`;
+    q("teBusyBar").parentElement.classList.toggle("wait", pct == null);
+    const sec = Math.floor(ms / 1000);
+    q("teBusyPct").textContent = (pct == null ? "準備中" : `${Math.round(pct)}%`) + `（${Math.floor(sec / 60)}分${String(sec % 60).padStart(2, "0")}秒）`;
+    q("teBusyStep").textContent = step || "";
+    q("teBurn").textContent = "書き出し中…";
+  }
+  function hideBusy() {
+    q("teBusy").hidden = true;
+    q("teBurn").textContent = "テロップ入りで書き出す";
+  }
 
   // 書き出した後：ファイルの情報を読み直す（動画を組み立て直したときは再生する動画も新しくする）
   async function refresh(name) {
@@ -762,13 +882,16 @@
     }
     q("teFile").value = String(i);
     q("teView").hidden = !it.burned;
+    renderDeliver();
     TE.bgmTouched = false;
     renderBgmNow();
   }
 
   // ---- 書き出した動画を見る（スタジオの中で再生。ほかのソフトは使わない） ----
-  function openViewer() {
+  function openViewer(justBurned) {
     const it = TE.item;
+    // 書き出した直後は「この動画で納品する」を出す（納品できる段階・人のときだけ）
+    q("teViewAsk").hidden = q("teViewDeliver").hidden = !(justBurned === true && canDeliver());
     if (!it || !it.burned) return toast("まだテロップ入りの動画を書き出していません。");
     video.pause();
     q("teViewTitle").textContent = `${it.name}_テロップ入り.mp4`;
@@ -783,7 +906,34 @@
     v.load();
     q("teViewer").hidden = true;
   }
-  q("teView").onclick = openViewer;
+  q("teView").onclick = () => openViewer(false);
+
+  // ---- 納品：書き出したあとに選べる（自動では納品しない）----
+  function canDeliver() {
+    const p = PROJ, st = p && p.status;
+    if (!st || p.done || p.skip) return false;
+    if (st.stage === "making") return true;
+    return st.stage === "editing" && (!st.editor || st.editor === ST.user || IS_ADMIN());
+  }
+  function renderDeliver() {
+    const it = TE.item;
+    q("teDeliver").hidden = !(it && it.burned && canDeliver());
+  }
+  async function deliver() {
+    if (JOB) return toast("書き出しが終わってから押してください。");
+    if (TE.dirty && !confirm("保存していない直しがあります。保存せずに納品の画面へ進みますか？\n（直しを入れるには、保存して「テロップ入りで書き出す」を押してから納品してください）")) return;
+    TE.dirty = false;
+    closeViewer();
+    closeEditor();
+    try {
+      if (PROJ.status.stage === "making") await api("/api/stage", { dir: PROJ.dir, action: "startEdit" });   // まだ担当がいなければ担当になる
+      await openProject(PROJ.dir);
+    } catch (e) { return toast(e.message); }
+    if (PROJ.status.stage !== "editing") return toast("いまは納品できない段階です（確認待ち・完成など）");
+    submitDialog();
+  }
+  q("teDeliver").onclick = deliver;
+  q("teViewDeliver").onclick = deliver;
   q("teViewClose").onclick = closeViewer;
   q("teViewer").addEventListener("click", (e) => { if (e.target === q("teViewer")) closeViewer(); });
 
@@ -798,6 +948,7 @@
     renderBgm();
   }
   function renderBgm() {
+    stopBgmPreview();
     const on = q("teBgmOn").checked;
     el.querySelectorAll("[data-bgmonly]").forEach((x) => { x.hidden = !on; });
     const r = BGM_PLAN;
@@ -805,7 +956,7 @@
       q("teBgmList").innerHTML = r.sections.map((sc, i) => {
         const cur = (document.querySelector(`#finBgmList select[data-bgm="${i}"]`) || {}).value || sc.track;
         return `<label class="te-bgmrow"><span class="lb">${esc(sc.label)}</span><span class="note">${esc(sc.slides)}・${Math.round(sc.seconds)}秒</span>
-          <select data-tebgm="${i}">${r.tracks.map((f) => `<option value="${esc(f)}" ${f === cur ? "selected" : ""}>${esc(baseName(f))}</option>`).join("")}</select></label>`;
+          <select data-tebgm="${i}">${r.tracks.map((f) => `<option value="${esc(f)}" ${f === cur ? "selected" : ""}>${esc(baseName(f))}</option>`).join("")}</select>${bgmPlayBtn()}</label>`;
       }).join("") + (r.error ? `<div class="issue">${esc(r.error)}</div>` : "");
     } else if (on) {
       q("teBgmList").innerHTML = `<span class="note">章ごとの曲を出せません。仕上げの画面で、スライドの動画などを選んでください。${r && r.error ? esc(r.error) : ""}</span>`;

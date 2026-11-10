@@ -20,7 +20,7 @@ async function api(path, body) {
   try { r = await fetch(path, opt); }
   catch (e) { throw new Error("スタジオにつながりません。スタジオが止まっているかもしれません。start_studio.bat から開き直してください。"); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `エラー ${r.status}`);
+  if (!r.ok) { const e = new Error(j.error || `エラー ${r.status}`); e.status = r.status; throw e; }
   return j;
 }
 const fileUrl = (p, v) => `/files?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(p)}${v ? `&v=${v}` : ""}`;
@@ -439,7 +439,8 @@ function renderDone() {
       (/\.mp4$/i.test(f) ? `<button class="ghost small" data-play="${esc(f)}" data-vlabel="v${v.v}">▶</button>` : "") +
       `<a href="${fileUrl(f)}&dl=1">${esc(baseName(f))}</a>`).join("・")}${v.comment ? `　「${esc(v.comment)}」` : ""}</li>`).join("");
   const lastV = st.versions[st.versions.length - 1];
-  const lastMp4 = lastV && lastV.files.find((f) => /\.mp4$/i.test(f));
+  // 納品の版に MP4 が2本（テロップ入り・なし）あるときは、テロップ入りを見せる
+  const lastMp4 = lastV && (lastV.files.find((f) => /_テロップ入り\.mp4$/i.test(f)) || lastV.files.find((f) => /\.mp4$/i.test(f)));
   const play = (st.stage === "review" || st.stage === "done") && lastMp4
       ? `<button class="small" data-play="${esc(lastMp4)}" data-vlabel="v${lastV.v}">▶ ${st.stage === "done" ? "完成動画" : "納品された動画"}を見る（v${lastV.v}）</button>` : "";
   const hist = st.history.slice().reverse().map((h) => `<li>${esc(h.at)}　${esc(h.by)}さんが${esc(actText(h))}${
@@ -488,28 +489,53 @@ $("flowBar").addEventListener("click", async (e) => {
   if (act === "release" && !confirm("担当を外して、素材作成中に戻しますか？")) return;
   flowAction(act);
 });
-// 納品：完成動画（MP4・必須）と Premiere のプロジェクト（任意）を 納品\v番号\ に入れて、確認待ちにする
+// 納品：「完成」フォルダの一式（テロップ入り MP4・テロップなし MP4・字幕 SRT）を 納品\v番号\ に写して、確認待ちにする。
+// 一式が無いとき（ほかで作った動画など）だけ、PC の MP4 を選んで送れる
 function submitDialog() {
   const n = PROJ.status.versions.length + 1;
+  const sets = PROJ.deliverSets || [];
+  // 名前を変えて書き出したなどで一式が2つ以上あるときは、いちばん新しく書き出したものを先に選ぶ
+  const okSets = sets.filter((s) => s.ok).sort((a, b) => b.burned.mtime - a.burned.mtime);
+  const mb = (b) => `${(b / (1 << 20)).toFixed(1)} MB`;
+  const when = (t) => new Date(t * 1000).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const fileRow = (label, f, play) => `<li><b>${label}</b>：${f ? `${esc(f.name)}<span class="note">（${mb(f.size)}・${when(f.mtime)}）</span>${
+      play ? ` <a class="ghost small" href="${fileUrl(f.path, Math.round(f.mtime))}" target="_blank" rel="noopener">▶ 見る</a>` : ""}` : `<span class="issue">ありません</span>`}</li>`;
+  const setHtml = (s) => `<ul class="deliver-files">${fileRow("テロップ入りの動画", s.burned, true)}${fileRow("テロップなしの動画", s.clean, true)}${fileRow("字幕（SRT）", s.srt)}</ul>
+      ${s.warn.length ? `<div class="deliver-warn">${s.warn.map((w) => `⚠ ${esc(w)}`).join("<br>")}</div>` : ""}`;
   modal(`納品する（v${n}）`, `
+    ${sets.length ? `
+      <p>「完成」フォルダにある次のファイルを、そのまま納品します（PC からファイルを選ぶ必要はありません）。</p>
+      ${sets.length > 1 ? `<div class="form-grid"><label>どの動画か</label><select id="dSet">${sets.map((s, i) =>
+          `<option value="${i}" ${s.ok ? "" : "disabled"}>${esc(s.name)}${s.ok ? "" : "（そろっていません）"}</option>`).join("")}</select></div>` : ""}
+      <div id="dSetBox">${setHtml(okSets[0] || sets[0])}</div>`
+    : `<p class="issue">「完成」フォルダに、納品する動画がまだありません。仕上げの「動画を書き出す」→ 字幕の調整画面の「テロップ入りで書き出す」で作ってください。</p>`}
     <div class="form-grid">
-      <label>完成動画（MP4）</label><input type="file" id="dMp4" accept=".mp4">
-      <label>Premiere プロジェクト</label><input type="file" id="dPrproj" accept=".prproj">
       <label>ひとこと</label><textarea id="dComment" rows="3" placeholder="直したところ など（任意）"></textarea>
     </div>
+    <details class="more" ${okSets.length ? "" : "open"}><summary>ほかの MP4 を選んで納品する（ふつうは使いません）</summary>
+      <div class="form-grid" style="margin-top:8px"><label>完成動画（MP4）</label><input type="file" id="dMp4" accept=".mp4"></div>
+      <p class="note">ここで選ぶと、上の「完成」フォルダの一式ではなく、選んだ MP4 だけを納品します。</p>
+    </details>
     <p class="note">台本は、この動画フォルダの最新の完成台本が一緒に残ります。納品すると「確認待ち」になり、管理者が承認すると完成です。</p>
     <div class="row" style="justify-content:flex-end"><span class="note" id="dStatus"></span><button id="dGo">納品する</button></div>`);
+  const pick = () => sets.length > 1 ? sets[Number($("dSet").value)] : sets[0];
+  if (sets.length > 1) {
+    $("dSet").value = String(sets.indexOf(okSets[0] || sets[0]));
+    $("dSet").onchange = () => { $("dSetBox").innerHTML = setHtml(pick()); };
+  }
   $("dGo").onclick = async () => {
-    const mp4 = $("dMp4").files[0], pr = $("dPrproj").files[0];
-    if (!mp4) return toast("完成動画（MP4）を選んでください");
+    const mp4 = $("dMp4").files[0], s = pick();
+    if (!mp4 && !(s && s.ok)) return toast("納品する動画がありません。「完成」フォルダに動画を作るか、MP4 を選んでください");
+    if (!mp4 && s.warn.length && !confirm(`${s.warn.join("\n")}\n\nこのまま納品しますか？`)) return;
     $("dGo").disabled = true;
     try {
       const dir = `${PROJ.dir}\\納品\\v${n}`;
-      for (const f of [mp4, pr].filter(Boolean)) {
-        await uploadFile(f, `${dir}\\${f.name.replace(/[\\/:*?"<>|]/g, "_")}`,
-                         (i, k) => { $("dStatus").textContent = `${f.name} を送っています… ${Math.round(i / k * 100)}%`; });
-      }
-      await api("/api/stage", { dir: PROJ.dir, action: "submit", version: n, comment: $("dComment").value.trim() });
+      if (mp4) {
+        await uploadFile(mp4, `${dir}\\${mp4.name.replace(/[\\/:*?"<>|]/g, "_")}`,
+                         (i, k) => { $("dStatus").textContent = `${mp4.name} を送っています… ${Math.round(i / k * 100)}%`; });
+      } else $("dStatus").textContent = "「完成」フォルダの動画と字幕を写しています…";
+      await api("/api/stage", { dir: PROJ.dir, action: "submit", version: n, comment: $("dComment").value.trim(),
+                                ...(mp4 ? {} : { fromFinish: s.name }) });
       closeModal();
       await openProject(PROJ.dir);
       if (CUR_DIR) browse(CUR_DIR.dir);
@@ -679,6 +705,7 @@ $("tabs").addEventListener("click", (e) => {
   if (b) showTab(b.dataset.tab);
 });
 function showTab(t) {
+  if (TAB !== String(t)) stopBgmPreview();
   TAB = String(t);
   document.querySelectorAll("#tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === TAB));
   document.querySelectorAll("#projectView .pane").forEach((p) => { p.hidden = p.dataset.pane !== TAB; });
@@ -768,9 +795,24 @@ function nextAction() {
   // モディファイア版（Premiere の無い部門向け）：Premiere での編集ではなく、字幕の調整・テロップ入りの書き出しへ案内する
   const fin = p.finished.map(baseName);
   if (!fin.some((f) => /_テロップ入り\.mp4$/i.test(f)) && !fin.some((f) => /\.mp4$/i.test(f)))
-    return { text: "仕上げで「テロップ入りの MP4」を書き出します。", label: "仕上げへ", tab: "5" };
-  if (st === "making") return { text: "書き出しが済みました。字幕を再生して確かめ、ずれや見た目を直して、テロップ入りの動画を仕上げましょう。",
-                                label: "字幕を調整する", act: () => { showTab("5"); $("btnTelopEdit").click(); } };
+    return { text: "仕上げで「動画を書き出す」を押します（テロップ入りの動画も一緒にできます）。", label: "仕上げへ", tab: "5" };
+  const openTelop = () => { showTab("5"); $("btnTelopEdit").click(); };
+  if (st === "done") return { text: "この動画は完成しました（承認済み）。" };
+  if (st === "review") return { text: "納品しました。管理者の確認を待っています。" };
+  // 納品する一式（完成フォルダ）の状態から、書き出し直し・納品を案内する
+  const sets = (p.deliverSets || []).slice().sort((a, b) => ((b.clean || {}).mtime || 0) - ((a.clean || {}).mtime || 0));
+  const ds = sets[0];
+  if (ds && ds.warn.some((w) => w.includes("素材が変わっています")))
+    return { text: "動画を書き出したあとに素材が変わりました。仕上げで「動画を書き出す」を押して、書き出し直してください。", label: "仕上げへ", tab: "5" };
+  if (ds && (!ds.burned || ds.warn.length))
+    return { text: "字幕を確かめて、「テロップ入りで書き出す」を押してください（直した字幕は、書き出すと動画に入ります）。",
+             label: "字幕を調整する", act: openTelop };
+  const hist = (p.status || {}).history || [];
+  const last = [...hist].reverse().find((h) => !String(h.action).startsWith("part:"));
+  if (st === "editing" && last && last.action === "reject")
+    return { text: `差し戻されました：「${last.comment || ""}」。直して書き出し、もう一度納品してください。`, label: "字幕を調整する", act: openTelop };
+  if (ds && ds.ok && (st === "making" || st === "editing"))
+    return { text: "テロップ入りの動画ができています。再生して確かめ、よければ納品しましょう。", label: "字幕を調整する", act: openTelop };
   return { text: "この動画は進んでいます。段階は上の帯で変えられます。" };
 }
 function renderSide() {
@@ -1013,13 +1055,16 @@ function renderFinish() {
     nm.value = autoName; nm.dataset.proj = PROJ.dir; nm.dataset.auto = autoName;
   }
   $("btnFinish").disabled = !t;
+  renderFinWhat();
+  if ($("finPremiere").checked) $("finMore").open = true;      // Premiere 用を選んでいる人には、閉じていても分かるように
   $("finList").innerHTML = PROJ.finished.map((f) => `<div class="item"><span class="name">${esc(baseName(f))}</span>
     <span class="acts">${/\.mp4$/i.test(f) ? `<button class="small" data-act="watch" data-path="${esc(f)}">▶ 見る</button>` : ""}<button class="ghost small" data-act="open" data-path="${esc(f)}">開く</button></span></div>`).join("")
     + (PROJ.finished.length ? `<div class="row"><button class="ghost small" data-act="open" data-path="${esc(PROJ.finishDir)}">完成フォルダを開く</button></div>` : "")
     || `<p class="note">まだ書き出していません。</p>`;
   const slidesV = PROJ.materials.find((m) => m.path === $("finSlides").value);
   const stale = telopStale || (slidesV && staleSlidesVideo(null, CARRY.timeline, slidesV))
-    || document.querySelector("#finDialogues .issue");
+    || document.querySelector("#finDialogues .issue")
+    || (PROJ.deliverSets || []).some((s) => s.warn.some((w) => w.includes("素材が変わっています")));
   mark("m5", stale ? "warn" : PROJ.finished.length ? "ok" : "", stale ? "要作り直し" : PROJ.finished.length ? "✓" : "");
   renderReady();
   $("finBgm").checked = !!fin.bgmOn;
@@ -1061,6 +1106,7 @@ function renderFinSlidesNote() {
 // ---- BGM：章ごとの区切りと曲（自動で割り当て、選び直せる） ----
 let BGM_PLAN = null;      // 最後に調べた章ごとの BGM（字幕調整の画面でも使う）
 async function loadBgmPlan() {
+  stopBgmPreview();         // 一覧を作り直すと「止める」ボタンが消えるので、試聴は止める
   const box = $("finBgmList");
   box.hidden = !$("finBgm").checked;
   if (box.hidden) return null;
@@ -1080,11 +1126,53 @@ async function loadBgmPlan() {
       <span class="meta" style="width:150px;flex:none">${esc(sc.slides)}・${Math.round(sc.seconds)}秒</span>
       <select data-bgm="${i}" data-bgm-label="${esc(sc.label)}" style="width:auto;flex:1">${r.tracks.map((f) =>
         `<option value="${esc(f)}" ${(saved[sc.label] || sc.track) === f ? "selected" : ""}>${esc(baseName(f))}</option>`).join("")}</select>
+      ${bgmPlayBtn()}
     </label>`).join("") + (r.error ? `<p class="issue" style="padding:6px 12px">${esc(r.error)}</p>` : "")
     + `<p class="note" style="padding:6px 12px">曲は「${esc(r.dir || ST.bgmDir)}」から。Premiere 用 XML では元の曲を章の頭に置きます（長さは Premiere のリミックスで合わせてください）。</p>`;
   BGM_PLAN = r;
   return r;
 }
+// ---- BGM の試聴（仕上げの画面・字幕調整の画面の両方で使う。同時に鳴るのは1曲だけ） ----
+var BGM_AUDIO = new Audio();     // var：上の loadBgmPlan・showTab から先に呼ばれても使えるように
+BGM_AUDIO.preload = "none";
+BGM_AUDIO.volume = 0.6;
+var BGM_BTN = null;
+const bgmPlayBtn = () => `<button type="button" class="ghost small bgm-play" data-bgmplay title="選んでいる曲を聞く（もう一度押すと止まる）">▶ 試聴</button>`;
+function stopBgmPreview() {
+  if (!BGM_AUDIO) return;
+  BGM_AUDIO.pause();
+  if (BGM_BTN) { BGM_BTN.textContent = "▶ 試聴"; BGM_BTN.classList.remove("on"); }
+  BGM_BTN = null;
+}
+function playBgmPreview(btn, path) {
+  const same = BGM_BTN === btn && !BGM_AUDIO.paused;
+  stopBgmPreview();
+  if (same || !path) return;
+  BGM_AUDIO.src = `/bgm?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(path)}`;
+  BGM_AUDIO.currentTime = 0;
+  BGM_AUDIO.play().catch((e) => { stopBgmPreview(); toast("曲を再生できませんでした：" + e.message); });
+  BGM_BTN = btn;
+  btn.textContent = "■ 止める";
+  btn.classList.add("on");
+}
+BGM_AUDIO.addEventListener("ended", stopBgmPreview);
+BGM_AUDIO.addEventListener("error", () => { if (BGM_BTN) { stopBgmPreview(); toast("曲を読み込めませんでした。BGM のフォルダを確かめてください。"); } });
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-bgmplay]");
+  if (!btn) return;
+  e.preventDefault();
+  const sel = btn.closest("label")?.querySelector("select");
+  playBgmPreview(btn, sel && sel.value);
+});
+// 曲を選び直したら、試聴中ならその曲に切り替える
+document.addEventListener("change", (e) => {
+  const sel = e.target.closest("select[data-bgm], select[data-tebgm]");
+  const btn = sel && sel.closest("label")?.querySelector("[data-bgmplay]");
+  if (btn && btn === BGM_BTN) { BGM_BTN = null; playBgmPreview(btn, sel.value); }
+});
+// タブを切り替えたり、画面を隠したりしたら止める
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopBgmPreview(); });
+
 $("finBgm").addEventListener("change", () => { (CARRY.finish ||= {}).bgmOn = $("finBgm").checked; saveCarry(); loadBgmPlan(); });
 $("finBgmList").addEventListener("change", (e) => {
   const sel = e.target.closest("select[data-bgm]");
@@ -1121,7 +1209,8 @@ function finishBody() {
   document.querySelectorAll("#finDialogues select").forEach((sel) => { dialogues[sel.dataset.dlg] = sel.value; });
   const o = { kind: "finish", dir: PROJ.dir, timeline: t.timeline, slidesVideo: $("finSlides").value, dialogues,
               telop: t.telop, name: $("finName").value.trim() || PROJ.name,
-              premiere: $("finPremiere").checked, mp4: $("finMp4").checked, burn: $("finBurn").checked,
+              // いつも1本の MP4 を作り、テロップがあればテロップ入りも一緒に作る（Premiere 用は詳しい設定でだけ）
+              premiere: $("finPremiere").checked, mp4: true, burn: !!t.telop,
               premiereProject: $("finPremiere").checked && $("finPrproj").checked,
               narrationGain: Number.isFinite(parseFloat($("finNarGain").value)) ? parseFloat($("finNarGain").value) : ST.narrationGain,
               slidesJson: (slideOf(CARRY.slideDir) || {}).slidesJson || null };
@@ -1143,10 +1232,18 @@ function finishBody() {
 $("btnFinish").onclick = () => {
   const o = finishBody();
   if (typeof o === "string") return toast(o);
-  if (!o.premiere && !o.mp4 && !o.burn) return toast("書き出すものを選んでください。");
-  if (o.burn && !o.telop) return toast("テロップ入りにするには、先にテロップを作ってください。");
-  runJob(o, "仕上げの書き出し");
+  runJob(o, "動画を書き出す");
 };
+// 書き出すボタンの横：何ができるか（テロップがまだ無いときは、テロップなしだけになることを知らせる）
+function renderFinWhat() {
+  const t = ttsOf(CARRY.timeline);
+  const w = $("finWhat");
+  const noTelop = t && !t.telop;
+  w.classList.toggle("warn", !!noTelop);
+  w.textContent = noTelop
+    ? "テロップがまだ無いので、テロップなしの動画だけ作ります（上の「テロップを作る」で作れます）。数分かかります"
+    : "数分かかります。できた動画は下の「完成フォルダ」に並びます";
+}
 
 // ---- 画像を入れるスライドを選ぶ ----
 // 選択は台本ごとに覚える（CARRY.imagePick = {台本のパス: [スライド番号]}）
@@ -2084,10 +2181,14 @@ function slideOpts() {
            telop: $("chkTelop").checked, review: $("chkReview").checked, outName: $("outName").value.trim() };
 }
 
+let RUN_PENDING = false;  // 作業を頼んでいる途中（返事が来る前に、もう一度押されても2つ頼まない）
 async function runJob(body, title) {
-  if (JOB) return toast("作業中です。終わってから実行してください。");
+  if (JOB || RUN_PENDING) return toast("作業中です。終わってから実行してください。");
   if (PROJ && !body.project) body.project = PROJ.dir;
-  const r = await api("/api/run", body);
+  RUN_PENDING = true;
+  let r;
+  try { r = await api("/api/run", body); }
+  finally { RUN_PENDING = false; }
   JOB = { id: r.id, next: 0, title, kind: body.kind };
   $("next1").hidden = $("next2").hidden = true;
   $("logbar").hidden = false;
@@ -2104,8 +2205,23 @@ function setButtons(busy) {
 async function pollJob() {
   if (!JOB) return;
   let j;
-  try { j = await api(`/api/job?id=${JOB.id}&since=${JOB.next}`); }
-  catch (e) { setTimeout(pollJob, 2000); return; }
+  const mine = JOB;
+  try { j = await api(`/api/job?id=${mine.id}&since=${mine.next}`); }
+  catch (e) {
+    if (JOB !== mine) return;
+    if (e.status === 404 || e.status === 403) {
+      // スタジオを開き直した（黒い窓を閉じた など）：作業の記録はもう無いので、待つのをやめる
+      JOB = null;
+      setButtons(false);
+      $("jobStatus").textContent = "止まりました";
+      $("log").textContent += "❌ 作業の様子が分からなくなりました（スタジオを開き直したか、止まりました）。"
+        + "できたファイルを確かめて、足りなければもう一度実行してください。\n";
+      toast("作業の様子が分からなくなりました。スタジオを開き直した場合は、もう一度実行してください。");
+      return;
+    }
+    setTimeout(pollJob, 2000); return;
+  }
+  if (JOB !== mine) return;          // 待っている間に作業が終わった・入れ替わった
   if (j.logs.length) {
     $("log").textContent += j.logs.join("\n") + "\n";
     $("log").scrollTop = $("log").scrollHeight;
