@@ -65,7 +65,7 @@ HEARTBEAT_TIMEOUT = 30 * 60   # 画面から応答がこれだけ無ければ終
 BYE_GRACE = 90                # 窓を閉じた合図（/api/bye）のあと、これだけ応答が無ければ終了（開き直し・別の窓を待つ）
 SERVER_MODE = "--server" in sys.argv       # みんなで使う（トンネル越し）。窓を開かず、閉じても止まらない
 TUNNEL = {"url": None, "proc": None}       # クイックトンネル（cloudflared）の共有用アドレス
-UPLOAD_EXTS = {".prproj", ".mp4", ".docx", ".txt", ".md", ".mp3", ".wav", ".m4a", ".srt", ".json", ".png", ".jpg", ".jpeg"}
+UPLOAD_EXTS = {".prproj", ".mp4", ".docx", ".txt", ".md", ".mp3", ".wav", ".m4a", ".srt", ".json", ".png", ".jpg", ".jpeg", ".webp"}
 MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "reviewImages",
                    "videoModel", "videoResolution", "videoEnd"}    # メンバーが変えてよい設定（キー・場所は不可）
 ROLES = {"admin": "管理者（確認・承認）", "member": "メンバー"}
@@ -1973,6 +1973,11 @@ class Handler(BaseHTTPRequestHandler):
                 if self._role(q) != "admin":           # 料金は管理者だけ
                     out["logs"] = hide_costs(out.get("logs") or [])
                 return self._send(200, out)
+            if path == "/api/slideImages":             # 画像の差し替え：画像を置けるスライドと今の画像
+                p = q.get("slidesJson", [""])[0]
+                if not self._ok_path(q, p) or not Path(p).is_file():
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, {"slots": SL.image_slots(p)})
             if path == "/api/vvSpeakers":              # VOICEVOX の声の一覧（エンジンが動いていなければ起動する）
                 try:
                     sp = TT.vv_speakers(TT.settings(), log=lambda m: None)
@@ -2240,6 +2245,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(403, {"error": "forbidden"})
                 TT.save_reading(body["dir"], body["name"], body["n"], body["base"], body.get("reading"))
                 return self._send(200, {"ok": True})
+            if path == "/api/slideImage":              # 画像の差し替え：自分の画像を入れる・AI の画像に戻す・アイコンにする
+                p = body.get("slidesJson", "")
+                src = body.get("src")
+                if not self._ok_path(q, p) or not Path(p).is_file() or (src and not self._ok_path(q, src)):
+                    return self._send(403, {"error": "forbidden"})
+                try:
+                    slot = SL.set_slide_image(p, body.get("n"), body.get("action"), src)
+                except SL.SlideError as e:
+                    return self._send(400, {"error": str(e)})
+                auto_take_part(Path(p).parent.parent, "slides", self._user(q))
+                return self._send(200, {"slot": slot})
             if path == "/api/ttsSettings":             # 音声の設定を保存（mmxp を渡すとそこから読み込む）
                 if body.get("mmxp"):
                     if not self._ok_path(q, body["mmxp"]):

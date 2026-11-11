@@ -924,6 +924,7 @@ function renderProject() {
         <span class="menu"><button class="ghost small menu-btn">作り直す ▾</button><span class="menu-list" role="menu">
           ${d.slidesMedia && d.slidesMedia.length && d.version >= 2 ? `<button class="menu-item" data-act="partial" data-path="${esc(d.path)}">画像・動画を変えて作り直す</button>` : ""}
           ${d.media && d.media.length ? `<button class="menu-item" data-act="addVideos" data-path="${esc(d.path)}">動画を足す</button>` : ""}
+          ${d.version >= 2 ? `<button class="menu-item" data-act="images" data-path="${esc(d.path)}">画像を差し替える…</button>` : ""}
           <button class="menu-item" data-act="rebuild" data-path="${esc(d.slidesJson)}" data-theme="${esc(d.theme || "")}">HTML だけ作り直す（AI なし）</button>
         </span></span>
         ${d.html ? `<button class="ghost small" data-act="preview" data-path="${esc(d.html)}">見る</button>` : ""}
@@ -1466,6 +1467,7 @@ document.addEventListener("click", async (e) => {
   }
   if (b.dataset.act === "addVideos") return addVideosDialog(slideOf(path));
   if (b.dataset.act === "partial") return partialDialog(slideOf(path));
+  if (b.dataset.act === "images") return imagesDialog(slideOf(path));
   if (b.dataset.act === "applyScript") return applyScriptChanges(slideOf(path));
   if (b.dataset.act === "editScript") return openScriptEditor(path);
   if (b.dataset.act === "toSlides") return goTab("2", { script: path });
@@ -2132,6 +2134,87 @@ function partialDialog(sd) {
 }
 
 // できたスライドに動画だけを足す
+// ---- 画像を差し替える（自分で用意した画像・別の AI で作った画像を入れる。AI は使わない・費用なし） ----
+let IMG_DIRTY = null;          // 差し替えたのにまだスライドに反映していない：{ sd }
+async function imagesDialog(sd) {
+  const r = await api(`/api/slideImages?slidesJson=${encodeURIComponent(sd.slidesJson)}`);
+  IMG_DIRTY = null;
+  const slots = r.slots;
+  const card = (s) => {
+    const pic = s.file && s.mode !== "icon" ? `<img src="${fileUrl(s.file, Date.now())}" alt="">`
+      : `<div class="ph">${s.mode === "icon" ? "アイコンを表示中" : "画像なし"}</div>`;
+    const tags = [s.own ? `<span class="tag">自分の画像</span>` : "", s.hasVideo ? `<span class="tag warn">動画あり</span>` : ""].join("");
+    const btns = !s.canAdd ? `<p class="note">${esc(s.why)}</p>` : [
+      `<button class="small" data-im="pick" data-n="${s.n}">${s.file || s.mode ? "画像を選ぶ…" : "画像を入れる…"}</button>`,
+      s.own && s.aiFile ? `<button class="ghost small" data-im="ai" data-n="${s.n}">AI の画像に戻す</button>` : "",
+      s.mode === "image" && !(s.own && !s.aiFile) ? `<button class="ghost small" data-im="icon" data-n="${s.n}">アイコンにする</button>` : "",
+      s.mode === "icon" && s.file ? `<button class="ghost small" data-im="image" data-n="${s.n}">画像に戻す</button>` : "",
+      s.own && !s.aiFile ? `<button class="ghost small" data-im="remove" data-n="${s.n}">外す</button>` : "",
+    ].join("");
+    return `<div class="review-item im-card" data-imcard="${s.n}"><div class="scene"><b>スライド${s.n}</b>　${esc(s.heading)} ${tags}</div>
+      ${pic}<div class="row" style="margin:8px 0 0;flex-wrap:wrap;gap:6px">${btns}</div></div>`;
+  };
+  modal(`画像を差し替える：${sd.name}`, `
+    <p class="note">自分で用意した画像や、別の AI で作った画像（png・jpg）を入れられます。<b>画像をカードに引っ張って入れる</b>こともできます。
+      画像は枠に合わせて真ん中を切り取って表示します。差し替えたら、最後に「スライドに反映する」を押してください（AI は使わないので費用はかかりません）。</p>
+    <input type="file" id="imFile" accept="image/png,image/jpeg,image/webp" hidden>
+    <div class="review-grid" id="imGrid">${slots.map(card).join("") || `<p class="note">画像を置けるスライドがありません。</p>`}</div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><span class="note" id="imState"></span><button id="imApply" disabled>スライドに反映する</button></div>`, true);
+  const redraw = (s) => {
+    const i = slots.findIndex((x) => String(x.n) === String(s.n));
+    slots[i] = s;
+    document.querySelector(`[data-imcard="${s.n}"]`).outerHTML = card(s);
+    IMG_DIRTY = { sd };
+    $("imApply").disabled = false;
+    $("imState").textContent = "まだスライドに反映していません";
+  };
+  const act = async (n, action, src) => {
+    const s = slots.find((x) => String(x.n) === String(n));
+    if ((action === "own" || action === "icon") && s.hasVideo && !await ask({ title: `スライド${n}は動画のスライドです`,
+        note: "画像を変えると、このスライドの動画は外れます（画像のスライドになります）。動画にしたいときは、あとで「動画を足す」で作り直せます。",
+        ok: "変える" })) return;
+    try { redraw((await api("/api/slideImage", { slidesJson: sd.slidesJson, n, action, src })).slot); }
+    catch (e) { toast(e.message); }
+  };
+  const put = async (n, file) => {
+    if (!file || !/^image\/(png|jpeg|webp)$/.test(file.type)) return toast("png・jpg（webp）の画像を選んでください。");
+    if (file.size > 40 * 1024 * 1024) return toast("画像が大きすぎます（40MB まで）。");
+    const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+    const dir = sd.slidesJson.replace(/[\\/][^\\/]+$/, "");
+    $("imState").textContent = `スライド${n}の画像を送っています …`;
+    try {
+      const up = await uploadFile(file, `${dir}\\images\\_upload_${n}.${ext}`);
+      await act(n, "own", up.path);
+    } catch (e) { toast("画像を入れられませんでした：" + e.message); $("imState").textContent = ""; }
+  };
+  let pickFor = null;
+  $("imFile").onchange = () => { const f = $("imFile").files[0]; $("imFile").value = ""; if (pickFor != null && f) put(pickFor, f); };
+  $("modalBody").onclick = (e) => {
+    const b = e.target.closest("button[data-im]");
+    if (!b) return;
+    if (b.dataset.im === "pick") { pickFor = b.dataset.n; $("imFile").click(); return; }
+    act(b.dataset.n, b.dataset.im);
+  };
+  const grid = $("imGrid");
+  grid.addEventListener("dragover", (e) => { const c = e.target.closest("[data-imcard]"); if (c) { e.preventDefault(); c.classList.add("drop"); } });
+  grid.addEventListener("dragleave", (e) => { const c = e.target.closest("[data-imcard]"); if (c) c.classList.remove("drop"); });
+  grid.addEventListener("drop", (e) => {
+    const c = e.target.closest("[data-imcard]");
+    if (!c) return;
+    e.preventDefault(); c.classList.remove("drop");
+    const s = slots.find((x) => String(x.n) === c.dataset.imcard);
+    if (!s.canAdd) return toast(s.why);
+    put(c.dataset.imcard, e.dataTransfer.files[0]);
+  });
+  $("imApply").onclick = () => { closeModal(); applyImages(); };
+}
+function applyImages() {            // 差し替えた画像でスライドの HTML を作り直す（AI なし）
+  if (!IMG_DIRTY) return;
+  const { sd } = IMG_DIRTY;
+  IMG_DIRTY = null;
+  return runJob({ kind: "rebuild", slidesJson: sd.slidesJson, theme: sd.theme || $("selTheme").value, telop: !!sd.telopSafe },
+                "画像の差し替えを反映");
+}
 function addVideosDialog(sd) {
   modal(`動画を足す：${sd.name}`, `
     <p class="note">画像のある本文スライドに、その画像を1コマ目にした8秒の動画を足します（Google Veo${C(`・1本 約$${ST.videoCost.toFixed(2)}`)}・数分）。
@@ -2423,7 +2506,11 @@ function modal(title, html, wide) {
   $("modal").hidden = false;
 }
 function closeModal() { $("modal").hidden = true; $("modalBody").innerHTML = ""; $("modalBody").onclick = $("modalBody").onchange = null; REVIEW_OPEN = false; }
-$("modalClose").onclick = () => { if (!REVIEW_OPEN) closeModal(); else toast("「この内容で続ける」を押して確認を終えてください。"); };
+$("modalClose").onclick = () => {
+  if (REVIEW_OPEN) return toast("「この内容で続ける」を押して確認を終えてください。");
+  closeModal();
+  if (IMG_DIRTY) { toast("差し替えた画像をスライドに反映します。"); applyImages(); }   // 反映を押し忘れても、閉じたら反映する
+};
 
 // ---- 設定 ----
 $("btnSettings").onclick = () => {

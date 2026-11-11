@@ -13,6 +13,7 @@ AIにはHTMLを書かせない。AIが書くのはスライドの中身（JSON�
 import json
 import re
 import datetime
+import time
 from pathlib import Path
 
 import blocks as B
@@ -1329,6 +1330,123 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None):
         save_video_rects(out, data, log)
     _write_log(out, logs)
     return out
+
+
+# ---- 画像の差し替え（自分で用意した画像・別の AI で作った画像を入れる。AI は呼ばない） ----
+
+OWN_IMAGE_MAX = 2048          # 長い辺をこの大きさまでに縮める（スライドの HTML に埋め込むので重くしない）
+
+
+def _slide_heading(sl):
+    t = sl.get("title") or ""
+    return t if sl.get("type") != "title" else f"タイトル：{t}"
+
+
+def image_slots(slides_json):
+    """画像を置けるスライド（タイトル・本文）と、今の画像。"""
+    slides_json = Path(slides_json)
+    data = json.loads(slides_json.read_text(encoding="utf-8"))
+    out = []
+    for sl in data["slides"]:
+        if not TYPES.get(sl.get("type"), {}).get("image"):
+            continue
+        img = sl.get("image") if isinstance(sl.get("image"), dict) else None
+        f = slides_json.parent / img["file"] if img and img.get("file") else None
+        ai = slides_json.parent / img["aiFile"] if img and img.get("aiFile") else None
+        blocks = len(sl.get("blocks") or [])
+        can_add = sl.get("type") == "title" or blocks <= B.MAX_BLOCKS_WITH_IMAGE
+        out.append({"n": sl["n"], "type": sl["type"], "heading": _slide_heading(sl),
+                    "file": str(f) if f and f.exists() else None, "mode": (img or {}).get("mode") if img else None,
+                    "aspect": (img or {}).get("aspect"), "own": bool(img and img.get("source") == "own"),
+                    "aiFile": str(ai) if ai and ai.exists() else None,
+                    "hasVideo": isinstance(sl.get("video"), dict),
+                    "canAdd": bool(img) or can_add,
+                    "why": "" if (img or can_add) else f"部品が{blocks}つあり、画像を入れると収まらないため（{B.MAX_BLOCKS_WITH_IMAGE}つまで）"})
+    return out
+
+
+def _aspect_of(w, h):
+    r = w / max(h, 1)
+    return "wide" if r >= 1.2 else "tall" if r <= 0.85 else "square"
+
+
+def set_slide_image(slides_json, n, action, src=None):
+    """スライド n の画像を変える。action：
+    own   … src の画像（png/jpg）を入れる（JPEG にして images に保存。前の AI の画像は aiFile に覚えておく）
+    ai    … AI で作った画像に戻す／icon … アイコンにする／image … アイコンから画像に戻す
+    remove … 画像を外す（自分で入れた画像だけのスライド）。戻り値：そのスライドの今の状態（image_slots の1行）"""
+    from PIL import Image, ImageOps
+    slides_json = Path(slides_json)
+    data = json.loads(slides_json.read_text(encoding="utf-8"))
+    sl = next((s for s in data["slides"] if str(s["n"]) == str(n)), None)
+    if sl is None or not TYPES.get(sl.get("type"), {}).get("image"):
+        raise SlideError(f"スライド{n}には画像を置けません。")
+    img = sl.get("image") if isinstance(sl.get("image"), dict) else None
+    out = slides_json.parent
+    if action == "own":
+        if not src or not Path(src).is_file():
+            raise SlideError("画像のファイルが見つかりません。")
+        if img is None:
+            blocks = len(sl.get("blocks") or [])
+            if sl.get("type") == "content" and blocks > B.MAX_BLOCKS_WITH_IMAGE:
+                raise SlideError(f"スライド{n}は部品が{blocks}つあり、画像を入れると収まりません（{B.MAX_BLOCKS_WITH_IMAGE}つまで）。")
+        try:
+            with Image.open(src) as im:
+                im = ImageOps.exif_transpose(im)
+                if im.mode in ("RGBA", "LA", "P"):
+                    im = im.convert("RGBA")
+                    bg = Image.new("RGB", im.size, (255, 255, 255))
+                    bg.paste(im, mask=im.split()[-1])
+                    im = bg
+                else:
+                    im = im.convert("RGB")
+                im.thumbnail((OWN_IMAGE_MAX, OWN_IMAGE_MAX))
+                w, h = im.size
+                dst = out / "images" / f"slide{int(n):02d}_own_{time.strftime('%m%d%H%M%S')}.jpg"
+                dst.parent.mkdir(exist_ok=True)
+                im.save(dst, "JPEG", quality=90)
+        except (OSError, ValueError) as e:
+            raise SlideError(f"画像を読めませんでした（png・jpg の画像を選んでください）：{e}")
+        if img is None:
+            img = sl["image"] = {"scene": "", "aspect": "wide" if sl.get("type") == "title" else _aspect_of(w, h),
+                                 "icon": None, "line": None, "motion": None}
+        elif img.get("source") != "own" and img.get("file"):
+            img["aiFile"] = img["file"]                    # AI の画像に戻せるように
+        old = out / img["file"] if img.get("source") == "own" and img.get("file") else None
+        img.update({"file": f"images/{dst.name}", "mode": "image", "source": "own"})
+        if old and old.exists() and old != dst:
+            old.unlink()
+        sl.pop("video", None)                              # 動画のスライド：最初の画像が変わるので、動画は外す
+        if Path(src).parent == out / "images" and Path(src).name.startswith("_upload_"):
+            Path(src).unlink(missing_ok=True)              # 画面から送ってきた一時のファイル
+    elif img is None:
+        raise SlideError(f"スライド{n}には画像がありません。")
+    elif action == "ai":
+        if not img.get("aiFile") or not (out / img["aiFile"]).exists():
+            raise SlideError("AI で作った画像が残っていません。")
+        old = out / img["file"] if img.get("source") == "own" and img.get("file") else None
+        img.update({"file": img.pop("aiFile"), "mode": "image"})
+        img.pop("source", None)
+        if old and old.exists():
+            old.unlink()
+    elif action == "icon":
+        img["mode"] = "icon"
+        sl.pop("video", None)
+    elif action == "image":
+        if not img.get("file") or not (out / img["file"]).exists():
+            raise SlideError("戻せる画像がありません（画像を選んでください）。")
+        img["mode"] = "image"
+    elif action == "remove":
+        if img.get("source") != "own" or img.get("aiFile") or (img.get("scene") or "").strip():
+            raise SlideError("AI で作った画像は外せません（アイコンにするか、ほかの画像を選んでください）。")
+        f = out / img["file"] if img.get("file") else None
+        sl["image"] = None
+        if f and f.exists():
+            f.unlink()
+    else:
+        raise SlideError(f"わからない操作です：{action}")
+    slides_json.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return next(x for x in image_slots(slides_json) if str(x["n"]) == str(n))
 
 
 def source_script(slides_json, data=None):
