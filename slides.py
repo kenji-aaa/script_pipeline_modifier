@@ -1332,6 +1332,39 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None):
     return out
 
 
+PREVIEW_HTML = ".画像差し替えのプレビュー.html"     # 画像の差し替えの画面で見せる下書き（閉じたら消す）
+
+
+def preview_html(slides_json):
+    """今の slides.json のままの HTML を、下書きのファイルに作る（slides.json・本番の HTML は変えない。AI なし）。
+    戻り値：(下書きのパス, スライド番号の並び)"""
+    slides_json = Path(slides_json)
+    data = json.loads(slides_json.read_text(encoding="utf-8"))
+    theme = data.get("theme") or llm.load_settings().get("theme") or render.DEFAULT_THEME
+    parsed = []
+    for sl in data["slides"]:
+        p = {"n": sl["n"], "sentences": sl.get("sentences", []), "fixed": sl["type"] if sl["type"] in FIXED_TYPES else None}
+        if sl["type"] == "title":
+            p.update(title=sl.get("title", ""), subtitle=sl.get("subtitle") or "")
+        elif sl["type"] == "chapter":
+            p.update(chapterNo=sl.get("chapterNo", 1), chapterTitle=sl.get("title", ""))
+        elif sl["type"] == "dialogue":
+            p.update(speakers=sl.get("speakers", []))
+        parsed.append(p)
+    data["telopSafe"] = bool(data.get("telopSafe", telop_setting()))
+    rep = Report()
+    data = normalize(data, parsed, load_icons(), rep, image_enabled=True,
+                     max_images=sum(1 for sl in data["slides"] if isinstance(sl.get("image"), dict)), estimate_errors=False)
+    if rep.errors:
+        raise SlideError("プレビューを作れませんでした：\n" + "\n".join(rep.errors[:6]))
+    for sl, p in zip(data["slides"], parsed):
+        sl["sentences"] = p["sentences"]
+    data["theme"] = theme
+    out = slides_json.parent / PREVIEW_HTML
+    out.write_text(render.render_html(data, theme, load_icons(), base_dir=slides_json.parent), encoding="utf-8")
+    return out, [sl["n"] for sl in data["slides"]]
+
+
 # ---- 画像の差し替え（自分で用意した画像・別の AI で作った画像を入れる。AI は呼ばない） ----
 
 OWN_IMAGE_MAX = 2048          # 長い辺をこの大きさまでに縮める（スライドの HTML に埋め込むので重くしない）

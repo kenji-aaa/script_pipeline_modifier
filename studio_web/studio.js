@@ -2136,10 +2136,18 @@ function partialDialog(sd) {
 // できたスライドに動画だけを足す
 // ---- 画像を差し替える（自分で用意した画像・別の AI で作った画像を入れる。AI は使わない・費用なし） ----
 let IMG_DIRTY = null;          // 差し替えたのにまだスライドに反映していない：{ sd }
+let IMG_SD = null;             // 画像の差し替えの画面を開いているスライド（閉じたらプレビューの下書きを消す）
+function dropImgPreview() {
+  if (!IMG_SD) return;
+  api("/api/slidePreview", { slidesJson: IMG_SD.slidesJson, drop: true }).catch(() => {});
+  IMG_SD = null;
+}
 async function imagesDialog(sd) {
   const r = await api(`/api/slideImages?slidesJson=${encodeURIComponent(sd.slidesJson)}`);
   IMG_DIRTY = null;
+  IMG_SD = sd;
   const slots = r.slots;
+  const PV = { n: (slots.find((x) => x.file) || slots[0] || {}).n, order: [] };
   const card = (s) => {
     const pic = s.file && s.mode !== "icon" ? `<img src="${fileUrl(s.file, Date.now())}" alt="">`
       : `<div class="ph">${s.mode === "icon" ? "アイコンを表示中" : "画像なし"}</div>`;
@@ -2151,14 +2159,22 @@ async function imagesDialog(sd) {
       s.mode === "icon" && s.file ? `<button class="ghost small" data-im="image" data-n="${s.n}">画像に戻す</button>` : "",
       s.own && !s.aiFile ? `<button class="ghost small" data-im="remove" data-n="${s.n}">外す</button>` : "",
     ].join("");
-    return `<div class="review-item im-card" data-imcard="${s.n}"><div class="scene"><b>スライド${s.n}</b>　${esc(s.heading)} ${tags}</div>
+    return `<div class="review-item im-card${String(s.n) === String(PV.n) ? " cur" : ""}" data-imcard="${s.n}" title="押すと、左にこのスライドを表示します"><div class="scene"><b>スライド${s.n}</b>　${esc(s.heading)} ${tags}</div>
       ${pic}<div class="row" style="margin:8px 0 0;flex-wrap:wrap;gap:6px">${btns}</div></div>`;
   };
   modal(`画像を差し替える：${sd.name}`, `
     <p class="note">自分で用意した画像や、別の AI で作った画像（png・jpg）を入れられます。<b>画像をカードに引っ張って入れる</b>こともできます。
       画像は枠に合わせて真ん中を切り取って表示します。差し替えたら、最後に「スライドに反映する」を押してください（AI は使わないので費用はかかりません）。</p>
     <input type="file" id="imFile" accept="image/png,image/jpeg,image/webp" hidden>
-    <div class="review-grid" id="imGrid">${slots.map(card).join("") || `<p class="note">画像を置けるスライドがありません。</p>`}</div>
+    <div class="im-wrap">
+      <div class="im-prev">
+        <div class="im-stage" id="imStage"><iframe id="imFrame" title="スライドのプレビュー" tabindex="-1"></iframe><div class="im-loading" id="imLoading">プレビューを作っています …</div></div>
+        <div class="row" style="margin:8px 0 0;justify-content:center">
+          <button class="ghost small" id="imPrevBtn">◀ 前</button><b id="imWhich"></b><button class="ghost small" id="imNextBtn">次 ▶</button></div>
+        <p class="note" style="text-align:center">差し替えるとすぐに、ここに仕上がりが出ます（文字は全部出た状態で表示）。</p>
+      </div>
+      <div class="review-grid" id="imGrid">${slots.map(card).join("") || `<p class="note">画像を置けるスライドがありません。</p>`}</div>
+    </div>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><span class="note" id="imState"></span><button id="imApply" disabled>スライドに反映する</button></div>`, true);
   const redraw = (s) => {
     const i = slots.findIndex((x) => String(x.n) === String(s.n));
@@ -2167,7 +2183,43 @@ async function imagesDialog(sd) {
     IMG_DIRTY = { sd };
     $("imApply").disabled = false;
     $("imState").textContent = "まだスライドに反映していません";
+    refresh(s.n);
   };
+  // ---- 左のプレビュー：今の内容でスライドの下書きを作り、選んだスライドを1枚出す ----
+  const fit = () => { const st = $("imStage"); if (st) $("imFrame").style.transform = `scale(${st.clientWidth / 1920})`; };
+  const showN = (n) => {
+    PV.n = n;
+    const w = $("imFrame").contentWindow, idx = PV.order.findIndex((x) => String(x) === String(n));
+    if (w && w.show && idx >= 0) w.show(idx);
+    $("imWhich").textContent = `スライド${n}（${idx + 1}/${PV.order.length}）`;
+    document.querySelectorAll("[data-imcard]").forEach((c) => c.classList.toggle("cur", c.dataset.imcard === String(n)));
+    const cur = document.querySelector(`[data-imcard="${n}"]`);
+    if (cur) cur.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  const refresh = async (n) => {
+    $("imLoading").hidden = false;
+    let p;
+    try { p = await api("/api/slidePreview", { slidesJson: sd.slidesJson }); }
+    catch (e) { $("imLoading").textContent = "プレビューを作れませんでした：" + e.message; return; }
+    PV.order = p.order;
+    $("imFrame").onload = () => {
+      const d = $("imFrame").contentDocument;
+      const st = d.createElement("style");      // アニメーションを止めて、文字が全部出た状態で見せる
+      st.textContent = "[data-anim]{animation:none!important;opacity:1!important;transform:none!important;clip-path:none!important}"
+        + "video{display:none!important}";
+      d.head.appendChild(st);
+      fit(); showN(n); $("imLoading").hidden = true;
+    };
+    $("imFrame").src = fileUrl(p.html, Date.now());
+  };
+  const step = (k) => {
+    const i = PV.order.findIndex((x) => String(x) === String(PV.n));
+    showN(PV.order[(i + k + PV.order.length) % PV.order.length]);
+  };
+  $("imPrevBtn").onclick = () => step(-1);
+  $("imNextBtn").onclick = () => step(1);
+  new ResizeObserver(fit).observe($("imStage"));
+  refresh(PV.n);
   const act = async (n, action, src) => {
     const s = slots.find((x) => String(x.n) === String(n));
     if ((action === "own" || action === "icon") && s.hasVideo && !await ask({ title: `スライド${n}は動画のスライドです`,
@@ -2191,7 +2243,11 @@ async function imagesDialog(sd) {
   $("imFile").onchange = () => { const f = $("imFile").files[0]; $("imFile").value = ""; if (pickFor != null && f) put(pickFor, f); };
   $("modalBody").onclick = (e) => {
     const b = e.target.closest("button[data-im]");
-    if (!b) return;
+    if (!b) {
+      const c = e.target.closest("[data-imcard]");
+      if (c && $("imFrame").contentWindow) showN(c.dataset.imcard);
+      return;
+    }
     if (b.dataset.im === "pick") { pickFor = b.dataset.n; $("imFile").click(); return; }
     act(b.dataset.n, b.dataset.im);
   };
@@ -2206,7 +2262,7 @@ async function imagesDialog(sd) {
     if (!s.canAdd) return toast(s.why);
     put(c.dataset.imcard, e.dataTransfer.files[0]);
   });
-  $("imApply").onclick = () => { closeModal(); applyImages(); };
+  $("imApply").onclick = () => { dropImgPreview(); closeModal(); applyImages(); };
 }
 function applyImages() {            // 差し替えた画像でスライドの HTML を作り直す（AI なし）
   if (!IMG_DIRTY) return;
@@ -2514,6 +2570,7 @@ function closeModal() { $("modal").hidden = true; $("modalBody").innerHTML = "";
 $("modalClose").onclick = () => {
   if (REVIEW_OPEN) return toast("「この内容で続ける」を押して確認を終えてください。");
   closeModal();
+  dropImgPreview();
   if (IMG_DIRTY) { toast("差し替えた画像をスライドに反映します。"); applyImages(); }   // 反映を押し忘れても、閉じたら反映する
 };
 

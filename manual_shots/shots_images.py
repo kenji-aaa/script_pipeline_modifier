@@ -21,13 +21,14 @@ with sync_playwright() as p:
     page.wait_for_timeout(2000)
     page.evaluate("document.querySelector('button[data-act=\"images\"]').click()")
     page.wait_for_selector("[data-imcard]")
+    page.wait_for_function("document.getElementById('imLoading').hidden", timeout=20000)
     page.wait_for_timeout(1500)
-    page.evaluate("""() => { const c = document.querySelector('[data-imcard="3"]'); c.classList.add('drop'); }""")
-    for sel, n in [('[data-imcard="1"] [data-im="pick"]', "1"), ('[data-imcard="3"]', "2"), ('[data-imcard="1"] [data-im="icon"]', "3"),
+    for sel, n in [("#imStage", "1"), ('[data-imcard="1"] [data-im="pick"]', "2"), ('[data-imcard="1"] [data-im="icon"]', "3"),
                    ("#imApply", "4")]:
         if not page.evaluate("([s, n]) => __mark(s, n, 2)", [sel, n]):
             print("  ! no element", sel)
     box = page.locator("#modalBox").bounding_box()
     page.screenshot(path=str(OUT / "g05c_images.png"), clip=box)
     print("shot g05c_images")
+    page.evaluate("async () => { const sj = IMG_SD.slidesJson; await api('/api/slidePreview', { slidesJson: sj, drop: true }); }")   # 下書きを消す
     b.close()

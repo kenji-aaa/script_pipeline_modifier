@@ -406,7 +406,8 @@ def part_files(d, part):
             "edit": [f"{DELIVER_DIR}/*/*"]}[part]
     out = set()
     for pat in pats:
-        out.update(f for f in d.glob(pat) if f.is_file() and not f.name.endswith(".part"))
+        out.update(f for f in d.glob(pat) if f.is_file() and not f.name.endswith(".part")
+                   and not f.name.startswith("."))          # 画像の差し替えのプレビューの下書きなど（作業中だけの隠しファイル）
     return sorted(out)
 
 
@@ -2257,6 +2258,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": str(e)})
                 auto_take_part(Path(p).parent.parent, "slides", self._user(q))
                 return self._send(200, {"slot": slot})
+            if path == "/api/slidePreview":            # 画像の差し替え：今の内容のスライドの下書き（drop なら消す）
+                p = body.get("slidesJson", "")
+                if not self._ok_path(q, p) or not Path(p).is_file():
+                    return self._send(403, {"error": "forbidden"})
+                if body.get("drop"):
+                    (Path(p).parent / SL.PREVIEW_HTML).unlink(missing_ok=True)
+                    return self._send(200, {"ok": True})
+                try:
+                    html, order = SL.preview_html(p)
+                except SL.SlideError as e:
+                    return self._send(400, {"error": str(e)})
+                return self._send(200, {"html": str(html), "order": order})
             if path == "/api/ttsSettings":             # 音声の設定を保存（mmxp を渡すとそこから読み込む）
                 if body.get("mmxp"):
                     if not self._ok_path(q, body["mmxp"]):
