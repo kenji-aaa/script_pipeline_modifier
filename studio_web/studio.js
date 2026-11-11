@@ -2313,8 +2313,13 @@ function previewSlides(html) {
 }
 
 // ---- 作業 ----
-$("btnScript").onclick = () => runJob({ kind: "script", input: $("selTranscript").value }, "台本を作る");
-$("btnAll").onclick = () => runJob({ kind: "all", input: $("selTranscript").value, ...slideOpts() }, "台本からスライドまで");
+// 忠実モード（原稿の言葉のまま区切るだけ）。選んだかどうかはこのパソコンで覚えておく
+try { $("chkFaithful").checked = localStorage.getItem("studio.faithful") === "1"; } catch (e) { /* 覚えられなくても動く */ }
+$("chkFaithful").onchange = () => { try { localStorage.setItem("studio.faithful", $("chkFaithful").checked ? "1" : "0"); } catch (e) { /* 同上 */ } };
+const faithful = () => ($("chkFaithful").checked ? { faithful: true } : {});
+$("btnScript").onclick = () => runJob({ kind: "script", input: $("selTranscript").value, ...faithful() },
+                                      $("chkFaithful").checked ? "台本を作る（忠実モード）" : "台本を作る");
+$("btnAll").onclick = () => runJob({ kind: "all", input: $("selTranscript").value, ...faithful(), ...slideOpts() }, "台本からスライドまで");
 $("btnSlides").onclick = async () => {
   const o = { kind: "slides", script: $("selScript").value, ...slideOpts() };
   if (imgMode() === "pick") o.diagramSlides = diagramFor(o.script);

@@ -1375,7 +1375,8 @@ def video_review_action(job, out, data, regenerate, action, n, motion=None):
 
 def run_script(job, body):
     conn = llm.Connection(llm.current_connection_name("text"))
-    final = P.run_pipeline(body["input"], conn, log=job.log)
+    run = P.run_pipeline_faithful if body.get("faithful") else P.run_pipeline   # 忠実モード：言葉を変えずに区切るだけ
+    final = run(body["input"], conn, log=job.log)
     return {"script": str(final)}
 
 

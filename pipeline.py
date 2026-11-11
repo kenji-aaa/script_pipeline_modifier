@@ -416,6 +416,88 @@ def run_pipeline(infile, conn, log=print):
     return final
 
 
+# ---- 忠実モード：原稿の言葉を変えずに、スライドに区切るだけ ----------------------------
+# 01〜07（台本化・修正・章の挿入・レビュー・対話化）は通さない。AI は区切るだけで、終わったら
+# 原稿と文字を突き合わせ、AI が言葉を足した・消したところをログに出す（多ければ1回だけやり直させる）。
+
+FAITHFUL_PROMPT = "09_faithful.txt"
+_PLAIN_RE = re.compile(r"[\s。、，,．.！!？?「」『』（）()【】\[\]・→⇒…：:〜~＊*#■□●○◆◇▼▲①-⑳]")
+_META_RE = re.compile(r"\.(docx|txt|pdf|pptx)\b|練習用|マニュアル|作成者|ページ")
+
+
+def _plain(t):
+    return _PLAIN_RE.sub("", t)
+
+
+def _body_text(script):
+    """台本から、読み上げる文だけ（「スライドN」の行を除く）。"""
+    return "\n".join(l for l in script.splitlines() if not re.match(r"^スライド\s*\d+\s*$", l.strip()))
+
+
+def faithful_diff(source, script):
+    """原稿と台本の違い：(足された文字列のリスト, 消えた文字列のリスト)。記号・句読点・空白は見ない。
+    ファイル名・メモのような台本でない行が消えたのは数えない。"""
+    import difflib
+    src = "\n".join(l for l in source.splitlines() if not _META_RE.search(l))
+    a, b = _plain(src), _plain(_body_text(script))
+    added, removed = [], []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op in ("insert", "replace") and j2 - j1 >= 2:
+            added.append(b[j1:j2])
+        if op in ("delete", "replace") and i2 - i1 >= 2:
+            removed.append(a[i1:i2])
+    return added, removed
+
+
+def run_pipeline_faithful(infile, conn, log=print):
+    """忠実モード：原稿（人が書いたナレーション台本）の言葉のまま、スライドに区切って完成台本にする。"""
+    infile = resolve_input(infile)
+    import costs
+    costs.set_project_if_empty(infile)
+    workdir = infile.parent / f"{infile.stem}_途中経過"
+    workdir.mkdir(parents=True, exist_ok=True)
+    source = read_input(infile)
+    log(f"入力: {infile.name}  ({len(source)}文字)  接続: {conn.describe()}")
+    log("[忠実モード] 原稿の言葉を変えずに、スライドに区切ります（台本化・章の追加・対話化はしません）")
+    system = load_prompt(FAITHFUL_PROMPT)
+    user = source
+    for attempt in (1, 2):
+        c = conn_for("01", conn)
+        log(f"[09] {FAITHFUL_PROMPT} 実行中 …（{c.model}）" + ("・やり直し" if attempt == 2 else ""))
+        text = sanitize(call_llm(c, system, user, temperature=0.2, log=log))
+        (workdir / f"09_忠実_区切り{'' if attempt == 1 else '_2回目'}.txt").write_text(text, encoding="utf-8")
+        if not split_slides(text)[0]:
+            raise PipelineError("スライドに区切れませんでした（AI の返事に「スライドN」がありません）。もう一度やってください。")
+        added, removed = faithful_diff(source, text)
+        n_add, n_del = sum(map(len, added)), sum(map(len, removed))
+        if n_add <= 8 and n_del <= max(20, len(_plain(source)) // 50):
+            break
+        if attempt == 1:
+            log(f"    原稿と違うところがあるので、やり直させます（足した {n_add}文字・消した {n_del}文字）")
+            user = (source + "\n\n━━━━━━━━━━━━━━━━━━\n【前回の区切りで、原稿と違ったところ（直すこと）】\n"
+                    + "".join(f"・原稿に無い言葉を足した：{x[:40]}\n" for x in added[:10])
+                    + "".join(f"・原稿の言葉を消した：{x[:40]}\n" for x in removed[:10])
+                    + "原稿の文を、1文字も変えずに区切り直してください。")
+    report = []
+    for x in added[:8]:
+        report.append(f"原稿に無い言葉：{x[:30]}")
+    for x in removed[:8]:
+        report.append(f"原稿から消えた言葉：{x[:30]}")
+    if report:
+        log("    ⚠ 原稿と違うところが残っています（台本の確認・修正で直してください）：")
+        for r in report:
+            log(f"      ・{r}")
+    else:
+        log("    ✓ 原稿の言葉のまま区切れました（句読点・記号のほかは同じです）")
+    (workdir / "09_忠実_原稿との違い.txt").write_text("\n".join(report) or "違いなし", encoding="utf-8")
+    check_stray(text, log)
+    final = infile.parent / f"{infile.stem}_{FINAL_DIR}.txt"
+    final.write_text(text.strip() + "\n", encoding="utf-8")
+    order = split_slides(text)[0]
+    log(f"✅ 完成台本（忠実モード・{len(order)}枚）: {final}")
+    return final
+
+
 def renumber_slides(script, start=1):
     """「スライドN」の番号を start から順に振り直す。戻り値：(台本, 次の番号)"""
     n = start - 1

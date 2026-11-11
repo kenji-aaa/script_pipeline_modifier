@@ -8,6 +8,7 @@
    python shots_studio_extra.py   … g05・g06b・g07 を印付きで撮り直す（shots_studio.py の後に）
    python shots_voice.py          … g04b（音声エンジンを VOICEVOX にしたところ。VOICEVOX が入っていること）
    python shots_images.py         … g05c（スライドの画像を差し替える画面）
+   python shots_faithful.py       … g03b（台本作成の忠実モード）
 
 ・画面はメンバーの表示（料金を出さない）で撮る。設定ファイル・メンバー登録は変えない
 ・保存・書き出し・費用のかかるボタンは押さない（確認の窓はすべて「いいえ」）

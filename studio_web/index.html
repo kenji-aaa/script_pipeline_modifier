@@ -110,6 +110,11 @@
           </div>
           <div class="tinfo" id="tInfo"></div>
           <div class="row">
+            <label class="chk" style="color:var(--ink)" title="原稿がもう書き上がったナレーション台本のとき"><input type="checkbox" id="chkFaithful">
+              原稿の言葉をそのまま使う（忠実モード）</label>
+            <span class="note" id="faithfulNote">AI は台本を書き直さず、スライドに区切るだけにします（章・対話・締めのあいさつも足しません）</span>
+          </div>
+          <div class="row">
             <button id="btnScript">台本を作る</button>
             <button class="ghost" id="btnAll">台本からスライドまで続けて作る</button>
             <button class="ghost" id="btnMerge" title="同じ講座の複数のトランスクリプトを、1本の台本にまとめる">まとめて1本に…</button>
