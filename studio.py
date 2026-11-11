@@ -1676,7 +1676,8 @@ def tts_info(q):
     chars = sum(it["chars"] for it in todo)
     mmxps = [str(m) for m in sorted(get_root().glob("**/*.mmxp"))][:40]
     return {"name": name, "items": items, "speakers": speakers, "todoChars": chars, "dict": TT.load_dict(), "pauses": TT.load_pauses(),
-            "todoCost": round(chars * TT.PRICE_PER_M_CHARS.get(st["model"], 100.0) / 1e6, 3),
+            "todoCost": 0 if TT.engine(st) == "voicevox" else round(chars * TT.PRICE_PER_M_CHARS.get(st["model"], 100.0) / 1e6, 3),
+            "engineChanged": [it["n"] for it in items if it.get("engineChanged")],
             "allChars": sum(it["chars"] for it in items if it["kind"] != "silent"), "mmxps": mmxps,
             "exportDir": str(Path(d) / name / "video_export"), "keySource": TT.key_source(),
             "readCheck": read_check_view(d, name, items)}
@@ -1972,6 +1973,27 @@ class Handler(BaseHTTPRequestHandler):
                 if self._role(q) != "admin":           # 料金は管理者だけ
                     out["logs"] = hide_costs(out.get("logs") or [])
                 return self._send(200, out)
+            if path == "/api/vvSpeakers":              # VOICEVOX の声の一覧（エンジンが動いていなければ起動する）
+                try:
+                    sp = TT.vv_speakers(TT.settings(), log=lambda m: None)
+                    return self._send(200, {"speakers": sp, "credits": TT.vv_credits()})
+                except TT.TTSError as e:
+                    return self._send(200, {"speakers": [], "error": str(e)})
+            if path == "/api/vvTry":                   # VOICEVOX の声の試聴（短い文を作って返す）
+                st = dict(TT.settings())
+                try:
+                    for k in ("vvSpeed", "vvPitch", "vvIntonation", "vvVolume"):
+                        if q.get(k):
+                            st[k] = float(q[k][0])
+                    sid = int(q.get("voice", [st["vvVoice"]])[0])
+                    audio, _ = TT.vv_synth("こんにちは。この声で、研修のナレーションを読み上げます。", sid, float(st["vvSpeed"]), st,
+                                           log=lambda m: None)
+                except (TT.TTSError, ValueError) as e:
+                    return self._send(400, {"error": str(e)})
+                f = BASE / "cache" / "vv_試聴.mp3"
+                f.parent.mkdir(exist_ok=True)
+                f.write_bytes(audio)
+                return self._file(f)
             if path == "/api/tts":                     # 音声：スライドごとの状態・話者・費用の目安
                 if not self._ok_path(q, q.get("dir", [""])[0]):
                     return self._send(403, {"error": "forbidden"})

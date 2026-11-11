@@ -1547,20 +1547,80 @@ function renderTtsSettings() {
   $("ttsAutoReadCheck").checked = t.autoReadCheck !== false;
   $("ttsSplitGap").value = t.splitGapSec; $("ttsDlgGap").value = t.dialogueGapSec;
   $("ttsLead").value = t.videoLeadSec; $("ttsTail").value = t.videoTailSec; $("ttsFps").value = t.videoFps;
+  document.querySelectorAll('input[name="ttsEngine"]').forEach((r) => { r.checked = r.value === (t.engine || "minimax"); });
+  $("vvSpeed").value = t.vvSpeed; $("vvPitch").value = t.vvPitch; $("vvIntonation").value = t.vvIntonation; $("vvVolume").value = t.vvVolume;
+  showEngine();
   renderTtsSpeakers();
 }
+// ---- 音声エンジンの切り替え（MiniMax / VOICEVOX） ----
+function ttsWhere(e) {
+  $("ttsWhere").textContent = e === "voicevox" ? "音声エンジン：VOICEVOX（このパソコンの VOICEVOX で作ります。費用はかかりません。切り替えたら「設定を保存」）"
+    : `音声エンジン：MiniMax／キー：${TTS ? TTS.keySource : ST.ttsKeySource}`;
+}
+let VV = null;            // { speakers: [[id, 名前]], credits, error }
+const ttsEngine = () => (document.querySelector('input[name="ttsEngine"]:checked') || {}).value || (ST.tts.engine || "minimax");
+function showEngine() {
+  const e = ttsEngine();
+  document.querySelectorAll("#ttsSetBox [data-eng]").forEach((el) => { el.hidden = el.dataset.eng !== e; });
+  ttsWhere(e);
+  if (e === "voicevox") loadVv();
+}
+async function loadVv(again) {
+  if (VV && !VV.error && !again) return fillVv();
+  $("vvState").textContent = "VOICEVOX を準備しています …（初回は30秒ほど）";
+  $("vvVoice").innerHTML = "";
+  try { VV = await api("/api/vvSpeakers"); } catch (e) { VV = { speakers: [], error: e.message }; }
+  fillVv();
+}
+function fillVv() {
+  $("vvState").innerHTML = VV.error ? `<span class="warn">${esc(VV.error)}</span> <button class="ghost small" type="button" id="vvRetry">もう一度</button>` : "";
+  if (VV.error) $("vvRetry").onclick = () => loadVv(true);
+  $("vvVoice").innerHTML = VV.speakers.map(([id, l]) => `<option value="${id}">${esc(l)}</option>`).join("");
+  $("vvVoice").value = String(ST.tts.vvVoice);
+  renderTtsSpeakers();
+  vvCredit();
+}
+const vvLabel = (id) => ((VV && VV.speakers.find(([i]) => String(i) === String(id))) || [0, `ID ${id}`])[1].split("（")[0];
+function vvCredit() {
+  const ids = [$("vvVoice").value || ST.tts.vvVoice, ...[...document.querySelectorAll("#ttsSpeakers [data-spk-voice]")].map((x) => x.value)];
+  const names = [...new Set(ids.filter((x) => x !== "" && x != null).map(vvLabel))];
+  $("vvCredit").textContent = `動画のどこかに「${names.map((n) => `VOICEVOX:${n}`).join("、")}」と入れてください（VOICEVOX の決まり。キャラクターごとの利用規約も確かめてください）。`;
+}
+document.querySelectorAll('input[name="ttsEngine"]').forEach((r) => r.addEventListener("change", () => { showEngine(); renderTtsSpeakers(); }));
+$("vvVoice").addEventListener("change", vvCredit);
+$("ttsSpeakers").addEventListener("change", (e) => { if (e.target.matches("[data-spk-voice]") && ttsEngine() === "voicevox") vvCredit(); });
+let VV_AUDIO = null;
+$("vvTry").onclick = async () => {
+  const b = $("vvTry");
+  if (VV_AUDIO) { VV_AUDIO.pause(); VV_AUDIO = null; b.textContent = "▶ 試聴"; return; }
+  b.disabled = true; b.textContent = "作っています …";
+  const qs = new URLSearchParams({ voice: $("vvVoice").value, vvSpeed: $("vvSpeed").value, vvPitch: $("vvPitch").value,
+                                   vvIntonation: $("vvIntonation").value, vvVolume: $("vvVolume").value });
+  try {
+    const r = await fetch(`/api/vvTry?${qs}`, { headers: { "X-Token": TOKEN } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `エラー ${r.status}`);
+    VV_AUDIO = new Audio(URL.createObjectURL(await r.blob()));
+    VV_AUDIO.onended = () => { VV_AUDIO = null; b.textContent = "▶ 試聴"; };
+    await VV_AUDIO.play();
+    b.textContent = "■ 停止";
+  } catch (e) { toast(e.message); VV_AUDIO = null; b.textContent = "▶ 試聴"; }
+  finally { b.disabled = false; }
+};
 function renderTtsSpeakers() {
   const map = Object.fromEntries((ST.tts.speakerMap || []).map((x) => [x.speaker, x]));
   const names = [...new Set([...(TTS ? TTS.speakers : []), ...Object.keys(map)])];
+  const vv = ttsEngine() === "voicevox";
+  const spd = (n) => (vv ? (map[n] || {}).vvSpeed ?? ST.tts.vvSpeed : (map[n] || {}).speed) ?? 1;
   $("ttsSpeakers").innerHTML = names.map((n) => `<div class="spk-row" data-spk="${esc(n)}"><b>${esc(n)}</b>
       <select data-spk-voice></select><span class="note">速さ</span>
-      <input type="number" data-spk-speed step="0.05" min="0.5" max="2" style="width:70px" value="${(map[n] || {}).speed ?? 1}"></div>`).join("")
+      <input type="number" data-spk-speed step="0.05" min="0.5" max="2" style="width:70px" value="${spd(n)}"></div>`).join("")
     || `<span class="note">この台本に対話はありません</span>`;
   document.querySelectorAll("#ttsSpeakers .spk-row").forEach((row) => {
     const m = map[row.dataset.spk] || {};
     const sel = row.querySelector("[data-spk-voice]");
-    sel.innerHTML = ST.ttsVoices.map(([id, l]) => `<option value="${esc(id)}">${esc(l)}</option>`).join("");
-    sel.value = m.voiceId || ST.tts.voicePresetId;
+    const list = vv ? (VV ? VV.speakers : []) : ST.ttsVoices;
+    sel.innerHTML = list.map(([id, l]) => `<option value="${esc(id)}">${esc(l)}</option>`).join("");
+    sel.value = vv ? String(m.vvVoice ?? ST.tts.vvVoice) : (m.voiceId || ST.tts.voicePresetId);
   });
 }
 function collectTtsSettings() {
@@ -1573,9 +1633,18 @@ function collectTtsSettings() {
     splitSentences: $("ttsSplit").checked, splitGapSec: num("ttsSplitGap"), dialogueGapSec: num("ttsDlgGap"),
     autoReadCheck: $("ttsAutoReadCheck").checked,
     videoLeadSec: num("ttsLead"), videoTailSec: num("ttsTail"), videoFps: num("ttsFps"),
-    speakerMap: [...document.querySelectorAll("#ttsSpeakers .spk-row")].map((row) => ({
-      speaker: row.dataset.spk, voiceMode: "preset", voiceId: row.querySelector("[data-spk-voice]").value,
-      speed: parseFloat(row.querySelector("[data-spk-speed]").value) || 1 })),
+    engine: ttsEngine(),
+    ...(VV && VV.speakers.length && $("vvVoice").value !== "" ? { vvVoice: Number($("vvVoice").value) } : {}),
+    vvSpeed: num("vvSpeed") || 1, vvPitch: num("vvPitch") || 0, vvIntonation: isNaN(num("vvIntonation")) ? 1 : num("vvIntonation"),
+    vvVolume: isNaN(num("vvVolume")) ? 1 : num("vvVolume"),
+    speakerMap: [...document.querySelectorAll("#ttsSpeakers .spk-row")].map((row) => {
+      const old = (ST.tts.speakerMap || []).find((x) => x.speaker === row.dataset.spk) || {};
+      const v = row.querySelector("[data-spk-voice]").value, sp = parseFloat(row.querySelector("[data-spk-speed]").value) || 1;
+      if (ttsEngine() === "voicevox")       // もう一方のエンジンの声は残しておく
+        return { ...old, speaker: row.dataset.spk, voiceMode: old.voiceMode || "preset", voiceId: old.voiceId || ST.tts.voicePresetId,
+                 speed: old.speed ?? 1, ...(v !== "" ? { vvVoice: Number(v) } : {}), vvSpeed: sp };
+      return { ...old, speaker: row.dataset.spk, voiceMode: "preset", voiceId: v, speed: sp };
+    }),
   };
 }
 async function saveTtsSettings(quiet) {
@@ -1600,13 +1669,13 @@ async function loadTts() {
   $("ttsName").value = TTS.name;
   if (DICT === null) { DICT = TTS.dict || []; renderDict(); }
   if (PAUSES === null) { PAUSES = TTS.pauses || []; renderPauses(); }
-  $("ttsWhere").textContent = `キー：${TTS.keySource}`;
+  ttsWhere(ttsEngine());
   if (!$("ttsModel").options.length) renderTtsSettings(); else renderTtsSpeakers();
   $("ttsMmxp").innerHTML = TTS.mmxps.map((m) => `<option value="${esc(m)}">${esc(relName(m).length > 60 ? baseName(m) : relName(m))}</option>`).join("");
   const done = TTS.items.filter((x) => x.done).length, all = TTS.items.filter((x) => x.kind !== "silent").length;
   const rcStale = Object.values(TTS.readCheck || {}).filter((r) => r.stale).length;
   $("ttsCost").innerHTML = (TTS.todoChars
-    ? `<b class="warn">まだ・台本や読みが変わったスライド ${TTS.items.filter((x) => x.kind !== "silent" && !x.done).length}枚</b>（${TTS.todoChars}文字${C(`・約$${TTS.todoCost}`)}）`
+    ? `<b class="warn">まだ・台本や読みが変わったスライド ${TTS.items.filter((x) => x.kind !== "silent" && !x.done).length}枚</b>（${TTS.todoChars}文字${ST.tts.engine === "voicevox" ? "・VOICEVOX なので無料" : C(`・約$${TTS.todoCost}`)}）`
     : `<b class="ok">✓ 全部の音声ができています</b>（${done}/${all}枚）`)
     + (rcStale ? `<span class="sep">／</span>読みのチェックが前の音声のもの：${rcStale}枚` : "");
   mark("mv", done === all && all ? "ok" : done ? "warn" : "", done === all && all ? "✓" : done ? `${done}/${all}` : "");
@@ -1616,7 +1685,7 @@ async function loadTts() {
       <span class="txt" title="${esc(x.say)}">${esc(x.text.replace(/<#[\d.]+#>/g, "").replace(/\n/g, " "))}
         ${x.readingFrom === "reading" ? `<span class="rd">読みを修正</span>` : x.readingFrom === "dict" ? `<span class="rd">辞書で読み替え・間</span>` : ""}
         ${x.staleReading ? `<span class="rd warn">台本が変わったので読みの修正を確認</span>` : ""}</span>
-      <span class="tags">${x.done ? "" : x.changed ? `<span class="tag warn" title="台本の文か、読み（辞書・読みの修正）が、音声を作ったときと違います">台本・読みが変わった</span>` : `<span class="tag">まだ</span>`}${rcTag(x)}</span>
+      <span class="tags">${x.done ? "" : x.engineChanged ? `<span class="tag warn" title="今の音声は、もう一方の音声エンジンで作ったものです">エンジンが変わった</span>` : x.changed ? `<span class="tag warn" title="台本の文か、読み（辞書・読みの修正）が、音声を作ったときと違います">台本・読みが変わった</span>` : `<span class="tag">まだ</span>`}${rcTag(x)}</span>
       ${x.kind === "silent" ? `<span></span>` : `<button class="ghost small" data-tts-read="${x.n}">読み</button>`}
       ${x.audio ? `<button class="play-btn" data-play-src="${fileUrl(x.audio, x.done ? 1 : Date.now())}">▶ ${x.seconds ? x.seconds + "秒" : "再生"}</button>` : `<span></span>`}
       ${rcRow(x)}
@@ -1757,11 +1826,12 @@ async function runTts(only) {
   const pick = only || null;
   const chars = pick ? TTS.items.filter((x) => pick.includes(x.n)).reduce((t, x) => t + x.chars, 0) : TTS.todoChars;
   if (!chars) return toast("作る音声はありません（全部できています）。動画用の書き出しだけなら「動画用に書き出し直す」を押してください。");
-  const usd = chars * (ST.ttsPrice[ST.tts.model] || 100) / 1e6;
+  const vv = ST.tts.engine === "voicevox";
+  const usd = vv ? 0 : chars * (ST.ttsPrice[ST.tts.model] || 100) / 1e6;
   const n = pick ? pick.length : TTS.items.filter((x) => x.kind !== "silent" && !x.done).length;
-  if (!await ask({ service: "MiniMax", title: "ナレーションの音声を作ります", usd,
+  if (!await ask({ service: vv ? "VOICEVOX" : "MiniMax", title: "ナレーションの音声を作ります", usd,
                    rows: [["作るスライド", pick ? `スライド${pick.join("・")}` : `まだ・台本が変わったスライド ${n}枚`],
-                          ["文字数", `${chars.toLocaleString("ja-JP")}文字`], ["声", `${ST.tts.model}`]],
+                          ["文字数", `${chars.toLocaleString("ja-JP")}文字`], ["声", vv ? `VOICEVOX：${vvLabel(ST.tts.vvVoice)}` : `${ST.tts.model}`]],
                    note: ST.tts.autoReadCheck !== false ? `生成後に、作った音声の読みも自動で確認します（Gemini${C("・確認にも少額の費用がかかります")}）。` : "",
                    ok: "音声を作る" })) return;
   await runJob({ kind: "tts", dir: PROJ.dir, name: $("ttsName").value.trim(), script: $("ttsScript").value, only: pick }, "音声を作る");

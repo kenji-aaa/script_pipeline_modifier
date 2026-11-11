@@ -26,8 +26,10 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import wave
@@ -70,10 +72,14 @@ DEFAULT_SETTINGS = {
     "model": "speech-2.8-hd", "voiceMode": "preset", "voicePresetId": "Japanese_refined_storyteller_vv1",
     "voiceIdCustom": "", "speed": 0.9, "vol": 1.0, "pitch": 0.0, "format": "mp3", "emotion": "",
     "speakerMap": [
-        {"speaker": "ナレーター", "voiceMode": "preset", "voiceId": "Japanese_refined_storyteller_vv1", "speed": 0.9},
-        {"speaker": "本人", "voiceMode": "preset", "voiceId": "Japanese_InnocentBoy", "speed": 1.0},
-        {"speaker": "支援者", "voiceMode": "preset", "voiceId": "Japanese_DependableWoman", "speed": 1.0},
+        {"speaker": "ナレーター", "voiceMode": "preset", "voiceId": "Japanese_refined_storyteller_vv1", "speed": 0.9,
+         "vvVoice": 13, "vvSpeed": 1.1},
+        {"speaker": "本人", "voiceMode": "preset", "voiceId": "Japanese_InnocentBoy", "speed": 1.0, "vvVoice": 12, "vvSpeed": 1.1},
+        {"speaker": "支援者", "voiceMode": "preset", "voiceId": "Japanese_DependableWoman", "speed": 1.0, "vvVoice": 14, "vvSpeed": 1.1},
     ],
+    # 音声エンジン："minimax"（有料・キー）か "voicevox"（無料・このパソコンの VOICEVOX）
+    "engine": "minimax",
+    "vvUrl": "http://127.0.0.1:50021", "vvVoice": 13, "vvSpeed": 1.1, "vvPitch": 0.0, "vvIntonation": 1.0, "vvVolume": 1.0,
     "dialogueGapSec": 0.4, "splitSentences": True, "splitGapSec": 0.7,
     "autoReadCheck": True,
     "videoLeadSec": 1.0, "videoTailSec": 2.0, "videoSilentSlideSec": 3.0, "videoFps": 30.0,
@@ -98,7 +104,27 @@ def settings():
     st = llm.load_settings().get("tts") or {}
     out = json.loads(json.dumps(DEFAULT_SETTINGS))
     out.update({k: v for k, v in st.items() if k in DEFAULT_SETTINGS})
+    _fill_vv_speakers(out)
     return out
+
+
+VV_POOL = [12, 14, 2, 11, 8, 16, 3, 9, 10, 20, 21, 13]   # 話者に VOICEVOX の声が決まっていないときに順に割り当てる
+
+
+def _fill_vv_speakers(st):
+    """VOICEVOX の声が決まっていない話者に、ほかの話者と重ならない声を割り当てる（全員同じ声にならないように）。
+    ナレーターはナレーションと同じ声。"""
+    used = {int(st["vvVoice"])} | {int(sp["vvVoice"]) for sp in st.get("speakerMap") or [] if sp.get("vvVoice") not in (None, "")}
+    for sp in st.get("speakerMap") or []:
+        if sp.get("vvVoice") not in (None, ""):
+            continue
+        if sp.get("speaker") == "ナレーター":
+            sp["vvVoice"] = int(st["vvVoice"])
+            continue
+        pref = next((d["vvVoice"] for d in DEFAULT_SETTINGS["speakerMap"] if d["speaker"] == sp.get("speaker")), None)
+        sp["vvVoice"] = pref if pref is not None and pref not in used else next((v for v in VV_POOL if v not in used), VV_POOL[0])
+        used.add(sp["vvVoice"])
+        sp.setdefault("vvSpeed", st["vvSpeed"])
 
 
 def save_settings(new):
@@ -364,7 +390,21 @@ def tts_text(item, readings, entries=None, pauses=None):
 
 # ---- MiniMax API ----
 
+def engine(st):
+    return "voicevox" if (st or {}).get("engine") == "voicevox" else "minimax"
+
+
+def engine_label(st):
+    return "VOICEVOX" if engine(st) == "voicevox" else "MiniMax"
+
+
 def _voice(st, speaker=None):
+    if engine(st) == "voicevox":
+        if speaker:
+            for sp in st.get("speakerMap") or []:
+                if sp.get("speaker") == speaker and sp.get("vvVoice") not in (None, ""):
+                    return int(sp["vvVoice"]), float(sp.get("vvSpeed") or st["vvSpeed"])
+        return int(st["vvVoice"]), float(st["vvSpeed"])
     if speaker:
         for sp in st.get("speakerMap") or []:
             if sp.get("speaker") == speaker and sp.get("voiceId"):
@@ -377,6 +417,8 @@ def _voice(st, speaker=None):
 
 def synth(text, voice_id, speed, st, emotion=None, log=print):
     """1回の音声合成。戻り値：(mp3 のバイト列, 請求の文字数)"""
+    if engine(st) == "voicevox":
+        return vv_synth(text, voice_id, speed, st, log)
     voice_setting = {"voice_id": voice_id, "speed": speed, "vol": float(st["vol"]), "pitch": int(st["pitch"])}
     if emotion:
         voice_setting["emotion"] = emotion
@@ -421,6 +463,172 @@ def synth(text, voice_id, speed, st, emotion=None, log=print):
         costs.record("tts", st["model"], chars * PRICE_PER_M_CHARS.get(st["model"], 100.0) / 1e6, {"chars": chars})
         return binascii.unhexlify(audio), chars
     raise TTSError("MiniMax が混み合っていて、音声を作れませんでした。")
+
+
+# ---- VOICEVOX（このパソコンの VOICEVOX のエンジン。無料・キー不要） ----
+# エンジンが動いていなければ、入っている VOICEVOX のエンジン（vv-engine\run.exe）を裏で起動する。
+# 間のタグ <#秒#> は、そこで区切って無音をはさむ。感情・声の効果のタグは使えないので読まない。
+
+VV_SR = 24000
+_VV_PROC = None
+_VV_SPEAKERS = None
+_VV_LOCK = threading.Lock()
+PAUSE_SPLIT_RE = re.compile(r"<#([\d.]+)#>")
+
+
+def vv_url(st=None):
+    return str((st or settings()).get("vvUrl") or DEFAULT_SETTINGS["vvUrl"]).rstrip("/")
+
+
+def _vv_req(st, path, data=None, raw=False, timeout=120):
+    req = urllib.request.Request(vv_url(st) + path, data=data, method="POST" if data is not None else "GET",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        b = r.read()
+    return b if raw else json.loads(b.decode("utf-8"))
+
+
+def vv_engine_exe():
+    """入っている VOICEVOX のエンジン（見つからなければ None）。"""
+    cands = []
+    for env in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
+        root = os.environ.get(env)
+        if root:
+            cands += [Path(root) / "Programs" / "VOICEVOX" / "vv-engine" / "run.exe",
+                      Path(root) / "VOICEVOX" / "vv-engine" / "run.exe"]
+    return next((p for p in cands if p.exists()), None)
+
+
+def vv_alive(st=None):
+    try:
+        _vv_req(st or settings(), "/version", timeout=2)
+        return True
+    except Exception:
+        return False
+
+
+def vv_ensure(st=None, log=print):
+    """VOICEVOX のエンジンが使えるようにする（動いていなければ起動して待つ）。"""
+    st = st or settings()
+    if vv_alive(st):
+        return
+    with _VV_LOCK:                                # 同時に頼まれても、起動は1回だけ
+        _vv_start(st, log)
+
+
+def _vv_start(st, log):
+    global _VV_PROC
+    if vv_alive(st):
+        return
+    exe = vv_engine_exe()
+    local = re.match(r"https?://(127\.0\.0\.1|localhost)(:\d+)?$", vv_url(st))
+    if not exe or not local:
+        raise TTSError("VOICEVOX に接続できません。VOICEVOX を入れて起動してから、もう一度やってください。\n"
+                       "（入れていない場合は https://voicevox.hiroshiba.jp/ から無料で入れられます）")
+    if _VV_PROC is None or _VV_PROC.poll() is not None:
+        port = (local.group(2) or ":50021")[1:]
+        log("    VOICEVOX のエンジンを起動しています …（初回は少し時間がかかります）")
+        _VV_PROC = subprocess.Popen([str(exe), "--host", "127.0.0.1", "--port", port], cwd=str(exe.parent),
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        import atexit
+        atexit.register(vv_stop)
+    for _ in range(90):
+        if vv_alive(st):
+            return
+        if _VV_PROC.poll() is not None:
+            break
+        time.sleep(1)
+    raise TTSError("VOICEVOX のエンジンが起動しませんでした。VOICEVOX を一度起動してから、もう一度やってください。")
+
+
+def vv_stop():
+    """スタジオが起動した VOICEVOX のエンジンだけ止める（人が開いた VOICEVOX は止めない）。"""
+    global _VV_PROC
+    if _VV_PROC is not None and _VV_PROC.poll() is None:
+        _VV_PROC.terminate()
+    _VV_PROC = None
+
+
+def vv_speakers(st=None, log=print):
+    """[(スタイルの ID, "キャラクター（スタイル）")]"""
+    global _VV_SPEAKERS
+    st = st or settings()
+    if _VV_SPEAKERS is None:
+        vv_ensure(st, log)
+        _VV_SPEAKERS = [(s["id"], f"{c['name']}（{s['name']}）") for c in _vv_req(st, "/speakers")
+                        for s in c["styles"] if s.get("type", "talk") == "talk"]
+    return _VV_SPEAKERS
+
+
+def vv_name(style_id):
+    """クレジット表記用のキャラクター名（一覧をまだ読んでいなければ ID のまま）。"""
+    for i, label in _VV_SPEAKERS or []:
+        if i == int(style_id):
+            return label.split("（")[0]
+    return f"ID {style_id}"
+
+
+def vv_credits(st=None):
+    """動画に入れるクレジット（使う声のキャラクター全部）。例：VOICEVOX:青山龍星、VOICEVOX:ずんだもん"""
+    st = st or settings()
+    ids = [st.get("vvVoice")] + [sp.get("vvVoice") for sp in st.get("speakerMap") or []]
+    names = []
+    for i in ids:
+        if i not in (None, "") and vv_name(i) not in names:
+            names.append(vv_name(i))
+    return "、".join(f"VOICEVOX:{n}" for n in names)
+
+
+def _vv_one(text, sid, speed, st):
+    q = _vv_req(st, f"/audio_query?text={urllib.parse.quote(text)}&speaker={sid}", data=b"")
+    q.update({"speedScale": speed, "pitchScale": float(st.get("vvPitch") or 0), "intonationScale": float(st.get("vvIntonation") or 1),
+              "volumeScale": float(st.get("vvVolume") or 1), "outputSamplingRate": VV_SR, "outputStereo": False,
+              "prePhonemeLength": 0.05, "postPhonemeLength": 0.05})
+    return _vv_req(st, f"/synthesis?speaker={sid}", data=json.dumps(q).encode("utf-8"), raw=True)
+
+
+def vv_synth(text, sid, speed, st, log=print):
+    """VOICEVOX で1回の音声合成。戻り値：(mp3 のバイト列, 文字数)。間のタグで区切って無音をはさむ。"""
+    vv_ensure(st, log)
+    pieces = PAUSE_SPLIT_RE.split(text)          # [文, 秒, 文, 秒, 文 …]
+    with tempfile.TemporaryDirectory() as tmp:
+        files = []
+        for i, p in enumerate(pieces):
+            if i % 2:                            # 間
+                f = Path(tmp) / f"s{i:03d}.wav"
+                subprocess.run([_ff("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i", f"anullsrc=r={VV_SR}:cl=mono",
+                                "-t", f"{float(p):.3f}", "-c:a", "pcm_s16le", str(f)], check=True)
+                files.append(f)
+                continue
+            say = strip_tags(p).strip()
+            if not say.strip("。、！？!?.,… 　"):
+                continue
+            for attempt in range(3):
+                try:
+                    wav = _vv_one(say, sid, speed, st)
+                    break
+                except urllib.error.HTTPError as e:
+                    if e.code == 422 or attempt == 2:
+                        raise TTSError(f"VOICEVOX で音声を作れませんでした（{e.code}）：{say[:40]}")
+                except (urllib.error.URLError, TimeoutError, ConnectionError):
+                    if attempt == 2:
+                        raise TTSError("VOICEVOX との接続が切れました。VOICEVOX が動いているか確かめてください。")
+                    vv_ensure(st, log)
+            f = Path(tmp) / f"v{i:03d}.wav"
+            f.write_bytes(wav)
+            files.append(f)
+        if not files:
+            raise TTSError(f"読み上げる文字がありません：{text[:40]}")
+        out = Path(tmp) / "out.mp3"
+        lst = Path(tmp) / "list.txt"
+        lst.write_text("".join(f"file '{str(f).replace(chr(92), '/')}'\n" for f in files), encoding="utf-8")
+        r = subprocess.run([_ff("ffmpeg"), "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
+                            "-c:a", "libmp3lame", "-b:a", "128k", "-ar", "32000", "-ac", "1", str(out)],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            raise TTSError("VOICEVOX の音声を mp3 にできませんでした。\n" + r.stderr[-300:])
+        return out.read_bytes(), len(strip_tags(text))
 
 
 # ---- ffmpeg ----
@@ -597,6 +805,11 @@ def save_project(project_dir, name, st, items):
     return mmxp
 
 
+def made_engine(item):
+    """その音声を作ったエンジン（記録が無い古い音声は MiniMax）。"""
+    return item.get("engine") or "minimax"
+
+
 def made_text(item, audio_file=None):
     """その音声を作ったときの文章。generatedText → 文のタイミングのファイルに記録した文章 →
     作成済み（SUCCESS）ならその文章、の順（古い TTS UI の .mmxp には generatedText が無く、状態が IDLE のこともある）。"""
@@ -618,13 +831,15 @@ def status(project_dir, name, script_path):
     items = {i: it for i, it in enumerate(proj.get("items") or [], 1)}
     _, _, audio = project_paths(project_dir, name)
     readings, entries = load_readings(project_dir, name), load_dict()
+    st = settings()
     out = []
     for k, it in enumerate(items_from_script(script_path), 1):
         old = items.get(k) or {}
         f = audio / f"{name}_{k:03d}.mp3"
         say, how, stale = tts_text(it, readings, entries)
-        done = f.exists() and made_text(old, f) == say
-        out.append({"n": it["n"], "index": k, "kind": it["kind"], "text": it["text"], "say": say, "readingFrom": how,
+        other = f.exists() and made_engine(old) != engine(st)
+        done = f.exists() and made_text(old, f) == say and not other
+        out.append({"engineChanged": other, "n": it["n"], "index": k, "kind": it["kind"], "text": it["text"], "say": say, "readingFrom": how,
                     "staleReading": stale,
                     "chars": len(strip_tags(say)), "done": done,
                     "changed": f.exists() and not done, "audio": str(f) if f.exists() else None,
@@ -639,13 +854,15 @@ def audio_state(project_dir, name, script_path):
     _, _, audio = project_paths(project_dir, name)
     readings, entries = load_readings(project_dir, name), load_dict()
     changed, missing = [], []
+    eng = engine(settings())
     for k, it in enumerate(items_from_script(script_path), 1):
         if it["kind"] == "silent":
             continue
         f = audio / f"{name}_{k:03d}.mp3"
         if not f.exists():
             missing.append(it["n"])
-        elif made_text(items.get(k) or {}, f) != tts_text(it, readings, entries)[0]:
+        elif (made_text(items.get(k) or {}, f) != tts_text(it, readings, entries)[0]
+              or made_engine(items.get(k) or {}) != eng):
             changed.append(it["n"])
     return {"changed": changed, "missing": missing}
 
@@ -668,7 +885,12 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
         src.append(dict(it, text=say, display=it["text"]))
     items, total_chars, made = [], 0, 0
     todo = [it for it in src if it["kind"] != "silent"]
-    log(f"[音声] {name}：{len(src)}枚（{st['model']}・声 {_voice(st)[0]}・速さ {st['speed']}）")
+    if engine(st) == "voicevox":
+        vv_speakers(st, log)                          # エンジンの起動と、声の名前（ログ・クレジット用）
+        log(f"[音声] {name}：{len(src)}枚（VOICEVOX・声 {vv_name(st['vvVoice'])}・速さ {st['vvSpeed']}）")
+        log(f"    動画のどこかに、クレジット「{vv_credits(st)}」を入れてください（VOICEVOX の決まり）")
+    else:
+        log(f"[音声] {name}：{len(src)}枚（{st['model']}・声 {_voice(st)[0]}・速さ {st['speed']}）")
     for k, it in enumerate(src, 1):
         old = olds[k - 1] if k - 1 < len(olds) else {}
         f = audio / f"{name}_{k:03d}.mp3"
@@ -676,11 +898,12 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
         rec = {"id": old.get("id") or str(uuid.uuid4()), "title": f"スライド{it['n']}", "text": it["text"],
                "enabled": True, "charCount": len(strip_tags(it["text"])), "status": old.get("status", "IDLE"),
                "error": None, "fileName": f.name, "outputPath": rel,
-               "generatedAt": old.get("generatedAt"), "generatedText": made_text(old, f)}
+               "generatedAt": old.get("generatedAt"), "generatedText": made_text(old, f), "engine": made_engine(old)}
         if only is not None:          # 選んだスライドは必ず作り直す
             need = it["kind"] != "silent" and it["n"] in only
         else:
-            need = it["kind"] != "silent" and (force or not f.exists() or made_text(old, f) != it["text"])
+            need = it["kind"] != "silent" and (force or not f.exists() or made_text(old, f) != it["text"]
+                                               or made_engine(old) != engine(st))
         if need:
             log(f"    スライド{it['n']}（{'対話' if it['kind'] == 'dialogue' else 'ナレーション'}）を作っています …")
             try:
@@ -696,7 +919,7 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
             total_chars += c
             made += 1
             rec.update({"status": "SUCCESS", "generatedAt": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-                        "generatedText": it["text"]})
+                        "generatedText": it["text"], "engine": engine(st)})
             log(f"      → {duration(f):.1f}秒・{c}文字")
         elif it["kind"] == "silent":
             rec.update({"status": "OK", "generatedText": it["text"]})

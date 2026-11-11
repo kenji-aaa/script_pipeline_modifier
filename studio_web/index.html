@@ -131,14 +131,26 @@
             <summary class="note">声と間の設定</summary>
             <p class="note" id="ttsWhere"></p>
             <div class="form-grid" style="margin-top:10px">
-              <label>モデル</label><select id="ttsModel"></select>
-              <label>ナレーターの声</label><div class="row" style="margin:0"><select id="ttsVoice"></select>
+              <label>音声エンジン</label><div class="row" style="margin:0">
+                <label class="chk" style="color:var(--ink)"><input type="radio" name="ttsEngine" value="minimax"> MiniMax（有料・キーが必要）</label>
+                <label class="chk" style="color:var(--ink)"><input type="radio" name="ttsEngine" value="voicevox"> VOICEVOX（無料・このパソコンの VOICEVOX）</label></div>
+              <label data-eng="minimax">モデル</label><select id="ttsModel" data-eng="minimax"></select>
+              <label data-eng="minimax">ナレーターの声</label><div class="row" style="margin:0" data-eng="minimax"><select id="ttsVoice"></select>
                 <input id="ttsVoiceCustom" placeholder="声の ID（カスタム）" style="flex:1"></div>
-              <label>速さ・音量・高さ</label><div class="row" style="margin:0">
+              <label data-eng="minimax">速さ・音量・高さ</label><div class="row" style="margin:0" data-eng="minimax">
                 <span class="note">速さ</span><input type="number" id="ttsSpeed" step="0.05" min="0.5" max="2" style="width:70px">
                 <span class="note">音量</span><input type="number" id="ttsVol" step="0.1" min="0" max="2" style="width:70px">
                 <span class="note">高さ</span><input type="number" id="ttsPitch" step="1" min="-12" max="12" style="width:70px"></div>
-              <label>感情</label><select id="ttsEmotion"></select>
+              <label data-eng="minimax">感情</label><select id="ttsEmotion" data-eng="minimax"></select>
+              <label data-eng="voicevox">ナレーターの声</label><div class="row" style="margin:0" data-eng="voicevox">
+                <select id="vvVoice" style="min-width:220px"></select><button class="ghost small" id="vvTry" type="button">▶ 試聴</button>
+                <span class="note" id="vvState"></span></div>
+              <label data-eng="voicevox">速さ・抑揚・高さ</label><div class="row" style="margin:0" data-eng="voicevox">
+                <span class="note">速さ</span><input type="number" id="vvSpeed" step="0.05" min="0.5" max="2" style="width:70px">
+                <span class="note">抑揚</span><input type="number" id="vvIntonation" step="0.1" min="0" max="2" style="width:70px">
+                <span class="note">高さ</span><input type="number" id="vvPitch" step="0.01" min="-0.15" max="0.15" style="width:70px">
+                <span class="note">音量</span><input type="number" id="vvVolume" step="0.1" min="0" max="2" style="width:70px"></div>
+              <label data-eng="voicevox">クレジット</label><p class="note" data-eng="voicevox" id="vvCredit" style="margin:0"></p>
               <label>文分割生成</label><label class="chk" style="color:var(--ink)"><input type="checkbox" id="ttsSplit">
                 文ごとに分けて作る（文に合わせた登場に必要。オフだとスライド1枚を1回で作る）</label>
               <label>読みの確認</label><label class="chk" style="color:var(--ink)"><input type="checkbox" id="ttsAutoReadCheck">
