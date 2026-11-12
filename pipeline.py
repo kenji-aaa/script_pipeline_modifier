@@ -429,9 +429,30 @@ def _plain(t):
     return _PLAIN_RE.sub("", t)
 
 
+NO_READ = "[読まない]"        # 画面に出すだけで読み上げないスライドの印（tts.NO_READ と同じ）
+
+
 def _body_text(script):
-    """台本から、読み上げる文だけ（「スライドN」の行を除く）。"""
-    return "\n".join(l for l in script.splitlines() if not re.match(r"^スライド\s*\d+\s*$", l.strip()))
+    """台本から、読み上げる文だけ（「スライドN」の行と、読まないスライドを除く）。"""
+    order, blocks = split_slides(script)
+    out = []
+    for n in order:
+        lines = blocks[n].split("\n")[1:]
+        if any(l.strip() == NO_READ for l in lines):
+            continue
+        out += lines
+    return "\n".join(out)
+
+
+def _tidy_title(script):
+    """スライド1（タイトル）の行の、続いた空白を1つにする（「講座　 ケーキ屋」→「講座　ケーキ屋」）。"""
+    order, blocks = split_slides(script)
+    if not order:
+        return script
+    first = blocks[order[0]]
+    lines = first.split("\n")
+    fixed = "\n".join([lines[0]] + [re.sub(r"[ \u3000]{2,}", "\u3000", l).strip() for l in lines[1:]])
+    return script.replace(first, fixed, 1)
 
 
 def faithful_diff(source, script):
@@ -490,10 +511,14 @@ def run_pipeline_faithful(infile, conn, log=print):
     else:
         log("    ✓ 原稿の言葉のまま区切れました（句読点・記号のほかは同じです）")
     (workdir / "09_忠実_原稿との違い.txt").write_text("\n".join(report) or "違いなし", encoding="utf-8")
+    text = _tidy_title(text)
     check_stray(text, log)
     final = infile.parent / f"{infile.stem}_{FINAL_DIR}.txt"
     final.write_text(text.strip() + "\n", encoding="utf-8")
-    order = split_slides(text)[0]
+    order, blocks = split_slides(text)
+    quiet = [n for n in order if NO_READ in blocks[n].split("\n")]
+    if quiet:
+        log(f"    章のスライドを {len(quiet)}枚 足しました（スライド{'・'.join(map(str, quiet))}。画面に出すだけで読み上げません）")
     log(f"✅ 完成台本（忠実モード・{len(order)}枚）: {final}")
     return final
 

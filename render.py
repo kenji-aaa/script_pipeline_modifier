@@ -164,6 +164,7 @@ body{font-family:var(--font);color:var(--ink)}
 .title-page{background:linear-gradient(135deg,var(--titleBg1) 0%,var(--titleBg2) 52%,var(--titleBg3) 100%)}
 .title-page .frame{justify-content:center}
 .title-page h1{margin:0;font-size:88px;line-height:1.3;font-weight:700;max-width:1400px}
+h1,h2,h3,.kicker,.subtitle{word-break:auto-phrase}
 .title-page h1.tight{font-size:76px}
 .title-page .subtitle{margin:30px 0 0;font-size:38px;line-height:1.5;color:var(--muted);font-weight:600}
 .title-page .subtitle.tight{font-size:33px}
@@ -345,6 +346,14 @@ def assign_delays(plan):
 
 
 # ---- 描画 ------------------------------------------------------------------
+
+def title_lines(t):
+    """タイトルの文字。間に空白があれば、そこで改行する（「講座名　テーマ」のような長いタイトルが、言葉の途中で折れないように）。"""
+    parts = [x for x in re.split(r"[ 　]+", (t or "").strip()) if x]
+    if len(parts) > 1 and all(len(x) >= 3 for x in parts):
+        return "<br>".join(esc(x) for x in parts)
+    return esc((t or "").strip())
+
 
 def esc(s):
     return html.escape(s or "", quote=False)
@@ -676,7 +685,7 @@ def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side=
             out.append('<div class="title-text panel">' if dyn else '<div class="title-text">')
         if kicker:
             out.append(f'<p class="kicker"{A("kicker")}>{esc(kicker)}</p>')
-        out.append(f'<h1{tight(sl["title"], 26)}{A("title")}>{esc(sl["title"])}</h1>')
+        out.append(f'<h1{tight(sl["title"], 26)}{A("title")}>{title_lines(sl["title"])}</h1>')
         if sl.get("subtitle"):
             out.append(f'<p{tight_cls(sl["subtitle"], 40, "subtitle")}{A("subtitle")}>{esc(sl["subtitle"])}</p>')
         out.append(f'<div class="accent-bar"{A("bar")}></div>')

@@ -181,6 +181,9 @@ def strip_tags(t):
     return TAG_RE.sub("", t)
 
 
+NO_READ = "[読まない]"       # この行のあるスライドは、音声を作らない（画面に出すだけ。無音で数秒）
+
+
 def items_from_script(script_path):
     """完成台本をスライドごとの読み上げ文にする（タイトル・章扉もそのまま読む）。[{n, text, kind}]"""
     text = P.read_input(script_path)
@@ -188,7 +191,11 @@ def items_from_script(script_path):
     out = []
     for n in order:
         lines = [l.strip() for l in blocks[n].split("\n")[1:] if l.strip()]
-        lines = [l for l in lines if not re.match(r"^（.*）$", l)]
+        quiet = NO_READ in lines                   # 読まないスライド（忠実モードで足した章扉など）：画面に出すだけ
+        lines = [l for l in lines if not re.match(r"^（.*）$", l) and l != NO_READ]
+        if quiet:
+            out.append({"n": n, "text": "\n".join(lines), "kind": "silent"})
+            continue
         if len(lines) > 1 and "。" not in "".join(lines) and lines[0] != "[対話]" and "<#" not in "".join(lines):
             # タイトル・章扉（「。」の無い複数行）：行の間に0.5秒の間を入れて読む（KJ が TTS UI で入れていた形）
             body = (TITLE_PAUSE + "\n").join(lines)

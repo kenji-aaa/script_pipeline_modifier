@@ -96,7 +96,7 @@ def parse_script(script_text):
         raise SlideError("完成台本から「スライドN」が見つかりませんでした。")
     slides = []
     for idx, n in enumerate(order):
-        body_lines = blocks[n].split("\n")[1:]           # 先頭の「スライドN」を除く
+        body_lines = [l for l in blocks[n].split("\n")[1:] if l.strip() != "[読まない]"]   # 「スライドN」と、読まない印を除く
         lines = [l.strip() for l in body_lines if l.strip()]
         body = "\n".join(body_lines).strip()
         info = {"n": n, "fixed": None, "sentences": [], "lines": lines}
