@@ -1079,8 +1079,24 @@ function enableEditing(stageEl, pages, scale, onChange) {
       notifyChange();
     }
   };
+  // スライド自体（deck）の「→・スペースで次のスライド」は、ここでは使わせない：
+  // 文字の編集中に押すと勝手にページが変わり、しかも html2video はそれを知らないので
+  // 「表示は次のスライドなのにページ番号は1のまま」になってしまう。
+  const DECK_KEYS = new Set(['ArrowLeft', 'ArrowRight', ' ', 'Spacebar', 'PageUp', 'PageDown']);
   doc.addEventListener('keydown', (e) => {
-    if (textEditingEl || isOwnUi(e.target)) return; // テキスト編集中・フォントサイズ欄入力中は通常の編集操作に任せる
+    if (textEditingEl || isOwnUi(e.target)) {      // テキスト編集中・フォントサイズ欄入力中は通常の編集操作に任せる
+      if (DECK_KEYS.has(e.key)) e.stopPropagation();   // カーソル移動・空白の入力はそのまま。スライドの送りだけ止める
+      return;
+    }
+    if (!selected && DECK_KEYS.has(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      // 何も選んでいないとき：← → は html2video のページ送り（ページ番号も一緒に変わる）
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') goToSlide((state?.slideIndex ?? 0) + 1);
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') goToSlide((state?.slideIndex ?? 0) - 1);
+      return;
+    }
+    if (DECK_KEYS.has(e.key)) e.stopPropagation();   // 動かせない要素を選んでいるときも、スライドは送らない
 
     const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (selected && !isProtected(selected) && arrows[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
