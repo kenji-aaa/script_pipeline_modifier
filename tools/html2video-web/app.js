@@ -317,6 +317,8 @@ function restoreStyle(el, snap) {
 // Ctrl+Z(元に戻す)/Ctrl+Y・Ctrl+Shift+Z(やり直す)に対応。
 function enableEditing(stageEl, pages, scale, onChange) {
   const notifyChange = () => { try { onChange?.(); } catch (e) { console.warn(e); } };
+  // 文字を打っている途中も保存の合図を出す（編集を終える前に画面が落ちても、打った分が残るように）
+  stageEl.contentDocument.addEventListener('input', () => { if (textEditingEl) notifyChange(); });
   const doc = stageEl.contentDocument;
   // プレビューはiframe全体をCSS transform: scale(...)で縮小表示しているため、編集用UIを
   // iframe内部のpx指定のままにすると画面上では scale 倍(だいたい0.4〜0.5倍)に縮んで見えてしまう。
@@ -1246,6 +1248,56 @@ const AUTOSAVE_KEY = 'html2video:autosave';
 // (スタジオが毎回その動画のスライドを読み込むので、前回の履歴は邪魔になる)
 const IN_STUDIO = new URLSearchParams(location.search).has('studio');
 if (IN_STUDIO) document.body.classList.add('in-studio');
+// スタジオの中では、読み込んだスライドのHTMLごとに直した内容を残す（画面が落ちても「続きから直す」で戻せる）。
+// 読み込んだだけでは保存しない（前回の直しを、直していない状態で上書きしないため）。
+// スライドのHTMLは画像込みで数MBあるので、localStorage（5MBほど）ではなく IndexedDB に入れる。
+const STUDIO_KEEP = 10;      // 残しておくスライドの数（古いものから消す）
+let studioKey = '';          // 今のスライドのHTMLの保存場所
+let studioDirty = false;     // このスライドを実際に直したか
+let studioTimer = 0;
+function hashText(t) {
+  let h = 0x811c9dc5, g = 0x01000193;
+  for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h = Math.imul(h ^ c, 0x01000193); g = Math.imul(g ^ c, 0x5bd1e995); }
+  return (h >>> 0).toString(36) + (g >>> 0).toString(36) + '_' + t.length.toString(36);
+}
+let studioDbP = null;
+function studioDb() {
+  if (!studioDbP) studioDbP = new Promise((res, rej) => {
+    const r = indexedDB.open('html2video-studio', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('edits');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return studioDbP;
+}
+async function studioDo(mode, fn) {
+  const db = await studioDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction('edits', mode), st = tx.objectStore('edits');
+    let out;
+    const r = fn(st);
+    if (r) r.onsuccess = () => { out = r.result; };
+    tx.oncomplete = () => res(out);
+    tx.onerror = tx.onabort = () => rej(tx.error);
+  });
+}
+const studioGet = (k) => studioDo('readonly', (st) => st.get(k));
+const studioDel = (k) => studioDo('readwrite', (st) => st.delete(k));
+// 保存して、古いスライドの分を消す（何を残すかは、小さな一覧を localStorage に持つ）
+async function studioPut(k, payload) {
+  await studioDo('readwrite', (st) => st.put(payload, k));
+  let list = {};
+  try { list = JSON.parse(localStorage.getItem('html2video:studioList') || '{}'); } catch (e) {}
+  list[k] = payload.savedAt;
+  const old = Object.keys(list).sort((a, b) => list[b] - list[a]).slice(STUDIO_KEEP);
+  for (const o of old) { delete list[o]; await studioDel(o).catch(() => {}); }
+  try { localStorage.setItem('html2video:studioList', JSON.stringify(list)); } catch (e) {}
+}
+function markEdited() {
+  if (!IN_STUDIO || studioDirty) return;
+  studioDirty = true;
+  document.getElementById('restoreBanner').style.display = 'none';   // 直し始めた：前回の直しは使わない
+}
 const SETTINGS_IDS = ['fps', 'width', 'height', 'hold', 'sequentialGap', 'animBuffer', 'pageSelector', 'slideCount', 'durations',
   'transitionType', 'transitionDir', 'transitionSec'];
 
@@ -1268,7 +1320,24 @@ function readSettingsForSave() {
 }
 
 function saveAutosave() {
-  if (!state || IN_STUDIO) return;
+  if (!state) return;
+  if (IN_STUDIO) {
+    if (!studioKey || !studioDirty) return;
+    clearTimeout(studioTimer);              // 打つたびに数MBを写さないよう、手が止まってから保存する
+    const key = studioKey;
+    studioTimer = setTimeout(() => {
+      if (!state || key !== studioKey) return;
+      studioPut(key, {
+        fileName: state.fileName,
+        editedHtml: getCleanHtml(state.doc),
+        slideIndex: state.slideIndex,
+        slideTransitions: state.slideTransitions,
+        settings: readSettingsForSave(),
+        savedAt: Date.now(),
+      }).catch((err) => console.warn('studio autosave failed', err));
+    }, 600);
+    return;
+  }
   try {
     const payload = {
       fileName: state.fileName,
@@ -1283,6 +1352,40 @@ function saveAutosave() {
   } catch (err) {
     console.warn('autosave failed', err);
   }
+}
+
+// スタジオの中：同じスライドを前回直した内容が残っていれば、続きから直すか聞く
+async function offerStudioRestore(rawHtml, fileName) {
+  const banner = document.getElementById('restoreBanner');
+  banner.style.display = 'none';
+  const key = studioKey;
+  let saved = null;
+  try { saved = await studioGet(key); } catch (e) {}
+  if (!saved || !saved.editedHtml || key !== studioKey || studioDirty) return;   // 調べている間に直し始めた・別のスライドに替えた
+  const when = new Date(saved.savedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  document.getElementById('restoreBannerLabel').textContent =
+    `このスライドを前回直した内容（${when}）が残っています。続きから直しますか？（このまま直し始めると、前回の直しは消えます）`;
+  const yes = document.getElementById('restoreBannerYes'), no = document.getElementById('restoreBannerNo');
+  yes.textContent = '続きから直す';
+  no.textContent = '最初から';
+  yes.onclick = async () => {
+    banner.style.display = 'none';
+    for (const id of ['transitionType', 'transitionDir', 'transitionSec']) {
+      const el = document.getElementById(id);
+      if (saved.settings && id in saved.settings && el) {
+        el.value = saved.settings[id];
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    await setupFromHtml(rawHtml, fileName, { domHtml: saved.editedHtml, restoreSlideIndex: saved.slideIndex, restoreTransitions: saved.slideTransitions });
+    log('前回の直しを戻しました。');
+  };
+  no.onclick = () => {
+    banner.style.display = 'none';
+    studioDel(key).catch(() => {});
+  };
+  banner.style.display = 'flex';
 }
 
 function loadAutosave() {
@@ -1416,6 +1519,7 @@ function onSlideTransitionChange() {
   const dir = slideTransDir.value;
   if (type === 'inherit' && dir === 'inherit') delete state.slideTransitions[state.slideIndex];
   else state.slideTransitions[state.slideIndex] = { type, dir };
+  markEdited();
   saveAutosave();
 }
 slideTransType.addEventListener('change', onSlideTransitionChange);
@@ -1543,6 +1647,11 @@ async function setupFromHtml(rawHtml, fileName, { domHtml, restoreSlideIndex, re
   logEl.textContent = '';
   state = null;
   editHint.style.display = 'none';
+  if (IN_STUDIO) {
+    studioKey = hashText(rawHtml);
+    studioDirty = !!domHtml;      // 前回の直しを戻したときは、そのまま保存を続ける
+    document.getElementById('restoreBanner').style.display = 'none';
+  }
 
   try {
     log('HTML読み込み完了。ステージに展開中...');
@@ -1558,7 +1667,7 @@ async function setupFromHtml(rawHtml, fileName, { domHtml, restoreSlideIndex, re
 
     const scale = fitStagePreview(stageEl, width, height);
     const animBuffer = parseFloat(document.getElementById('animBuffer').value) || 0.7;
-    const editing = enableEditing(stageEl, pages, scale, () => saveAutosave());
+    const editing = enableEditing(stageEl, pages, scale, () => { markEdited(); saveAutosave(); });
     editHint.style.display = 'block';
     slideNav.style.display = 'flex';
     transitionNav.style.display = 'flex';
@@ -1567,6 +1676,7 @@ async function setupFromHtml(rawHtml, fileName, { domHtml, restoreSlideIndex, re
     state = { html: rawHtml, fileName, pages, activationClasses, stageEl, doc, editing, width, height, animBuffer, slideIndex: 0, slideTransitions: restoreTransitions || [] };
     goToSlide(restoreSlideIndex || 0);
     saveAutosave();
+    if (IN_STUDIO && !domHtml) offerStudioRestore(rawHtml, fileName);
   } catch (err) {
     console.error(err);
     log('エラー: ' + (err && err.message ? err.message : String(err)));

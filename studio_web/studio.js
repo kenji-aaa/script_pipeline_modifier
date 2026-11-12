@@ -2837,7 +2837,7 @@ function loadSkit(force) {
     hookSkitExport(win, d);
   });
 }
-$("btnH2V").onclick = () => { if (confirm("html2video を開き直して読み込み直します。編集中の内容は消えます。よろしいですか？")) loadH2V(true); };
+$("btnH2V").onclick = () => { if (confirm("html2video を開き直して読み込み直します。直した内容は、開き直したあとに出る「続きから直す」で戻せます。よろしいですか？")) loadH2V(true); };
 $("btnSkit").onclick = () => { if (confirm("SkitScope を開き直して読み込み直します。編集中の内容は消えます。よろしいですか？")) loadSkit(true); };
 function resetTools() {
   for (const f of ["frH2V", "frSkit"]) { $(f).onload = null; $(f).src = "about:blank"; }
