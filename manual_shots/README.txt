@@ -9,6 +9,7 @@
    python shots_voice.py          … g04b（音声エンジンを VOICEVOX にしたところ。VOICEVOX が入っていること）
    python shots_images.py         … g05c（スライドの画像を差し替える画面）
    python shots_faithful.py       … g03b（台本作成の忠実モード）
+   python shots_volume.py <動画フォルダ>  … 09_bgm（字幕調整の音・BGM。新しい版で書き出した動画のあるフォルダを指定。shots_subtitle.py の後に）
 
 ・画面はメンバーの表示（料金を出さない）で撮る。設定ファイル・メンバー登録は変えない
 ・保存・書き出し・費用のかかるボタンは押さない（確認の窓はすべて「いいえ」）

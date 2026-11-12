@@ -48,7 +48,7 @@
         <div class="te-tabs" role="tablist">
           <button role="tab" data-tetab="list" class="on" aria-selected="true">字幕の文字・時間</button>
           <button role="tab" data-tetab="style" aria-selected="false">見た目（フォント・色）</button>
-          <button role="tab" data-tetab="bgm" aria-selected="false">BGM</button>
+          <button role="tab" data-tetab="bgm" aria-selected="false">音・BGM</button>
         </div>
         <div class="te-pane" data-pane="list">
           <div class="te-panel te-shift">
@@ -78,9 +78,16 @@
         </div>
         <div class="te-pane" data-pane="bgm" hidden>
           <div class="te-panel" id="teBgm">
-            <h4>BGM（この動画の音）</h4>
+            <h4>音量（この動画の音）</h4>
+            <div class="te-vol">
+              <label><span>声<small>ナレーション・対話</small></span><input type="range" id="teVolVoice" min="-12" max="12" step="0.5"><b id="teVolVoiceV"></b></label>
+              <label><span>BGM</span><input type="range" id="teVolBgm" min="-24" max="12" step="0.5"><b id="teVolBgmV"></b></label>
+              <div class="row"><button class="ghost small" id="teVolReset">今の動画の音量に戻す</button></div>
+              <p class="note" id="teVolNote"></p>
+            </div>
+            <h4>BGM</h4>
             <label><input type="checkbox" id="teBgmOn"> 章ごとに BGM を付ける</label>
-            <label data-bgmonly>声より <input type="number" id="teBgmGain" min="0" step="1" style="width:64px"> dB 小さく</label>
+            <label hidden>声より <input type="number" id="teBgmGain" min="0" step="1" style="width:64px"> dB 小さく</label>
             <div id="teBgmList" data-bgmonly style="width:100%"></div>
             <div class="te-bgmnow" id="teBgmNow"></div>
             <p class="note" data-bgmonly>「▶ 試聴」で選んでいる曲を頭から聞けます（もう一度押すと止まります）。動画を再生すると止まります。</p>
@@ -168,6 +175,7 @@
     video.removeAttribute("src");
     video.load();
     stopBgmPreview();
+    mixTeardown();
     el.hidden = true;
     document.body.style.overflow = "";
     TE.dirty = false;
@@ -202,6 +210,8 @@
     renderCap();
     showInfo();
     requestAnimationFrame(layoutTl);
+    mixSetup(it);
+    volInit();
   }
 
   // ---- 再生 ----
@@ -941,6 +951,7 @@
   async function syncBgmFromFinish() {
     q("teBgmOn").checked = $("finBgm").checked;
     q("teBgmGain").value = $("finBgmGain").value;
+    volInit();
     if ($("finBgm").checked) {
       q("teBgmList").innerHTML = `<span class="note">章の区切りを調べています…</span>`;
       await loadBgmPlan();
@@ -988,6 +999,111 @@
       ? `いまの動画：${now}。設定を変えたので、書き出しは動画の組み立てからやり直します（数分）`
       : `いまの動画：${now}。このまま書き出せます（約1分）`;
   }
+
+  // ---- 音量（声・BGM）：今の動画を 0 にして、上げ下げ（dB）。書き出すとき、仕上げの設定に直して作り直す ----
+  // 仕上げの音の決め方：声 = 元の音 + 「声の大きさ」、BGM = 声より「below」dB 小さく。
+  // ここでは声と BGM を別々に上げ下げできるようにする：声 +dv、BGM +db → 声の大きさ +dv、below + dv − db
+  const VOL = { base: null, dv: 0, db: 0 };
+  const dbText = (v) => (v > 0 ? `+${v}` : v < 0 ? `${v}` : "±0") + " dB";
+  function volBase() {
+    const rec = TE.item && TE.item.mix;
+    const num = (v, d) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : d);
+    return {
+      nar: rec && rec.narrationGain != null ? Number(rec.narrationGain) : num($("finNarGain").value, ST.narrationGain),
+      below: rec && rec.bgm && rec.bgm.below != null ? Number(rec.bgm.below) : num($("finBgmGain").value, ST.bgmBelow),
+      bgm: rec ? !!rec.bgm : null,          // 今の動画に BGM が入っているか（記録が無ければ分からない）
+    };
+  }
+  function volInit() {                       // 仕上げの設定から、つまみの位置を出す（今の動画のままなら 0・0）
+    if (!TE.item) return;
+    VOL.base = volBase();
+    const num = (v, d) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : d);
+    VOL.dv = Math.round((num($("finNarGain").value, VOL.base.nar) - VOL.base.nar) * 2) / 2;
+    VOL.db = Math.round((VOL.dv - (num($("finBgmGain").value, VOL.base.below) - VOL.base.below)) * 2) / 2;
+    q("teVolVoice").value = VOL.dv;
+    q("teVolBgm").value = VOL.db;
+    volShow();
+  }
+  function volShow() {
+    q("teVolVoiceV").textContent = dbText(VOL.dv);
+    q("teVolBgmV").textContent = dbText(VOL.db);
+    const it = TE.item;
+    const notes = [];
+    if (!it || !it.video) notes.push("動画を書き出すと、ここで音量を聞き比べられます。");
+    else if (!it.stems) notes.push("この動画は前の版で書き出したので、動かしても今は聞き比べられません（書き出すと音量が変わります。次からは、動かしながら聞けます）。");
+    else notes.push("再生しながら動かすと、その音量で聞けます。書き出すと、この音量で作り直します。");
+    if (it && it.stems && !it.stems.bgm && q("teBgmOn").checked) notes.push("今の動画には BGM が入っていないので、BGM の音量は書き出してから確かめてください。");
+    q("teVolNote").textContent = notes.join("");
+    mixGain();
+  }
+  function volChanged() {
+    const b = VOL.base || volBase();
+    let below = b.below + VOL.dv - VOL.db;
+    if (below < 0) {                         // BGM は声より大きくできない（仕上げの決まり）
+      VOL.db = Math.round((b.below + VOL.dv) * 2) / 2;
+      q("teVolBgm").value = VOL.db;
+      below = 0;
+      toast("BGM は声より大きくできません。");
+    }
+    $("finNarGain").value = String(Math.round((b.nar + VOL.dv) * 10) / 10);
+    $("finBgmGain").value = q("teBgmGain").value = String(Math.round(below * 10) / 10);
+    TE.bgmTouched = true;
+    volShow();
+    renderBgmNow();
+  }
+  q("teVolVoice").addEventListener("input", () => { VOL.dv = Number(q("teVolVoice").value); volChanged(); });
+  q("teVolBgm").addEventListener("input", () => { VOL.db = Number(q("teVolBgm").value); volChanged(); });
+  q("teVolReset").onclick = () => { VOL.dv = VOL.db = 0; q("teVolVoice").value = q("teVolBgm").value = 0; volChanged(); };
+
+  // ---- 聞き比べ：声だけ・BGM だけの音を、動画に合わせて鳴らす（動画の音は消す） ----
+  const MIX = { ctx: null, voice: null, bgm: null, gv: null, gb: null, using: false };
+  function mixTeardown() {
+    for (const a of [MIX.voice, MIX.bgm]) if (a) { a.pause(); a.removeAttribute("src"); a.load(); }
+    MIX.voice = MIX.bgm = MIX.gv = MIX.gb = null;
+    MIX.using = false;
+    video.muted = false;
+  }
+  function mixSetup(it) {
+    mixTeardown();
+    if (!it || !it.video || !it.stems) return;
+    try {
+      MIX.ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+      const mk = (path) => {
+        const a = new Audio(fileUrl(path, Math.round(it.videoMtime || 0)));
+        a.preload = "auto";
+        const src = MIX.ctx.createMediaElementSource(a), g = MIX.ctx.createGain();
+        src.connect(g).connect(MIX.ctx.destination);
+        return [a, g];
+      };
+      [MIX.voice, MIX.gv] = mk(it.stems.voice);
+      if (it.stems.bgm) [MIX.bgm, MIX.gb] = mk(it.stems.bgm);
+    } catch (e) { mixTeardown(); }
+  }
+  const mixAudios = () => [MIX.voice, MIX.bgm].filter(Boolean);
+  function mixGain() {                       // つまみを動かした：0・0 なら動画の音のまま、動かしたら分けた音で鳴らす
+    if (!MIX.voice) return;
+    const want = VOL.dv !== 0 || VOL.db !== 0;
+    MIX.gv.gain.value = Math.pow(10, VOL.dv / 20);
+    if (MIX.gb) MIX.gb.gain.value = Math.pow(10, VOL.db / 20);
+    if (want === MIX.using) return;
+    MIX.using = want;
+    video.muted = want;
+    if (want) mixSync(true); else mixAudios().forEach((a) => a.pause());
+  }
+  function mixSync(start) {
+    if (!MIX.using) return;
+    for (const a of mixAudios()) {
+      a.playbackRate = video.playbackRate;
+      if (Math.abs(a.currentTime - video.currentTime) > 0.12) a.currentTime = video.currentTime;
+      if (!video.paused && (a.paused || start)) { MIX.ctx.resume(); a.play().catch(() => {}); }
+      if (video.paused) a.pause();
+    }
+  }
+  video.addEventListener("play", () => mixSync(true));
+  video.addEventListener("pause", () => mixAudios().forEach((a) => a.pause()));
+  video.addEventListener("seeked", () => mixSync(false));
+  video.addEventListener("ratechange", () => mixSync(false));
+  video.addEventListener("timeupdate", () => mixSync(false));
   q("teBgmOn").addEventListener("change", async () => {
     const on = q("teBgmOn").checked;
     TE.bgmTouched = true;

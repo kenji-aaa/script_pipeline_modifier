@@ -1230,9 +1230,27 @@ def dip_filters(dips):
     return ",".join(v), ",".join(a)
 
 
+def stem_paths(mp4):
+    """字幕調整で音量を聞き比べるための、声だけ・BGM だけの音（「.」始まりの隠しファイル。MP4 と同じフォルダ）。"""
+    mp4 = Path(mp4)
+    return mp4.with_name(f".{mp4.stem}.声.m4a"), mp4.with_name(f".{mp4.stem}.BGM.m4a")
+
+
+def stems(mp4):
+    """その MP4 といっしょに作った、声だけ・BGM だけの音。{"voice": パス, "bgm": パス or None}（無ければ None）"""
+    mp4 = Path(mp4)
+    voice, bgm = stem_paths(mp4)
+    if not mp4.exists() or not voice.exists() or abs(voice.stat().st_mtime - mp4.stat().st_mtime) > 300:
+        return None                                    # 前の版で書き出した MP4、または MP4 だけ作り直した
+    ok_bgm = bgm.exists() and abs(bgm.stat().st_mtime - mp4.stat().st_mtime) <= 300
+    return {"voice": str(voice), "bgm": str(bgm) if ok_bgm else None}
+
+
 def assemble_mp4(plan, out, telop_entries=None, log=print):
-    """並びどおりに1本の MP4 にする。telop_entries（完成の時間軸）を渡すと焼き込む。"""
+    """並びどおりに1本の MP4 にする。telop_entries（完成の時間軸）を渡すと焼き込む。
+    テロップなし（字幕調整で使う MP4）のときは、声だけ・BGM だけの音も一緒に書き出す（音量の聞き比べ用）。"""
     ffmpeg = _tool("ffmpeg")
+    with_stems = not telop_entries
     fps = plan["fps"]
     inputs = [plan["slidesVideo"], plan["narration"]]
     graph, cat = [], []
@@ -1262,18 +1280,30 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
     dip_v, dip_a = dip_filters(dips)
     if dips:
         log(f"    対話パートの前後を暗転でつなぎます（{len(dips)}か所・{DIALOGUE_DIP_SEC:g}秒）")
-        graph.append(f"[ac00]{dip_a}[ac0]")
+        graph.append(f"[ac00]{dip_a}[ac0x]")
     else:
-        graph.append("[ac00]anull[ac0]")
+        graph.append("[ac00]anull[ac0x]")
+    if with_stems:                                              # 声だけの音（音量の聞き比べ用）
+        graph.append("[ac0x]asplit=2[ac0][vstem]")
+    else:
+        graph.append("[ac0x]anull[ac0]")
+    bgm_stem = with_stems and bool(plan.get("bgm"))
     if plan.get("bgm"):                                         # BGM を、その区切りの時刻から混ぜる
-        mix = ["[ac0]"]
+        mix, only = ["[ac0]"], []
         for k, b in enumerate(plan["bgm"]):
             inputs.append(b["src"])
             i = len(inputs) - 1
             ms = int(round(b["at"] * 1000))
-            graph.append(f"[{i}:a]{norm_a},adelay={ms}|{ms}[bg{k}]")
+            if bgm_stem:
+                graph.append(f"[{i}:a]{norm_a},adelay={ms}|{ms},asplit=2[bg{k}][bs{k}]")
+                only.append(f"[bs{k}]")
+            else:
+                graph.append(f"[{i}:a]{norm_a},adelay={ms}|{ms}[bg{k}]")
             mix.append(f"[bg{k}]")
         graph.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0[ac]")
+        if bgm_stem:                                            # BGM だけの音（長さは動画と同じ）
+            graph.append(f"anullsrc=r={SAMPLE_RATE}:cl=stereo,atrim=duration={plan['duration']:.4f},{norm_a}[bsil]")
+            graph.append(f"[bsil]{''.join(only)}amix=inputs={len(only) + 1}:duration=first:normalize=0[bstem]")
     else:
         graph.append("[ac0]anull[ac]")
     vout = "[vc]"
@@ -1288,6 +1318,9 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
         vout = "[vd]"
     out = Path(out).resolve()
     tmp_mp4 = out.with_name("." + out.stem + ".書き出し中.mp4")     # 「.」始まり：完成フォルダの一覧に出さない
+    voice_stem, bgm_stem_path = stem_paths(out)
+    tmp_voice = voice_stem.with_name(voice_stem.stem + ".書き出し中.m4a")
+    tmp_bgm = bgm_stem_path.with_name(bgm_stem_path.stem + ".書き出し中.m4a")
     with tempfile.TemporaryDirectory() as tmp:
         if telop_entries:
             write_ass(telop_entries, Path(tmp) / "telop.ass")
@@ -1299,6 +1332,10 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
         cmd += ["-filter_complex", ";".join(graph), "-map", vout, "-map", "[ac]",
                 "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", f"{fps}",
                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp_mp4)]
+        if with_stems:
+            cmd += ["-map", "[vstem]", "-c:a", "aac", "-b:a", "128k", str(tmp_voice)]
+            if bgm_stem:
+                cmd += ["-map", "[bstem]", "-c:a", "aac", "-b:a", "128k", str(tmp_bgm)]
         proc = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, encoding="utf-8", errors="replace")
         last = -1
@@ -1311,10 +1348,21 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
                     last = pct
         err = proc.stderr.read()
         if proc.wait() != 0:
-            tmp_mp4.unlink(missing_ok=True)
+            for f in (tmp_mp4, tmp_voice, tmp_bgm):
+                f.unlink(missing_ok=True)
             raise FinishError("動画の書き出しに失敗しました。\n" + err.strip()[-800:])
     # 書き出し中の名前で作ってから置き換える（途中で止まっても、前の動画が壊れたまま残らない）
-    return _put_in_place(tmp_mp4, out)
+    done = _put_in_place(tmp_mp4, out)
+    if with_stems:                    # 聞き比べ用の音は、置き換えられなくても動画には関係ないので止めない
+        for tmp_f, dst in ((tmp_voice, voice_stem), (tmp_bgm, bgm_stem_path)):
+            try:
+                if tmp_f.exists():
+                    tmp_f.replace(dst)
+                else:
+                    dst.unlink(missing_ok=True)       # BGM なしで作り直した：前の BGM だけの音は消す
+            except OSError:
+                tmp_f.unlink(missing_ok=True)
+    return done
 
 
 # ---- まとめ ---------------------------------------------------------------------

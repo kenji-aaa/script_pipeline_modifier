@@ -165,7 +165,7 @@ with sync_playwright() as p:
       __mark(q('[data-st="marginV"]'), '4', 2); __mark(document.getElementById('teStyleReset'), '5', 2); }""")
     shot(page, "08_style", "#teStyle", 20)
 
-    # 9. BGM（右上のタブ「BGM」）
+    # 9. 音量と BGM（右上のタブ「音・BGM」）※ 新しい版で書き出した動画で撮るなら shots_volume.py
     page.click('[data-tetab="bgm"]')
     page.wait_for_timeout(300)
     if not page.is_checked("#teBgmOn"):
@@ -173,9 +173,10 @@ with sync_playwright() as p:
         page.wait_for_timeout(6000)
     page.evaluate("document.getElementById('teBgm').scrollIntoView({block:'center'})")
     page.wait_for_timeout(300)
-    page.evaluate("""() => { __mark(document.getElementById('teBgmOn').closest('label'), '1', 2);
-      __mark(document.getElementById('teBgmList'), '2', 2); __mark(document.getElementById('teBgmNow'), '3', 2);
-      __mark(document.querySelector('#teBgmList [data-bgmplay]'), '4', 2); }""")
+    page.evaluate("""() => { __mark(document.querySelector('.te-vol'), '1', 2);
+      __mark(document.getElementById('teBgmOn').closest('label'), '2', 2);
+      __mark(document.getElementById('teBgmList'), '3', 2); __mark(document.getElementById('teBgmNow'), '4', 2);
+      __mark(document.querySelector('#teBgmList [data-bgmplay]'), '5', 2); }""")
     shot(page, "09_bgm", "#teBgm", 20)
 
     page.click('[data-tetab="list"]')
