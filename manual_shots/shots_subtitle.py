@@ -73,15 +73,14 @@ with sync_playwright() as p:
     mark(page, '[data-tab="5"]', "1")
     shot(page, "01_tab")
 
-    # 2. 書き出すカード：1本の MP4・テロップ入り・BGM
-    page.locator("#btnFinish").scroll_into_view_if_needed()
-    page.evaluate("document.getElementById('btnFinish').closest('article').scrollIntoView({block:'start'})")
+    # 2. 仕上げの設定のカード：BGM・ファイル名・詳しい設定
+    page.evaluate("document.getElementById('finName').closest('article').scrollIntoView({block:'start'})")
     page.wait_for_timeout(400)
     page.evaluate("document.getElementById('finMore').open = false")
     mark(page, 'label.chk:has(#finBgm)', "1")
-    mark(page, '#btnFinish', "2")
+    mark(page, '#finName', "2")
     mark(page, '#finMore > summary', "3", 2)
-    shot(page, "02_finish", "article.card:has(#btnFinish)")
+    shot(page, "02_finish", "article.card:has(#finName)")
     # 2b. 詳しい設定を開いたところ（閉じて戻す）
     page.evaluate("document.getElementById('finMore').open = true")
     page.wait_for_timeout(200)

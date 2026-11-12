@@ -147,7 +147,7 @@
     let d;
     try { d = await api(`/api/telop?dir=${encodeURIComponent(PROJ.dir)}`); }
     catch (e) { return toast(e.message); }
-    if (!d.items.length) return toast("まだテロップを書き出していません。\n上の「① 動画を書き出す」を押して書き出してから、もう一度押してください（テロップがまだ無いときは、先に「テロップを作る」を押します）。");
+    if (!d.items.length) return toast("字幕の調整に使う動画がまだありません。仕上げの「字幕を調整する」を押すと、組み立ててから開きます（テロップがまだ無いときは、先に「テロップを作る」を押します）。");
     TE.data = d;
     TE.style = { ...d.style };
     q("teFile").innerHTML = d.items.map((it, i) => `<option value="${i}">${esc(it.name)}</option>`).join("");
@@ -196,14 +196,14 @@
       video.src = fileUrl(it.video, Math.round(it.videoMtime || 0));
     } else {
       video.removeAttribute("src");
-      q("teNoVideo").innerHTML = "テロップなしの動画（" + esc(it.name) + ".mp4）がありません。<br>仕上げの「① 動画を書き出す」を押すと、ここで再生して確認できます。";
+      q("teNoVideo").innerHTML = "テロップなしの動画（" + esc(it.name) + ".mp4）がありません。<br>いったん閉じて、仕上げの「字幕を調整する」を押すと、組み立ててから開きます。";
     }
     q("teView").hidden = !it.burned;
     renderDeliver();
     // この動画を書き出したあとに素材（音声・スライドの動画・対話・テロップ）が変わっていたら、書き出し直しを知らせる
     const ch = it.changed || [];
     q("teState").textContent = ch.length
-      ? `⚠ この動画を書き出したあとに素材が変わりました（${ch.join("・")}）。仕上げの「動画を書き出す」で書き出し直してください`
+      ? `⚠ この動画を組み立てたあとに素材が変わりました（${ch.join("・")}）。「テロップ入りで書き出す」を押すと、組み立て直してから書き出します`
       : it.edited ? "手で直したテロップです" : "";
     q("teState").className = "te-state" + (ch.length ? " warn" : "");
     renderList();
@@ -806,7 +806,7 @@
   }
   q("teSave").onclick = save;
   q("teBurn").onclick = async () => {
-    if (!TE.item.video) return toast("テロップなしの動画がないため、書き出せません。仕上げの「① 動画を書き出す」を押してください。");
+    if (!TE.item.video) return toast("テロップなしの動画がないため、書き出せません。いったん閉じて、仕上げの「字幕を調整する」を押してください。");
     if (JOB || TE.burning) return toast("ほかの作業が終わってから押してください。");
     TE.burning = true;          // 押してから作業が始まるまでの間に、もう一度押されても2つ頼まない
     try { await startBurn(); } finally { TE.burning = false; }
@@ -816,14 +816,18 @@
     clearTimeout(TE.styleTimer);
     try { await api("/api/telopStyle", { style: TE.style }); } catch (e) { return toast(e.message); }
     const mix = mixState();
+    const changed = TE.item.changed || [];          // 動画を組み立てたあとに素材が変わった：組み立て直す
+    if (changed.length && !mix.rebuild) mix.rebuild = true;
     if (mix.rebuild && typeof mix.body === "string") return toast(mix.body);
     video.pause();
     closeViewer();
     const name = TE.item.name;
     if (mix.rebuild) {
-      if (!confirm("BGM の設定が、いまの動画と違います。\n動画を組み立て直してから、テロップを焼き込みます（数分かかります）。")) return;
+      const why = changed.length ? `動画を組み立てたあとに、素材（${changed.join("・")}）が変わりました。`
+                                 : "音（BGM・音量）の設定が、いまの動画と違います。";
+      if (!confirm(why + "\n動画を組み立て直してから、テロップを焼き込みます（数分かかります）。")) return;
       await runJob({ ...mix.body, name, premiere: false, premiereProject: false, mp4: true, burn: true },
-                   "BGM を入れ直して、テロップ入りで書き出す");
+                   "動画を組み立て直して、テロップ入りで書き出す");
     } else {
       await runJob({ kind: "telopBurn", srt: TE.item.srt }, "テロップ入りで書き出す");
     }
@@ -831,7 +835,7 @@
     q("teBurn").disabled = true;
     q("teView").hidden = true;
     const started = Date.now();
-    showBusy(mix.rebuild ? "BGM を入れ直して、テロップ入りで書き出し中です" : "テロップ入りで書き出し中です", "", null, 0);
+    showBusy(mix.rebuild ? "動画を組み立て直して、テロップ入りで書き出し中です" : "テロップ入りで書き出し中です", "", null, 0);
     clearInterval(TE.jobTimer);
     TE.jobTimer = setInterval(async () => {
       const lines = $("log").textContent.trim().split("\n");
@@ -1029,7 +1033,7 @@
     q("teVolBgmV").textContent = dbText(VOL.db);
     const it = TE.item;
     const notes = [];
-    if (!it || !it.video) notes.push("動画を書き出すと、ここで音量を聞き比べられます。");
+    if (!it || !it.video) notes.push("動画を組み立てると、ここで音量を聞き比べられます。");
     else if (!it.stems) notes.push("この動画は前の版で書き出したので、動かしても今は聞き比べられません（書き出すと音量が変わります。次からは、動かしながら聞けます）。");
     else notes.push("再生しながら動かすと、その音量で聞けます。書き出すと、この音量で作り直します。");
     if (it && it.stems && !it.stems.bgm && q("teBgmOn").checked) notes.push("今の動画には BGM が入っていないので、BGM の音量は書き出してから確かめてください。");
@@ -1141,6 +1145,27 @@
     pickItem(Number(q("teFile").value));
   };
   addEventListener("beforeunload", (e) => { if (!el.hidden && TE.dirty) { e.preventDefault(); e.returnValue = ""; } });
+  // 字幕を調整する：調整に使うテロップなしの動画が無い・素材が変わって古いときは、先にそれだけ組み立てる
+  // （テロップ入りは、調整画面の「テロップ入りで書き出す」で1回だけ作る）
+  async function prepareAndOpen() {
+    if (!PROJ) return toast("動画フォルダを選んでください。");
+    if (JOB) return toast("作業中です。終わってから押してください。");
+    const o = finishBody();
+    if (typeof o === "string") return toast(o);
+    if (!o.telop) return toast("テロップがまだありません。上の「テロップを作る」を押して作ってから、もう一度押してください。");
+    let d;
+    try { d = await api(`/api/telop?dir=${encodeURIComponent(PROJ.dir)}`); }
+    catch (e) { return toast(e.message); }
+    const it = d.items.find((x) => x.name === o.name);
+    const changed = it && it.video ? (it.changed || []) : [];
+    if (it && it.video && !changed.length) return openEditor();
+    const why = !it || !it.video ? "字幕の調整に使う動画（テロップなし）を、先に組み立てます。"
+      : `動画を書き出したあとに素材が変わったので（${changed.join("・")}）、動画を組み立て直します。直したテロップは、テロップが変わっていなければそのまま使えます。`;
+    if (!await ask({ title: "字幕の調整の準備をします", note: why + "数分かかります。できたら、字幕の調整画面が開きます。",
+                     ok: "組み立てて開く" })) return;
+    await runJob({ ...o, burn: false }, "字幕調整の準備（動画を組み立てる）");
+    if (JOB) JOB.onDone = (j) => { if (j.status === "done") openEditor(); };
+  }
   const btn = document.getElementById("btnTelopEdit");
-  if (btn) btn.onclick = openEditor;
+  if (btn) btn.onclick = prepareAndOpen;
 })();

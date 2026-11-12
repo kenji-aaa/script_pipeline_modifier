@@ -274,16 +274,16 @@
           <p class="note">html2video・SkitScope で書き出した MP4 は、自動で「動画素材」に保存され、ここで選べます。</p>
         </article>
         <article class="card" style="margin-top:14px">
-          <h3 class="card-title"><span class="fin-step">1</span>動画を書き出す</h3>
-          <p class="fin-lead">スライド・対話・声・BGM を1本の動画にまとめ、テロップを入れた動画も一緒に作ります。</p>
+          <h3 class="card-title"><span class="fin-step">1</span>BGM とファイル名を決める</h3>
+          <p class="fin-lead">スライド・対話・声・BGM を1本の動画にまとめるときの設定です。ふつうはこのままで大丈夫です。</p>
           <div class="row checks"><label>BGM</label>
             <label class="chk"><input type="checkbox" id="finBgm"> BGM を付ける<span class="note">（章ごとに曲が変わり、最後はエンディングの曲）</span></label></div>
           <div id="finBgmList" class="pick-list" hidden></div>
           <div class="row"><label>ファイル名</label><input id="finName" style="flex:1;max-width:420px"></div>
-          <div class="row act-row"><button id="btnFinish">動画を書き出す</button>
-            <span class="note" id="finWhat">数分かかります。できた動画は下の「完成フォルダ」に並びます</span></div>
           <details class="more" id="finMore">
             <summary class="note">詳しい設定（ふつうは変えなくて大丈夫です）</summary>
+            <div class="row act-row" style="margin:8px 0"><button class="ghost small" id="btnFinish">字幕を調整せずに、テロップ入りまで書き出す</button>
+              <span class="note" id="finWhat">数分かかります。できた動画は下の「完成フォルダ」に並びます</span></div>
             <div class="mini-grid">
               <span>声の大きさ</span><span><input type="number" id="finNarGain" step="1" style="width:64px"> dB<small>（ナレーションと対話の声を、元の音よりどれだけ大きくするか）</small></span>
               <span>BGM の大きさ</span><span>声より <input type="number" id="finBgmGain" step="1" min="0" style="width:64px"> dB 小さく<small>（数を大きくすると BGM が小さくなります）</small></span>
@@ -298,7 +298,7 @@
         </article>
         <article class="card" style="margin-top:14px">
           <h3 class="card-title"><span class="fin-step">2</span>字幕を確かめて、仕上げる</h3>
-          <p class="fin-lead" id="telopEditNote">書き出した動画を再生しながら、声とテロップのずれ・文字・見た目を直せます。直したら、調整画面の「テロップ入りで書き出す」でできあがりです。</p>
+          <p class="fin-lead" id="telopEditNote">動画を再生しながら、声とテロップのずれ・文字・見た目・音量を直せます。まだ動画が無いとき・素材が変わったときは、押すと先に動画を組み立ててから（数分）開きます。直したら、調整画面の「テロップ入りで書き出す」でできあがりです。</p>
           <div class="row act-row"><button id="btnTelopEdit">字幕を調整する</button>
             <a class="te-help" href="/static/manual/subtitle.html" target="_blank" rel="noopener">？ 使い方</a></div>
           <details class="more">

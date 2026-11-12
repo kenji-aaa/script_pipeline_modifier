@@ -508,7 +508,7 @@ function submitDialog() {
       ${sets.length > 1 ? `<div class="form-grid"><label>どの動画か</label><select id="dSet">${sets.map((s, i) =>
           `<option value="${i}" ${s.ok ? "" : "disabled"}>${esc(s.name)}${s.ok ? "" : "（そろっていません）"}</option>`).join("")}</select></div>` : ""}
       <div id="dSetBox">${setHtml(okSets[0] || sets[0])}</div>`
-    : `<p class="issue">「完成」フォルダに、納品する動画がまだありません。仕上げの「動画を書き出す」→ 字幕の調整画面の「テロップ入りで書き出す」で作ってください。</p>`}
+    : `<p class="issue">「完成」フォルダに、納品する動画がまだありません。仕上げの「字幕を調整する」→ 字幕の調整画面の「テロップ入りで書き出す」で作ってください。</p>`}
     <div class="form-grid">
       <label>ひとこと</label><textarea id="dComment" rows="3" placeholder="直したところ など（任意）"></textarea>
     </div>
@@ -790,20 +790,22 @@ function nextAction() {
     if (staleSkitVideo(d)) return { text: `スライド${d.slide}の対話の音声を作り直したので、SkitScope で書き出し直してください。`, label: "対話へ", tab: "4" };
   }
   if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + 2))) return { text: t.telop ? "音声が変わったので、テロップを作り直してください。" : "テロップを作ります。", label: "仕上げへ", tab: "5" };
-  if (!p.finished.length) return { text: "素材がそろいました。仕上げで書き出します。", label: "仕上げへ", tab: "5" };
+  const openTelop = () => { showTab("5"); $("btnTelopEdit").click(); };
+  if (!p.finished.length) return { text: "素材がそろいました。「字幕を調整する」を押すと、動画を組み立ててから字幕の調整画面が開きます。",
+                                   label: "字幕を調整する", act: openTelop };
   const st = (p.status || {}).stage;
   // モディファイア版（Premiere の無い部門向け）：Premiere での編集ではなく、字幕の調整・テロップ入りの書き出しへ案内する
   const fin = p.finished.map(baseName);
   if (!fin.some((f) => /_テロップ入り\.mp4$/i.test(f)) && !fin.some((f) => /\.mp4$/i.test(f)))
-    return { text: "仕上げで「動画を書き出す」を押します（テロップ入りの動画も一緒にできます）。", label: "仕上げへ", tab: "5" };
-  const openTelop = () => { showTab("5"); $("btnTelopEdit").click(); };
+    return { text: "「字幕を調整する」を押すと、動画を組み立ててから字幕の調整画面が開きます。", label: "字幕を調整する", act: openTelop };
   if (st === "done") return { text: "この動画は完成しました（承認済み）。" };
   if (st === "review") return { text: "納品しました。管理者の確認を待っています。" };
   // 納品する一式（完成フォルダ）の状態から、書き出し直し・納品を案内する
   const sets = (p.deliverSets || []).slice().sort((a, b) => ((b.clean || {}).mtime || 0) - ((a.clean || {}).mtime || 0));
   const ds = sets[0];
   if (ds && ds.warn.some((w) => w.includes("素材が変わっています")))
-    return { text: "動画を書き出したあとに素材が変わりました。仕上げで「動画を書き出す」を押して、書き出し直してください。", label: "仕上げへ", tab: "5" };
+    return { text: "動画を書き出したあとに素材が変わりました。「字幕を調整する」を押すと、動画を組み立て直してから開きます。",
+             label: "字幕を調整する", act: openTelop };
   if (ds && (!ds.burned || ds.warn.length))
     return { text: "字幕を確かめて、「テロップ入りで書き出す」を押してください（直した字幕は、書き出すと動画に入ります）。",
              label: "字幕を調整する", act: openTelop };
