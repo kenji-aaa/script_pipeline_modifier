@@ -844,9 +844,9 @@ def status(project_dir, name, script_path):
         old = items.get(k) or {}
         f = audio / f"{name}_{k:03d}.mp3"
         say, how, stale = tts_text(it, readings, entries)
-        other = f.exists() and made_engine(old) != engine(st)
-        done = f.exists() and made_text(old, f) == say and not other
-        out.append({"engineChanged": other, "n": it["n"], "index": k, "kind": it["kind"], "text": it["text"], "say": say, "readingFrom": how,
+        other = f.exists() and made_engine(old) != engine(st)     # 今の設定と違うエンジンで作った（作り直しは要らない。表示だけ）
+        done = f.exists() and made_text(old, f) == say
+        out.append({"engineChanged": other, "engine": made_engine(old) if f.exists() else None, "n": it["n"], "index": k, "kind": it["kind"], "text": it["text"], "say": say, "readingFrom": how,
                     "staleReading": stale,
                     "chars": len(strip_tags(say)), "done": done,
                     "changed": f.exists() and not done, "audio": str(f) if f.exists() else None,
@@ -861,15 +861,13 @@ def audio_state(project_dir, name, script_path):
     _, _, audio = project_paths(project_dir, name)
     readings, entries = load_readings(project_dir, name), load_dict()
     changed, missing = [], []
-    eng = engine(settings())
     for k, it in enumerate(items_from_script(script_path), 1):
         if it["kind"] == "silent":
             continue
         f = audio / f"{name}_{k:03d}.mp3"
         if not f.exists():
             missing.append(it["n"])
-        elif (made_text(items.get(k) or {}, f) != tts_text(it, readings, entries)[0]
-              or made_engine(items.get(k) or {}) != eng):
+        elif made_text(items.get(k) or {}, f) != tts_text(it, readings, entries)[0]:
             changed.append(it["n"])
     return {"changed": changed, "missing": missing}
 
@@ -909,8 +907,7 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
         if only is not None:          # 選んだスライドは必ず作り直す
             need = it["kind"] != "silent" and it["n"] in only
         else:
-            need = it["kind"] != "silent" and (force or not f.exists() or made_text(old, f) != it["text"]
-                                               or made_engine(old) != engine(st))
+            need = it["kind"] != "silent" and (force or not f.exists() or made_text(old, f) != it["text"])
         if need:
             log(f"    スライド{it['n']}（{'対話' if it['kind'] == 'dialogue' else 'ナレーション'}）を作っています …")
             try:
@@ -933,6 +930,13 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
         items.append(rec)
         save_project(project_dir, name, st, items)       # 途中で止まっても、できたところまで残す
     log(f"    音声 {made}枚を作りました（{total_chars}文字）" if made else "    作り直しが必要な音声はありませんでした")
+    # エンジンを切り替えたあと、一部だけ作った：1本の動画に2つのエンジンの声が混ざっていることを知らせる
+    mixed = [it["n"] for it, r in zip(src, items) if it["kind"] != "silent" and r.get("generatedText") is not None
+             and made_engine(r) != engine(st)]
+    if mixed:
+        other = "MiniMax" if engine(st) == "voicevox" else "VOICEVOX"
+        log(f"    ⚠ スライド{'・'.join(map(str, mixed))}は {other} の声のままです。声をそろえるときは、"
+            "それらにチェックを入れて「チェックした音声を作り直す」を押してください")
     return export_video(project_dir, name, script_path, st, log)
 
 

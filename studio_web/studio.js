@@ -1689,7 +1689,7 @@ async function loadTts() {
       <span class="txt" title="${esc(x.say)}">${esc(x.text.replace(/<#[\d.]+#>/g, "").replace(/\n/g, " "))}
         ${x.readingFrom === "reading" ? `<span class="rd">読みを修正</span>` : x.readingFrom === "dict" ? `<span class="rd">辞書で読み替え・間</span>` : ""}
         ${x.staleReading ? `<span class="rd warn">台本が変わったので読みの修正を確認</span>` : ""}</span>
-      <span class="tags">${x.done ? "" : x.engineChanged ? `<span class="tag warn" title="今の音声は、もう一方の音声エンジンで作ったものです">エンジンが変わった</span>` : x.changed ? `<span class="tag warn" title="台本の文か、読み（辞書・読みの修正）が、音声を作ったときと違います">台本・読みが変わった</span>` : `<span class="tag">まだ</span>`}${rcTag(x)}</span>
+      <span class="tags">${x.engineChanged ? `<span class="tag" title="今の設定とは違う音声エンジンで作った音声です（作り直さなくても使えます。声をそろえたいときは作り直してください）">${x.engine === "voicevox" ? "VOICEVOX" : "MiniMax"} の声</span>` : ""}${x.done ? "" : x.changed ? `<span class="tag warn" title="台本の文か、読み（辞書・読みの修正）が、音声を作ったときと違います">台本・読みが変わった</span>` : `<span class="tag">まだ</span>`}${rcTag(x)}</span>
       ${x.kind === "silent" ? `<span></span>` : `<button class="ghost small" data-tts-read="${x.n}">読み</button>`}
       ${x.audio ? `<button class="play-btn" data-play-src="${fileUrl(x.audio, x.done ? 1 : Date.now())}">▶ ${x.seconds ? x.seconds + "秒" : "再生"}</button>` : `<span></span>`}
       ${rcRow(x)}
