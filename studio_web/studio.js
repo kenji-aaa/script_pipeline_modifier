@@ -1565,17 +1565,87 @@ let VV = null;            // { speakers: [[id, 名前]], credits, error }
 const ttsEngine = () => (document.querySelector('input[name="ttsEngine"]:checked') || {}).value || (ST.tts.engine || "minimax");
 function showEngine() {
   const e = ttsEngine();
-  document.querySelectorAll("#ttsSetBox [data-eng]").forEach((el) => { el.hidden = el.dataset.eng !== e; });
+  document.querySelectorAll("#ttsSetBox [data-eng]").forEach((el) => { el.hidden = el.dataset.eng !== e || ("vvlocal" in el.dataset && !ST.remote); });
   ttsWhere(e);
   if (e === "voicevox") loadVv();
 }
 async function loadVv(again) {
   if (VV && !VV.error && !again) return fillVv();
-  $("vvState").textContent = "VOICEVOX を準備しています …（初回は30秒ほど）";
   $("vvVoice").innerHTML = "";
+  if (vvLocalOn()) {                       // このPCの VOICEVOX：声の一覧もこのPCから
+    $("vvState").textContent = "";
+    VV = (await vvLocalCheck()) ? { speakers: await vvLocalSpeakers().catch(() => []), local: true }
+                                : { speakers: [], local: true, error: "このPCの VOICEVOX につながっていません（上の案内を見てください）" };
+    return fillVv();
+  }
+  $("vvState").textContent = "VOICEVOX を準備しています …（初回は30秒ほど）";
   try { VV = await api("/api/vvSpeakers"); } catch (e) { VV = { speakers: [], error: e.message }; }
   fillVv();
 }
+
+// ---- このPCの VOICEVOX（子のPCから使うとき） ----
+// 作り方（文の区切り・間・つなぎ）は親のPCのまま、VOICEVOX を呼ぶところだけをこの画面が受け持つ。
+const VV_LOCAL = "http://127.0.0.1:50021";
+const vvLocalOn = () => !!(ST.remote && $("vvLocal").checked);
+async function vvLocalFetch(path, opt) {
+  let r;
+  try { r = await fetch(VV_LOCAL + path, opt); }
+  catch (e) { throw new Error("このPCの VOICEVOX につながりません"); }
+  if (!r.ok) throw new Error(`VOICEVOX のエラー（${r.status}）${(await r.text().catch(() => "")).slice(0, 120)}`);
+  return r;
+}
+async function vvLocalSpeakers() {
+  const list = await (await vvLocalFetch("/speakers")).json();
+  return list.flatMap((c) => c.styles.filter((x) => (x.type || "talk") === "talk").map((x) => [x.id, `${c.name}（${x.name}）`]));
+}
+async function vvLocalWav(text, speaker, patch) {
+  const q = await (await vvLocalFetch(`/audio_query?text=${encodeURIComponent(text)}&speaker=${speaker}`, { method: "POST" })).json();
+  Object.assign(q, patch);
+  return (await vvLocalFetch(`/synthesis?speaker=${speaker}`, { method: "POST", headers: { "Content-Type": "application/json" },
+                                                                body: JSON.stringify(q) })).blob();
+}
+// つながるか確かめて、だめなら何をすればよいかを出す。戻り値：つながったか
+async function vvLocalCheck() {
+  const box = $("vvLocalState");
+  box.textContent = "このPCの VOICEVOX を確かめています …";
+  try {
+    const v = await (await vvLocalFetch("/version")).json();
+    box.innerHTML = `✅ このPCの VOICEVOX（${esc(v)}）につながりました。`;
+    return true;
+  } catch (e) {}
+  let running = false;                       // 動いているが、このスタジオからの呼び出しを断っている
+  try { await fetch(VV_LOCAL + "/version", { mode: "no-cors" }); running = true; } catch (e) {}
+  box.innerHTML = running
+    ? `<span class="warn">このPCの VOICEVOX は動いていますが、スタジオからの呼び出しを断っています。</span><br>
+       一度だけ設定が要ります：<a href="${VV_LOCAL}/setting" target="_blank" rel="noopener">VOICEVOX のエンジン設定</a> を開き、
+       「CORS Policy Mode」を <b>all</b> にして保存し、VOICEVOX を起動し直してから <button class="ghost small" type="button" data-vvl-retry>もう一度確かめる</button>`
+    : `<span class="warn">このPCの VOICEVOX につながりません。</span> VOICEVOX を起動してから
+       <button class="ghost small" type="button" data-vvl-retry>もう一度確かめる</button><br>
+       <span class="note">ブラウザーが「ローカル ネットワーク上のデバイスへのアクセス」の許可を聞いてきたら「許可」を押してください。</span>`;
+  box.querySelector("[data-vvl-retry]").onclick = () => loadVv(true);
+  return false;
+}
+// 音声を作っている間、親のPCから届く依頼をこのPCの VOICEVOX で作って返す
+async function vvRelayLoop(id) {
+  while (JOB && JOB.id === id) {
+    let r;
+    try { r = await api(`/api/vvRelay?id=${id}`); }
+    catch (e) { await new Promise((ok) => setTimeout(ok, 2000)); continue; }
+    if (!r.req) { if (r.done) return; continue; }
+    const q = r.req;
+    let wav = null, err = "";
+    try { wav = await vvLocalWav(q.text, q.speaker, q.patch); } catch (e) { err = e.message || String(e); }
+    await fetch(`/api/vvRelay?t=${encodeURIComponent(TOKEN)}&id=${id}&rid=${q.rid}${err ? `&error=${encodeURIComponent(err)}` : ""}`,
+                { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/octet-stream" }, body: wav || new Blob([]) })
+      .catch(() => {});
+  }
+}
+try { $("vvLocal").checked = localStorage.getItem("studio.vvLocal") === "1"; } catch (e) {}
+$("vvLocal").addEventListener("change", () => {
+  try { localStorage.setItem("studio.vvLocal", $("vvLocal").checked ? "1" : "0"); } catch (e) {}
+  if (!$("vvLocal").checked) $("vvLocalState").textContent = "";
+  loadVv(true);
+});
 function fillVv() {
   $("vvState").innerHTML = VV.error ? `<span class="warn">${esc(VV.error)}</span> <button class="ghost small" type="button" id="vvRetry">もう一度</button>` : "";
   if (VV.error) $("vvRetry").onclick = () => loadVv(true);
@@ -1598,6 +1668,19 @@ $("vvTry").onclick = async () => {
   const b = $("vvTry");
   if (VV_AUDIO) { VV_AUDIO.pause(); VV_AUDIO = null; b.textContent = "▶ 試聴"; return; }
   b.disabled = true; b.textContent = "作っています …";
+  if (vvLocalOn()) {
+    try {
+      const wav = await vvLocalWav("こんにちは。この声で、研修のナレーションを読み上げます。", $("vvVoice").value,
+        { speedScale: Number($("vvSpeed").value), pitchScale: Number($("vvPitch").value), intonationScale: Number($("vvIntonation").value),
+          volumeScale: Number($("vvVolume").value) });
+      VV_AUDIO = new Audio(URL.createObjectURL(wav));
+      VV_AUDIO.onended = () => { VV_AUDIO = null; b.textContent = "▶ 試聴"; };
+      await VV_AUDIO.play();
+      b.textContent = "■ 停止";
+    } catch (e) { toast(e.message); VV_AUDIO = null; b.textContent = "▶ 試聴"; }
+    finally { b.disabled = false; }
+    return;
+  }
   const qs = new URLSearchParams({ voice: $("vvVoice").value, vvSpeed: $("vvSpeed").value, vvPitch: $("vvPitch").value,
                                    vvIntonation: $("vvIntonation").value, vvVolume: $("vvVolume").value });
   try {
@@ -1831,14 +1914,19 @@ async function runTts(only) {
   const chars = pick ? TTS.items.filter((x) => pick.includes(x.n)).reduce((t, x) => t + x.chars, 0) : TTS.todoChars;
   if (!chars) return toast("作る音声はありません（全部できています）。動画用の書き出しだけなら「動画用に書き出し直す」を押してください。");
   const vv = ST.tts.engine === "voicevox";
+  const local = vv && vvLocalOn();
+  if (local && !(await vvLocalCheck())) return toast("このPCの VOICEVOX につながっていません。声の設定の「声を作る場所」の案内を見てください。");
   const usd = vv ? 0 : chars * (ST.ttsPrice[ST.tts.model] || 100) / 1e6;
   const n = pick ? pick.length : TTS.items.filter((x) => x.kind !== "silent" && !x.done).length;
   if (!await ask({ service: vv ? "VOICEVOX" : "MiniMax", title: "ナレーションの音声を作ります", usd,
                    rows: [["作るスライド", pick ? `スライド${pick.join("・")}` : `まだ・台本が変わったスライド ${n}枚`],
-                          ["文字数", `${chars.toLocaleString("ja-JP")}文字`], ["声", vv ? `VOICEVOX：${vvLabel(ST.tts.vvVoice)}` : `${ST.tts.model}`]],
+                          ["文字数", `${chars.toLocaleString("ja-JP")}文字`], ["声", vv ? `VOICEVOX：${vvLabel(ST.tts.vvVoice)}${local ? "（このPCの VOICEVOX で作ります）" : ""}` : `${ST.tts.model}`]],
                    note: ST.tts.autoReadCheck !== false ? `生成後に、作った音声の読みも自動で確認します（Gemini${C("・確認にも少額の費用がかかります")}）。` : "",
                    ok: "音声を作る" })) return;
-  await runJob({ kind: "tts", dir: PROJ.dir, name: $("ttsName").value.trim(), script: $("ttsScript").value, only: pick }, "音声を作る");
+  const body = { kind: "tts", dir: PROJ.dir, name: $("ttsName").value.trim(), script: $("ttsScript").value, only: pick };
+  if (local) Object.assign(body, { vvClient: true, vvSpeakers: (VV && VV.local && VV.speakers) || await vvLocalSpeakers() });
+  await runJob(body, "音声を作る");
+  if (JOB && local) vvRelayLoop(JOB.id);
   if (JOB) JOB.onDone = (j) => { if (j.status === "done") { TTS_JUST_MADE = true; loadTts(); } };   // できたら読みのチェックへ案内
 }
 $("btnTts").onclick = () => runTts(null);

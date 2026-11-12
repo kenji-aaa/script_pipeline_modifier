@@ -483,6 +483,91 @@ _VV_LOCK = threading.Lock()
 PAUSE_SPLIT_RE = re.compile(r"<#([\d.]+)#>")
 
 
+# ---- 子のPCの VOICEVOX（中継）----
+# 子のPCから「このPCの VOICEVOX で作る」を選んだとき：作り方（文の区切り・間・つなぎ・記録）は親のPCのまま、
+# VOICEVOX を呼ぶところ（_vv_one）だけを、その子のPCのブラウザーに頼む。
+# ブラウザーは /api/vvRelay を待ち受けて、自分の VOICEVOX で作った wav を返す。
+_RELAY = threading.local()       # 今のスレッド（作業）が使う中継。無ければ親のPCの VOICEVOX
+
+
+class VVRelay:
+    TAKE_WAIT = 60       # 頼んでから、ブラウザーが受け取るまでの待ち時間（秒）
+    RESULT_WAIT = 180    # 受け取ってから、声が返ってくるまでの待ち時間（秒）
+
+    def __init__(self, speakers=None):
+        self.cv = threading.Condition()
+        self.pending = None          # {"rid", "text", "speaker", "patch"}
+        self.taken = False
+        self.results = {}            # rid -> (wav のバイト列 or None, エラーの文)
+        self.closed = False
+        self.speakers = speakers or None
+        self.seq = 0
+
+    def call(self, text, sid, patch):
+        with self.cv:
+            self.seq += 1
+            rid = str(self.seq)
+            self.pending, self.taken = {"rid": rid, "text": text, "speaker": int(sid), "patch": patch}, False
+            self.cv.notify_all()
+            end = time.time() + self.TAKE_WAIT
+            while not self.taken and not self.closed:
+                left = end - time.time()
+                if left <= 0:
+                    self.pending = None
+                    raise TTSError("このPCの VOICEVOX とのやりとりが止まりました（スタジオの画面を閉じた・別の画面に移ったなど）。"
+                                   "画面を開いたまま、もう一度「音声を作る」を押してください。")
+                self.cv.wait(left)
+            end = time.time() + self.RESULT_WAIT
+            while rid not in self.results and not self.closed:
+                left = end - time.time()
+                if left <= 0:
+                    raise TTSError("このPCの VOICEVOX から声が返ってきませんでした。VOICEVOX が動いているか確かめてください。")
+                self.cv.wait(left)
+            if rid not in self.results:
+                raise TTSError("音声づくりを止めました。")
+            wav, err = self.results.pop(rid)
+        if err:
+            raise TTSError(f"このPCの VOICEVOX で音声を作れませんでした：{err}")
+        return wav
+
+    def take(self, timeout=20):
+        """ブラウザーが次の依頼を受け取る（無ければ timeout 秒まで待つ）。"""
+        with self.cv:
+            end = time.time() + timeout
+            while (self.pending is None or self.taken) and not self.closed:
+                left = end - time.time()
+                if left <= 0:
+                    return None
+                self.cv.wait(left)
+            if self.closed:
+                return None
+            self.taken = True
+            self.cv.notify_all()
+            return dict(self.pending)
+
+    def put(self, rid, wav=None, error=None):
+        with self.cv:
+            if not self.pending or self.pending["rid"] != str(rid):
+                return False
+            self.results[str(rid)] = (wav, error)
+            self.pending = None
+            self.cv.notify_all()
+            return True
+
+    def close(self):
+        with self.cv:
+            self.closed = True
+            self.cv.notify_all()
+
+
+def use_relay(relay):
+    _RELAY.r = relay
+
+
+def _relay():
+    return getattr(_RELAY, "r", None)
+
+
 def vv_url(st=None):
     return str((st or settings()).get("vvUrl") or DEFAULT_SETTINGS["vvUrl"]).rstrip("/")
 
@@ -561,6 +646,11 @@ def vv_speakers(st=None, log=print):
     """[(スタイルの ID, "キャラクター（スタイル）")]"""
     global _VV_SPEAKERS
     st = st or settings()
+    rl = _relay()
+    if rl:                                   # 子のPCの VOICEVOX：声の一覧はブラウザーから受け取ったもの
+        if rl.speakers and _VV_SPEAKERS is None:
+            _VV_SPEAKERS = [(int(i), str(l)) for i, l in rl.speakers]
+        return [(int(i), str(l)) for i, l in (rl.speakers or [])]
     if _VV_SPEAKERS is None:
         vv_ensure(st, log)
         _VV_SPEAKERS = [(s["id"], f"{c['name']}（{s['name']}）") for c in _vv_req(st, "/speakers")
@@ -570,7 +660,8 @@ def vv_speakers(st=None, log=print):
 
 def vv_name(style_id):
     """クレジット表記用のキャラクター名（一覧をまだ読んでいなければ ID のまま）。"""
-    for i, label in _VV_SPEAKERS or []:
+    rl = _relay()
+    for i, label in (rl.speakers if rl and rl.speakers else None) or _VV_SPEAKERS or []:
         if i == int(style_id):
             return label.split("（")[0]
     return f"ID {style_id}"
@@ -588,16 +679,26 @@ def vv_credits(st=None):
 
 
 def _vv_one(text, sid, speed, st):
+    patch = _vv_patch(speed, st)
+    rl = _relay()
+    if rl:
+        return rl.call(text, sid, patch)
     q = _vv_req(st, f"/audio_query?text={urllib.parse.quote(text)}&speaker={sid}", data=b"")
-    q.update({"speedScale": speed, "pitchScale": float(st.get("vvPitch") or 0), "intonationScale": float(st.get("vvIntonation") or 1),
-              "volumeScale": float(st.get("vvVolume") or 1), "outputSamplingRate": VV_SR, "outputStereo": False,
-              "prePhonemeLength": 0.05, "postPhonemeLength": 0.05})
+    q.update(patch)
     return _vv_req(st, f"/synthesis?speaker={sid}", data=json.dumps(q).encode("utf-8"), raw=True)
+
+
+def _vv_patch(speed, st):
+    """audio_query の結果に上書きする値（速さ・高さなど）。"""
+    return {"speedScale": speed, "pitchScale": float(st.get("vvPitch") or 0), "intonationScale": float(st.get("vvIntonation") or 1),
+              "volumeScale": float(st.get("vvVolume") or 1), "outputSamplingRate": VV_SR, "outputStereo": False,
+              "prePhonemeLength": 0.05, "postPhonemeLength": 0.05}
 
 
 def vv_synth(text, sid, speed, st, log=print):
     """VOICEVOX で1回の音声合成。戻り値：(mp3 のバイト列, 文字数)。間のタグで区切って無音をはさむ。"""
-    vv_ensure(st, log)
+    if not _relay():
+        vv_ensure(st, log)
     pieces = PAUSE_SPLIT_RE.split(text)          # [文, 秒, 文, 秒, 文 …]
     with tempfile.TemporaryDirectory() as tmp:
         files = []
@@ -621,7 +722,8 @@ def vv_synth(text, sid, speed, st, log=print):
                 except (urllib.error.URLError, TimeoutError, ConnectionError):
                     if attempt == 2:
                         raise TTSError("VOICEVOX との接続が切れました。VOICEVOX が動いているか確かめてください。")
-                    vv_ensure(st, log)
+                    if not _relay():
+                        vv_ensure(st, log)
             f = Path(tmp) / f"v{i:03d}.wav"
             f.write_bytes(wav)
             files.append(f)

@@ -1200,6 +1200,7 @@ class Job:
         self.review = None              # 画像の確認：{"items": [...]}
         self.review_done = threading.Event()
         self.regen = None
+        self.relay = None               # 子のPCの VOICEVOX で作るとき：その中継（TT.VVRelay）
         self.lock = threading.Lock()
 
     def log(self, msg):
@@ -1708,8 +1709,18 @@ def run_tts(job, body):
     targets = [it["n"] for it in TT.status(body["dir"], body["name"], body["script"])
                if it["kind"] != "silent" and (it["n"] in only if only is not None
                    else bool(body.get("force")) or not it["done"])] if check_reading else []
-    out = TT.generate(body["dir"], body["name"], body["script"], only=only, force=bool(body.get("force")),
-                      log=job.log)
+    relay = None
+    if body.get("vvClient") and TT.engine(TT.settings()) == "voicevox":   # 子のPCの VOICEVOX で作る
+        relay = job.relay = TT.VVRelay(body.get("vvSpeakers"))
+        TT.use_relay(relay)
+        job.log("    声は、このPCの VOICEVOX で作ります（スタジオの画面を開いたままにしてください）")
+    try:
+        out = TT.generate(body["dir"], body["name"], body["script"], only=only, force=bool(body.get("force")),
+                          log=job.log)
+    finally:
+        if relay:
+            TT.use_relay(None)
+            relay.close()
     result = {"exportDir": str(out)}
     if targets:
         job.log("    作った音声の読みも確認します（自動判定。気になる所は再生して確かめてください）")
@@ -1968,6 +1979,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, browse(q.get("dir", [""])[0]))
             if path == "/api/project":
                 return self._send(200, project(q.get("dir", [""])[0]))
+            if path == "/api/vvRelay":                 # 子のPCの VOICEVOX：次に作る声の依頼を待つ（長く待つ）
+                job = JOBS.get(q.get("id", [""])[0])
+                if not job or not job.relay:
+                    return self._send(200, {"req": None, "done": True})
+                req = job.relay.take(20)
+                return self._send(200, {"req": req, "done": job.relay.closed})
             if path == "/api/job":
                 job = JOBS.get(q.get("id", [""])[0])
                 if not job:
@@ -2108,6 +2125,19 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         if u.path == "/api/upload":
             return self._upload(urllib.parse.parse_qs(u.query), n)
+        if u.path == "/api/vvRelay":                   # 子のPCの VOICEVOX で作った声（wav のバイト列）を受け取る
+            job = JOBS.get(q.get("id", [""])[0])
+            if n > 64 * 1024 * 1024:
+                self.rfile.read(n)
+                return self._send(413, {"error": "大きすぎます"})
+            data = self.rfile.read(n)
+            if not job or not job.relay:
+                return self._send(404, {"error": "作業が見つかりません"})
+            err = q.get("error", [""])[0]
+            if not err and data[:4] != b"RIFF":
+                err = "VOICEVOX から wav 以外が返ってきました"
+            ok = job.relay.put(q.get("rid", [""])[0], None if err else data, err[:300] or None)
+            return self._send(200 if ok else 409, {"ok": ok})
         try:
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
         except ValueError:

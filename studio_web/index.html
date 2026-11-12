@@ -147,6 +147,10 @@
                 <span class="note">音量</span><input type="number" id="ttsVol" step="0.1" min="0" max="2" style="width:70px">
                 <span class="note">高さ</span><input type="number" id="ttsPitch" step="1" min="-12" max="12" style="width:70px"></div>
               <label data-eng="minimax">感情</label><select id="ttsEmotion" data-eng="minimax"></select>
+              <label data-eng="voicevox" data-vvlocal hidden>声を作る場所</label><div data-eng="voicevox" data-vvlocal hidden>
+                <label class="chk" style="color:var(--ink)"><input type="checkbox" id="vvLocal">
+                  このPCの VOICEVOX で作る（親のPCの代わりに、このPCに入っている VOICEVOX を使います）</label>
+                <div class="note" id="vvLocalState"></div></div>
               <label data-eng="voicevox">ナレーターの声</label><div class="row" style="margin:0" data-eng="voicevox">
                 <select id="vvVoice" style="min-width:220px"></select><button class="ghost small" id="vvTry" type="button">▶ 試聴</button>
                 <span class="note" id="vvState"></span></div>
