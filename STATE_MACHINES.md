@@ -37,7 +37,12 @@ making ──担当になる──▶ editing ──納品──▶ review ─�
 
 - 書くのは `stage_action` だけ。書くときは `STATUS_LOCK` の中で `write_status()`（別名に書いてから置き換える。途中で落ちても壊れない）
 - 承認は、その動画で作業が動いていないときだけ
-- 注意：「完成」は `DONE_FILE`（ロックのファイル）と `stage == "done"` の2か所で持っている。`/api/lock` は `DONE_FILE` だけを変える
+- **「完成」かどうかは `DONE_FILE`（`.studio_done.json`。ロックの印）だけで決まる**
+  - 読むときは必ず `stage_info()`。記録の `stage` が印と食い違っていたら印に合わせる
+    （印があれば `done`。記録が `done` なのに印が無ければ、担当がいれば `editing`、いなければ `making`）
+  - 印を付ける・外すのは `set_done()` だけ（承認 `approve`・確認なしの完成 `lock`・取り消し `reopen` から。`STATUS_LOCK` の中）
+  - `/api/lock` も `stage_action` を通す（記録とやりとりの履歴が一緒に残る）
+  - 一覧（`browse`）は軽さのため印のファイルだけを見るが、上の決まりと同じ結果になる
 
 ### 3. 担当（parts）　`.studio_status.json` の `parts[part]`
 

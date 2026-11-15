@@ -215,7 +215,9 @@ def in_root(p):
     return rp == root or root in rp.parents
 
 
-DONE_FILE = ".studio_done.json"       # 動画フォルダの「完了」の印（だれが・いつ）。ある間は変更できない
+DONE_FILE = ".studio_done.json"       # 動画フォルダの「完成」の印（だれが・いつ）。ある間は変更できない
+# 「完成」かどうかは、この印だけで決める（.studio_status.json の stage はこの印に合わせて読む。stage_info を参照）。
+# 印を付ける・外すのは set_done() だけ（段階の記録も同じ鍵の中で一緒に書く）。
 
 
 SKIP_FILE = ".studio_skip.json"       # 「対応不要」の印（管理者が付ける）。講座フォルダに付けると中の動画も全部対応不要
@@ -277,11 +279,30 @@ def stage_info(d):
         st = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         st = {}
-    st.setdefault("stage", "done" if (Path(d) / DONE_FILE).is_file() else "making")
+    st.setdefault("stage", "making")
     st.setdefault("editor", "")
     st.setdefault("history", [])
     st.setdefault("versions", [])
+    # 「完成」は印（DONE_FILE）が正。記録と食い違っていたら、印に合わせて読む（次に書くときに記録も直る）
+    if (Path(d) / DONE_FILE).is_file():
+        st["stage"] = "done"
+    elif st["stage"] == "done":                  # 印だけが外された（古い /api/lock・手で消した）：もう完成ではない
+        st["stage"] = "editing" if st["editor"] else "making"
     return st
+
+
+def set_done(d, st, me, now, on):
+    """「完成」の印を付ける・外す。段階の記録（st）も合わせて変える。呼ぶのは STATUS_LOCK の中だけ。"""
+    f = Path(d) / DONE_FILE
+    if on:
+        st["stage"] = "done"
+        st["approved"] = {"by": me, "at": now, "version": len(st["versions"])}
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps({"by": me, "at": now}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, f)
+    else:
+        f.unlink(missing_ok=True)
+        st["stage"] = "editing" if st.get("editor") else "making"
 
 
 def latest_script(d):
@@ -371,16 +392,22 @@ def stage_action(d, body, me, role):
             else:
                 if active_jobs(d):
                     raise ValueError("この動画で作業が動いています。終わってから承認してください")
-                st["stage"] = "done"
-                st["approved"] = {"by": me, "at": now, "version": len(st["versions"])}
-                (d / DONE_FILE).write_text(json.dumps({"by": me, "at": now}, ensure_ascii=False), encoding="utf-8")
+                set_done(d, st, me, now, True)
+        elif act == "lock":                           # 確認を通さずに完成にする（管理者・/api/lock から）
+            if not admin:
+                raise ValueError("完成にするのは、確認（承認）で管理者が行います")
+            if stage == "done":
+                return st
+            if active_jobs(d):
+                raise ValueError("作業中は完成にできません")
+            set_done(d, st, me, now, True)
         elif act == "reopen":
             if not admin:
                 raise ValueError("完成の取り消しは管理者だけができます")
             if stage != "done":
                 raise ValueError("完成した動画ではありません")
-            (d / DONE_FILE).unlink(missing_ok=True)
-            st["stage"] = "editing"
+            set_done(d, st, me, now, False)
+            st["stage"] = "editing"                   # 取り消したら編集中に戻す（これまでどおり）
         elif act == "release":                        # 担当を外す（作成中に戻す）
             if stage != "editing" or (editor != me and not admin):
                 raise ValueError("担当を外せません")
@@ -589,8 +616,6 @@ def natural_key(p):
 
 def owners_of(d, st=None):
     """対応中の担当（編集の担当と、パートの担当）。完成した動画・印の無い動画は空。"""
-    if (Path(d) / DONE_FILE).is_file():
-        return []
     st = st or stage_info(d)
     if st.get("stage") == "done":
         return []
@@ -987,9 +1012,7 @@ def video_progress(d):
     try:
         stage = stage_info(d).get("stage") or "making"
     except Exception:
-        stage = "making"
-    if (d / DONE_FILE).is_file():
-        stage = "done"
+        stage = "done" if (d / DONE_FILE).is_file() else "making"
     return {"steps": steps, "stage": stage}
 
 
@@ -2261,23 +2284,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"members": member_action(body), "tunnelUrl": TUNNEL["url"]})
                 except ValueError as e:
                     return self._send(400, {"error": str(e)})
-            if path == "/api/lock":                    # 完了にする／取り消す（取り消しは完了にした本人か管理者だけ）
+            if path == "/api/lock":                    # 完成にする／取り消す（管理者だけ。段階の記録も一緒に変える）
                 d = Path(body.get("dir", ""))
                 if not in_root(d) or not d.is_dir() or d.resolve() == get_root().resolve():
                     return self._send(400, {"error": "動画フォルダを選んでください"})
-                f, me = d / DONE_FILE, self._user(q)
                 if self._role(q) != "admin":
                     return self._send(403, {"error": "完成にするのは、確認（承認）で管理者が行います"})
-                if body.get("on"):
-                    if active_jobs(d):
-                        return self._send(409, {"error": "作業中は完了にできません"})
-                    f.write_text(json.dumps({"by": me, "at": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False),
-                                 encoding="utf-8")
-                elif f.exists():
-                    info = done_info(d) or {}
-                    if self._role(q) != "admin" and info.get("by") != me:
-                        return self._send(403, {"error": f"完了の取り消しは、{info.get('by')}さんか管理者だけができます。"})
-                    f.unlink()
+                if not body.get("on") and not (d / DONE_FILE).is_file():
+                    return self._send(200, {"done": done_info(d)})
+                try:
+                    stage_action(d, {"action": "lock" if body.get("on") else "reopen"}, self._user(q), "admin")
+                except ValueError as e:
+                    return self._send(409, {"error": str(e)})
                 return self._send(200, {"done": done_info(d)})
             if path == "/api/ping":
                 LAST_PING[0] = time.time()
