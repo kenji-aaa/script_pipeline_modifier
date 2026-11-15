@@ -13,6 +13,9 @@ Gemini API または OpenAI API で一気通貫にしたものです。
   → 08 スライド生成 → training_animated.html
 ```
 
+作業の段階・動画の段階・画面の状態など、「今どの段階か」を持っているところの一覧と、直すときに守ることは
+[STATE_MACHINES.md](STATE_MACHINES.md) にまとめています。
+
 API はすべて OpenAI 形式（Chat Completions）で呼びます（`llm.py`）。
 接続先は GUI の「API」で Gemini / OpenAI / カスタム（任意の接続先URL）から選びます。
 

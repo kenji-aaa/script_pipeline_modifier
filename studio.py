@@ -263,6 +263,14 @@ STAGES = {"making": "素材作成中", "editing": "編集中", "review": "確認
 STATUS_LOCK = threading.Lock()
 
 
+def write_status(d, st):
+    """段階の記録を書く。途中で落ちても壊れないよう、別名に書いてから置き換える。"""
+    f = Path(d) / STATUS_FILE
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, f)
+
+
 def stage_info(d):
     f = Path(d) / STATUS_FILE
     try:
@@ -361,6 +369,8 @@ def stage_action(d, body, me, role):
                     raise ValueError("差し戻しの理由を書いてください")
                 st["stage"] = "editing"
             else:
+                if active_jobs(d):
+                    raise ValueError("この動画で作業が動いています。終わってから承認してください")
                 st["stage"] = "done"
                 st["approved"] = {"by": me, "at": now, "version": len(st["versions"])}
                 (d / DONE_FILE).write_text(json.dumps({"by": me, "at": now}, ensure_ascii=False), encoding="utf-8")
@@ -379,7 +389,7 @@ def stage_action(d, body, me, role):
             raise ValueError("不明な操作です")
         st["history"].append(entry)
         st["updated"] = now
-        (d / STATUS_FILE).write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_status(d, st)
     return st
 
 
@@ -478,7 +488,7 @@ def part_action(d, body, me, role):
         st["history"].append({"at": now, "by": me, "action": f"part:{act}", "part": part,
                               "comment": str(body.get("name") or "") if act == "assign" else ""})
         st["updated"] = now
-        (d / STATUS_FILE).write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_status(d, st)
     return parts_view(d, st)
 
 
@@ -493,7 +503,7 @@ def auto_take_part(d, part, me):
             if p.get("owner"):
                 return
             p["owner"] = me
-            (Path(d) / STATUS_FILE).write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+            write_status(d, st)
     except OSError:
         pass
 
@@ -1201,6 +1211,8 @@ class Job:
         self.review_done = threading.Event()
         self.regen = None
         self.relay = None               # 子のPCの VOICEVOX で作るとき：その中継（TT.VVRelay）
+        self.redo = []                  # 確認中の「作り直す」のスレッド（確認を終える前に待つ）
+        self.seen = time.time()         # 画面が最後に様子を見に来た時刻（確認の画面が閉じられたかの目安）
         self.lock = threading.Lock()
 
     def log(self, msg):
@@ -1208,13 +1220,24 @@ class Job:
             self.logs.append(msg)
 
     def to_json(self, since=0):
+        self.seen = time.time()
         with self.lock:
             pos = 0
             if self.status == "queued":
-                pos = 1 + sum(1 for j in JOBS.values() if j.status == "queued" and j.created < self.created)
+                pos = 1 + sum(1 for j in list(JOBS.values()) if j.status == "queued" and j.created < self.created)
             return {"id": self.id, "kind": self.kind, "status": self.status, "logs": self.logs[since:],
-                    "position": pos, "user": self.user,
+                    "position": pos, "user": self.user, "title": JOB_TITLES.get(self.kind, self.kind),
+                    "relay": bool(self.relay and not self.relay.closed),
                     "next": len(self.logs), "result": self.result, "error": self.error, "review": self.review}
+
+
+ACTIVE = ("queued", "running", "review")   # 作業が終わっていない状態
+
+
+def active_jobs(project=None):
+    """終わっていない作業（project を渡すと、その動画のものだけ）。JOBS を写してから数える（ほかのスレッドが足しても落ちない）。"""
+    p = str(project) if project is not None else None
+    return [j for j in list(JOBS.values()) if j.status in ACTIVE and (p is None or j.project == p)]
 
 
 JOB_TITLES = {"script": "台本を作る", "all": "台本からスライドまで", "slides": "スライドを作る",
@@ -1257,6 +1280,12 @@ def start_job(kind, fn, project=None, user=""):
             job.log(f"❌ {e}")
         except Exception as e:
             job.error = f"想定外のエラー：{e}"
+            try:
+                total = CO.end()
+                if total:
+                    job.log(CO.describe(total))
+            except Exception:
+                pass
             job.status = "error"
             job.log(f"❌ 想定外のエラー：{e}")
             job.log(traceback.format_exc())
@@ -1299,6 +1328,9 @@ def review_items(out, data, kind="image"):
     return items
 
 
+REVIEW_ABANDON = 15 * 60     # 確認の画面がこの秒数だれにも開かれていなければ、そのまま続ける
+
+
 def make_review(job):
     """slides.generate の review 引数：画面で確認が終わるまで待つ。"""
     def review(out, data, regenerate, kind="image"):
@@ -1307,7 +1339,17 @@ def make_review(job):
         job.review_done.clear()
         job.status = "review"
         job.log("    画像の確認を待っています（画面の「画像の確認」で選んでください）")
-        job.review_done.wait()
+        job.seen = time.time()
+        while not job.review_done.wait(30):
+            if time.time() - job.seen > REVIEW_ABANDON:      # 画面を閉じた・開き直したまま戻ってこない
+                job.log(f"    確認の画面が{REVIEW_ABANDON // 60}分開かれていないので、今の内容のまま続けます")
+                break
+        busy = [t for t in job.redo if t.is_alive()]
+        if busy:
+            job.log("    作り直している画像・動画が終わるのを待っています …")
+        for t in busy:
+            t.join()
+        job.redo.clear()
         job.review = None
         job.status = "running"
     return review
@@ -1337,8 +1379,11 @@ def review_action(job, action, n, scene=None):
 
         def work():
             regenerate(sl)
-            job.review["items"] = review_items(out, data)
-        threading.Thread(target=work, daemon=True).start()
+            if job.review is not None and job._review_ctx[3] == "image":
+                job.review["items"] = review_items(out, data)
+        t = threading.Thread(target=work, daemon=True)
+        job.redo.append(t)
+        t.start()
 
 
 def video_review_action(job, out, data, regenerate, action, n, motion=None):
@@ -1369,8 +1414,11 @@ def video_review_action(job, out, data, regenerate, action, n, motion=None):
         def work():
             regenerate(sl)
             sl.pop("_videoDropped", None)
-            job.review["items"] = review_items(out, data, "video")
-        threading.Thread(target=work, daemon=True).start()
+            if job.review is not None and job._review_ctx[3] == "video":
+                job.review["items"] = review_items(out, data, "video")
+        t = threading.Thread(target=work, daemon=True)
+        job.redo.append(t)
+        t.start()
         return
     job.review["items"] = review_items(out, data, "video")
 
@@ -1979,6 +2027,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, browse(q.get("dir", [""])[0]))
             if path == "/api/project":
                 return self._send(200, project(q.get("dir", [""])[0]))
+            if path == "/api/jobs":                    # その動画の、終わっていない作業（画面を開き直したときに続きを見る）
+                p = q.get("project", [""])[0]
+                if not self._ok_path(q, p):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, {"jobs": [{"id": j.id, "kind": j.kind, "status": j.status, "user": j.user,
+                                                  "title": JOB_TITLES.get(j.kind, j.kind), "created": j.created}
+                                                 for j in sorted(active_jobs(p), key=lambda j: j.created)]})
             if path == "/api/vvRelay":                 # 子のPCの VOICEVOX：次に作る声の依頼を待つ（長く待つ）
                 job = JOBS.get(q.get("id", [""])[0])
                 if not job or not job.relay:
@@ -2015,10 +2070,13 @@ class Handler(BaseHTTPRequestHandler):
                                            log=lambda m: None)
                 except (TT.TTSError, ValueError) as e:
                     return self._send(400, {"error": str(e)})
-                f = BASE / "cache" / "vv_試聴.mp3"
+                f = BASE / "cache" / f"vv_試聴_{secrets.token_hex(4)}.mp3"   # 同時に試聴しても混ざらないよう、1回ごとに別のファイル
                 f.parent.mkdir(exist_ok=True)
                 f.write_bytes(audio)
-                return self._file(f)
+                try:
+                    return self._file(f)
+                finally:
+                    f.unlink(missing_ok=True)
             if path == "/api/tts":                     # 音声：スライドごとの状態・話者・費用の目安
                 if not self._ok_path(q, q.get("dir", [""])[0]):
                     return self._send(403, {"error": "forbidden"})
@@ -2211,7 +2269,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self._role(q) != "admin":
                     return self._send(403, {"error": "完成にするのは、確認（承認）で管理者が行います"})
                 if body.get("on"):
-                    if any(j.project == str(d) and j.status in ("queued", "running", "review") for j in JOBS.values()):
+                    if active_jobs(d):
                         return self._send(409, {"error": "作業中は完了にできません"})
                     f.write_text(json.dumps({"by": me, "at": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False),
                                  encoding="utf-8")
@@ -2230,7 +2288,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/shutdown":                 # 新しいプログラムで起動し直すとき
                 if SERVER_MODE:
                     return self._send(403, {"error": "サーバーは画面からは止められません"})
-                if any(j.status in ("running", "review") for j in JOBS.values()):
+                if active_jobs():
                     return self._send(409, {"error": "作業中です"})
                 threading.Thread(target=SERVER[0].shutdown, daemon=True).start()
                 return self._send(200, {"ok": True})
@@ -2353,7 +2411,7 @@ def watchdog(server):
     合図が届かなかったとき（強制終了など）のために、応答が30分途絶えても終了する。"""
     while True:
         time.sleep(10)
-        busy = any(j.status in ("running", "review", "queued") for j in JOBS.values())
+        busy = bool(active_jobs())
         now = time.time()
         closed = LAST_BYE[0] and LAST_BYE[0] >= LAST_PING[0] and now - LAST_BYE[0] > BYE_GRACE
         silent = LAST_PING[0] and now - LAST_PING[0] > HEARTBEAT_TIMEOUT

@@ -521,6 +521,7 @@ class VVRelay:
             while rid not in self.results and not self.closed:
                 left = end - time.time()
                 if left <= 0:
+                    self.pending, self.taken = None, False      # 遅れて届いた声は受け取らない
                     raise TTSError("このPCの VOICEVOX から声が返ってきませんでした。VOICEVOX が動いているか確かめてください。")
                 self.cv.wait(left)
             if rid not in self.results:
@@ -647,9 +648,7 @@ def vv_speakers(st=None, log=print):
     global _VV_SPEAKERS
     st = st or settings()
     rl = _relay()
-    if rl:                                   # 子のPCの VOICEVOX：声の一覧はブラウザーから受け取ったもの
-        if rl.speakers and _VV_SPEAKERS is None:
-            _VV_SPEAKERS = [(int(i), str(l)) for i, l in rl.speakers]
+    if rl:                                   # 子のPCの VOICEVOX：声の一覧はブラウザーから受け取ったもの（このPCの一覧には混ぜない）
         return [(int(i), str(l)) for i, l in (rl.speakers or [])]
     if _VV_SPEAKERS is None:
         vv_ensure(st, log)

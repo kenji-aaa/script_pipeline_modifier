@@ -746,6 +746,10 @@ function enableEditing(stageEl, pages, scale, onChange) {
   }, true);
   doc.addEventListener('mousemove', (e) => {
     if (!guideDrag) return;
+    if (e.buttons === 0) {             // プレビューの外でボタンを離した：ここでドラッグを終える
+      doc.dispatchEvent(new MouseEvent('mouseup', { clientX: e.clientX, clientY: e.clientY }));
+      return;
+    }
     const pos = Math.round(guideDrag.kind === 'v' ? e.clientX : e.clientY);
     USER_GUIDES[guideDrag.kind][guideDrag.idx] = pos;
     renderUserGuides();
@@ -923,6 +927,10 @@ function enableEditing(stageEl, pages, scale, onChange) {
   });
 
   doc.addEventListener('mousemove', (e) => {
+    if ((dragging || resizing) && e.buttons === 0) {   // プレビューの外でボタンを離した：ここでドラッグを終える
+      doc.dispatchEvent(new MouseEvent('mouseup', { clientX: e.clientX, clientY: e.clientY }));
+      return;
+    }
     if (resizing) {
       const w = Math.max(10, resizing.startW + (e.clientX - resizing.startX));
       const h = Math.max(10, resizing.startH + (e.clientY - resizing.startY));
@@ -1085,7 +1093,8 @@ function enableEditing(stageEl, pages, scale, onChange) {
   // 文字の編集中に押すと勝手にページが変わり、しかも html2video はそれを知らないので
   // 「表示は次のスライドなのにページ番号は1のまま」になってしまう。
   const DECK_KEYS = new Set(['ArrowLeft', 'ArrowRight', ' ', 'Spacebar', 'PageUp', 'PageDown']);
-  doc.addEventListener('keydown', (e) => {
+  // スライド側が document や window に付けたキーの処理より先に受け取るため、window の捕捉段階で聞く
+  doc.defaultView.addEventListener('keydown', (e) => {
     if (textEditingEl || isOwnUi(e.target)) {      // テキスト編集中・フォントサイズ欄入力中は通常の編集操作に任せる
       if (DECK_KEYS.has(e.key)) e.stopPropagation();   // カーソル移動・空白の入力はそのまま。スライドの送りだけ止める
       return;
@@ -1142,15 +1151,13 @@ function enableEditing(stageEl, pages, scale, onChange) {
     if (isUndoKey) {
       e.preventDefault();
       clearSelection();
-      history.undo();
-      notifyChange();
+      if (history.undo()) notifyChange();     // 戻すものが無いときは「直した」にしない（前回の直しを上書きしない）
     } else if (isRedoKey) {
       e.preventDefault();
       clearSelection();
-      history.redo();
-      notifyChange();
+      if (history.redo()) notifyChange();
     }
-  });
+  }, true);
 
   // 新しく差し込んだ要素(画像/テキスト/図形)を、幅・高さ・中央配置・入りアニメーション(既定:
   // フェードイン・遅延なし、種類・タイミングは選択中のツールバーから後で変更できる)まで
@@ -1255,6 +1262,9 @@ const STUDIO_KEEP = 10;      // 残しておくスライドの数（古いもの
 let studioKey = '';          // 今のスライドのHTMLの保存場所
 let studioDirty = false;     // このスライドを実際に直したか
 let studioTimer = 0;
+let EXPORTING = false;       // 書き出し中（動画が隠れ、画像が差し替わっている途中の DOM は保存しない）
+let SAVE_AFTER_EXPORT = false;
+let LOAD_SEQ = 0;            // 読み込んだ回数（前のスライドの遅れた保存の合図を、新しいスライドに当てない）
 function hashText(t) {
   let h = 0x811c9dc5, g = 0x01000193;
   for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h = Math.imul(h ^ c, 0x01000193); g = Math.imul(g ^ c, 0x5bd1e995); }
@@ -1325,19 +1335,10 @@ function saveAutosave() {
     if (!studioKey || !studioDirty) return;
     clearTimeout(studioTimer);              // 打つたびに数MBを写さないよう、手が止まってから保存する
     const key = studioKey;
-    studioTimer = setTimeout(() => {
-      if (!state || key !== studioKey) return;
-      studioPut(key, {
-        fileName: state.fileName,
-        editedHtml: getCleanHtml(state.doc),
-        slideIndex: state.slideIndex,
-        slideTransitions: state.slideTransitions,
-        settings: readSettingsForSave(),
-        savedAt: Date.now(),
-      }).catch((err) => console.warn('studio autosave failed', err));
-    }, 600);
+    studioTimer = setTimeout(() => studioFlush(key), 600);
     return;
   }
+  if (EXPORTING) { SAVE_AFTER_EXPORT = true; return; }
   try {
     const payload = {
       fileName: state.fileName,
@@ -1353,6 +1354,25 @@ function saveAutosave() {
     console.warn('autosave failed', err);
   }
 }
+
+// スタジオの中：待っていた保存を今する（書き出し中なら、終わってから）
+function studioFlush(key) {
+  studioTimer = 0;
+  if (!state || key !== studioKey) return;
+  if (EXPORTING) { SAVE_AFTER_EXPORT = true; return; }
+  studioPut(key, {
+    fileName: state.fileName,
+    editedHtml: getCleanHtml(state.doc),
+    slideIndex: state.slideIndex,
+    slideTransitions: state.slideTransitions,
+    settings: readSettingsForSave(),
+    savedAt: Date.now(),
+  }).catch((err) => console.warn('studio autosave failed', err));
+}
+// 画面を閉じる・スタジオが読み込み直すとき、待っている保存をすぐにする
+addEventListener('pagehide', () => {
+  if (IN_STUDIO && studioTimer) { clearTimeout(studioTimer); studioFlush(studioKey); }
+});
 
 // スタジオの中：同じスライドを前回直した内容が残っていれば、続きから直すか聞く
 async function offerStudioRestore(rawHtml, fileName) {
@@ -1647,7 +1667,10 @@ async function setupFromHtml(rawHtml, fileName, { domHtml, restoreSlideIndex, re
   logEl.textContent = '';
   state = null;
   editHint.style.display = 'none';
+  const myLoad = ++LOAD_SEQ;
+  if (!IN_STUDIO && !domHtml) document.getElementById('restoreBanner').style.display = 'none';   // 別のファイルを選んだ：前回の復元の案内は消す
   if (IN_STUDIO) {
+    clearTimeout(studioTimer); studioTimer = 0;     // 前のスライドの待っている保存は捨てる（読み込み直しの前に pagehide で保存済み）
     studioKey = hashText(rawHtml);
     studioDirty = !!domHtml;      // 前回の直しを戻したときは、そのまま保存を続ける
     document.getElementById('restoreBanner').style.display = 'none';
@@ -1667,7 +1690,10 @@ async function setupFromHtml(rawHtml, fileName, { domHtml, restoreSlideIndex, re
 
     const scale = fitStagePreview(stageEl, width, height);
     const animBuffer = parseFloat(document.getElementById('animBuffer').value) || 0.7;
-    const editing = enableEditing(stageEl, pages, scale, () => { markEdited(); saveAutosave(); });
+    const editing = enableEditing(stageEl, pages, scale, () => {
+      if (myLoad !== LOAD_SEQ) return;           // 前に読み込んだスライドの、遅れて来た合図
+      markEdited(); saveAutosave();
+    });
     editHint.style.display = 'block';
     slideNav.style.display = 'flex';
     transitionNav.style.display = 'flex';
@@ -1847,7 +1873,9 @@ startBtn.addEventListener('click', async () => {
   let sequentialGap = sequentialGapInput ? parseFloat(sequentialGapInput) : null;
   const slideCountInput = document.getElementById('slideCount').value.trim();
   const durationsInput = document.getElementById('durations').value.trim();
-  let durations = durationsInput ? JSON.parse(durationsInput) : null;
+  let durations = null;
+  try { durations = durationsInput ? JSON.parse(durationsInput) : null; }
+  catch (e) { alert('「各スライドの秒数」の書き方が正しくありません（例：[3, 5, 4]）'); return; }
   const slideCount = slideCountInput ? parseInt(slideCountInput, 10) : pages.length;
   // durationsを指定した場合、要素数が足りないと(旧実装は)黙って「各スライド静止秒数」で埋めてしまい、
   // 台本とHTMLでスライド数がずれたプロジェクトでもエラーにならずずれた動画ができてしまっていた。
@@ -1870,6 +1898,7 @@ startBtn.addEventListener('click', async () => {
   }
 
   editing.clearSelection(); // 選択枠が映像に映り込まないようにする
+  EXPORTING = true;
   showExportOverlay(true);
   startBtn.disabled = true;
   setProgress(0);
@@ -2102,5 +2131,7 @@ startBtn.addEventListener('click', async () => {
     showExportOverlay(false);
     startBtn.disabled = false;
     goToSlide(state.slideIndex); // 変換ループで最後のスライドに移動したままなので、元の位置に戻す
+    EXPORTING = false;
+    if (SAVE_AFTER_EXPORT) { SAVE_AFTER_EXPORT = false; if (IN_STUDIO) studioFlush(studioKey); else saveAutosave(); }
   }
 });

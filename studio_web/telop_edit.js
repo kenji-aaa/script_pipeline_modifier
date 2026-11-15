@@ -784,21 +784,25 @@
 
   // ---- 保存・書き出し ----
   function setDirty(v) {
+    if (v) TE.rev = (TE.rev || 0) + 1;     // 直した回数（保存している間に直したかを見分ける）
     TE.dirty = v;
     q("teDirty").textContent = v ? "● 保存していない直しがあります" : "";
   }
   async function save() {
     if (!TE.item) return false;
     TE.entries.forEach((e) => { e.t = e.t.replace(/\r/g, "").replace(/\n\s*\n+/g, "\n").trim(); });   // 空の行は詰める（サーバーと同じ）
+    const rev = TE.rev;
     try {
       const r = await api("/api/telopSave", { srt: TE.item.srt, srtMtime: TE.item.srtMtime,
                                                 entries: TE.entries.map((e) => [e.a, e.b, e.t]) });
       TE.item.srtMtime = r.srtMtime;
-      TE.entries = TE.entries.filter((e) => e.t.trim()).sort((x, y) => x.a - y.a);
+      if (TE.rev === rev) {
+        TE.entries = TE.entries.filter((e) => e.t.trim()).sort((x, y) => x.a - y.a);
+        setDirty(false);
+        renderList();
+      }   // 保存している間にまた直したときは、並べ替えずに「保存していない直し」のまま（行の番号がずれないように）
       TE.item.entries = TE.entries.map((e) => [e.a, e.b, e.t]);
       TE.item.edited = true;
-      setDirty(false);
-      renderList();
       if (!(TE.item.changed || []).length) q("teState").textContent = "手で直したテロップです";
       q("teJob").textContent = `保存しました（${r.count}行）`;
       return true;
@@ -822,16 +826,17 @@
     video.pause();
     closeViewer();
     const name = TE.item.name;
+    let job = null;
     if (mix.rebuild) {
       const why = changed.length ? `動画を組み立てたあとに、素材（${changed.join("・")}）が変わりました。`
                                  : "音（BGM・音量）の設定が、いまの動画と違います。";
       if (!confirm(why + "\n動画を組み立て直してから、テロップを焼き込みます（数分かかります）。")) return;
-      await runJob({ ...mix.body, name, premiere: false, premiereProject: false, mp4: true, burn: true },
-                   "動画を組み立て直して、テロップ入りで書き出す");
+      job = await runJob({ ...mix.body, name, premiere: false, premiereProject: false, mp4: true, burn: true },
+                         "動画を組み立て直して、テロップ入りで書き出す");
     } else {
-      await runJob({ kind: "telopBurn", srt: TE.item.srt }, "テロップ入りで書き出す");
+      job = await runJob({ kind: "telopBurn", srt: TE.item.srt }, "テロップ入りで書き出す");
     }
-    if (!JOB) return;           // 作業が始まらなかった（断られた・ほかの作業中）
+    if (!job) return;           // 作業が始まらなかった（断られた・ほかの作業中）
     q("teBurn").disabled = true;
     q("teView").hidden = true;
     const started = Date.now();
@@ -850,13 +855,13 @@
           break;
         }
       }
-      if (JOB) showBusy(null, (lines[lines.length - 1] || "").trim(), pct, Date.now() - started);
-      if (!JOB) {
+      if (JOB === job) showBusy(null, (lines[lines.length - 1] || "").trim(), pct, Date.now() - started);
+      else {
         clearInterval(TE.jobTimer);
         hideBusy();
         q("teBurn").disabled = false;
         const ok = /✅ テロップ入り MP4/.test($("log").textContent);
-        await refresh(name);
+        await refresh(name, ok);
         q("teJob").textContent = ok ? `書き出しました：${name}_テロップ入り.mp4（完成フォルダ）` : "書き出せませんでした。下の記録を見てください";
         if (ok && !el.hidden) openViewer(true);
       }
@@ -880,13 +885,21 @@
   }
 
   // 書き出した後：ファイルの情報を読み直す（動画を組み立て直したときは再生する動画も新しくする）
-  async function refresh(name) {
+  async function refresh(name, ok) {
     let d;
     try { d = await api(`/api/telop?dir=${encodeURIComponent(PROJ.dir)}`); } catch (e) { return; }
     const i = d.items.findIndex((x) => x.name === name);
     if (i < 0) return;
     const it = d.items[i];
     TE.data.items = d.items;
+    if (ok) TE.bgmTouched = false;        // 書き出せなかったときは、変えた BGM を覚えたまま（次の書き出しで組み立て直す）
+    if (TE.item && TE.item.name !== name) {
+      // 書き出している間に、別のファイルに切り替えた：そちらの直しはそのまま。一覧の番号だけ合わせる
+      const cur = d.items.findIndex((x) => x.name === TE.item.name);
+      if (cur >= 0) { TE.item = { ...d.items[cur], entries: TE.item.entries }; q("teFile").value = String(cur); }
+      renderDeliver();
+      return;
+    }
     if (TE.dirty) {
       TE.item = { ...it, entries: TE.item.entries };
     } else {
@@ -897,7 +910,6 @@
     q("teFile").value = String(i);
     q("teView").hidden = !it.burned;
     renderDeliver();
-    TE.bgmTouched = false;
     renderBgmNow();
   }
 
@@ -1163,8 +1175,8 @@
       : `動画を書き出したあとに素材が変わったので（${changed.join("・")}）、動画を組み立て直します。直したテロップは、テロップが変わっていなければそのまま使えます。`;
     if (!await ask({ title: "字幕の調整の準備をします", note: why + "数分かかります。できたら、字幕の調整画面が開きます。",
                      ok: "組み立てて開く" })) return;
-    await runJob({ ...o, burn: false }, "字幕調整の準備（動画を組み立てる）");
-    if (JOB) JOB.onDone = (j) => { if (j.status === "done") openEditor(); };
+    const job = await runJob({ ...o, burn: false }, "字幕調整の準備（動画を組み立てる）");
+    if (job) job.onDone = (j) => { if (j.status === "done") openEditor(); };
   }
   const btn = document.getElementById("btnTelopEdit");
   if (btn) btn.onclick = prepareAndOpen;
