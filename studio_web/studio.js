@@ -2568,7 +2568,7 @@ async function pollJob() {
     $("log").scrollTop = $("log").scrollHeight;
   }
   JOB.next = j.next;
-  $("jobStatus").textContent = { queued: `順番待ち（${j.position || 1}番目）`, running: "実行中…", review: "画像の確認待ち",
+  $("jobStatus").textContent = { queued: `順番待ち（${j.pool ? j.pool + "の" : ""}${j.position || 1}番目）`, running: "実行中…", review: "画像の確認待ち",
                                  done: "完了", error: "エラー" }[j.status];
   if (j.status === "review" && j.review) {
     // ほかの画面（画像の差し替え・納品など）を開いているときは、それを消さない。閉じたら次の様子見で出す

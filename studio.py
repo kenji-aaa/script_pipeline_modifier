@@ -1216,7 +1216,18 @@ JOBS = {}
 JOBS_LOCK = threading.Lock()
 
 
-JOB_SLOTS = threading.Semaphore(2 if SERVER_MODE else 4)   # 同時に動かす作業の数（ほかは順番待ち）
+# 同時に動かす作業の数（ほかは順番待ち）。待つ列は2つに分ける：
+#   ai    … AI・外のサービスを待つ作業（台本・画像・音声など）。この PC はほとんど働かないので多めに動かす
+#   media … ffmpeg で動画を書き出す作業。この PC の CPU・GPU を使い切るので少なく
+# AI の作業が詰まっていても書き出しは待たされない（逆も同じ）。
+POOL_SIZES = {"ai": 6 if SERVER_MODE else 4, "media": 2}
+POOLS = {k: threading.Semaphore(n) for k, n in POOL_SIZES.items()}
+POOL_NAMES = {"ai": "AI の作業", "media": "動画の書き出し"}
+MEDIA_KINDS = ("finish", "telopBurn", "ttsExport")
+
+
+def pool_of(kind):
+    return "media" if kind in MEDIA_KINDS else "ai"
 
 
 class Job:
@@ -1228,6 +1239,7 @@ class Job:
         self.created = time.time()
         self.logs = []
         self.status = "running"         # running / review / done / error
+        self.pool = pool_of(kind)       # 待つ列（POOLS）
         self.result = None
         self.error = None
         self.review = None              # 画像の確認：{"items": [...]}
@@ -1246,10 +1258,12 @@ class Job:
         self.seen = time.time()
         with self.lock:
             pos = 0
-            if self.status == "queued":
-                pos = 1 + sum(1 for j in list(JOBS.values()) if j.status == "queued" and j.created < self.created)
+            if self.status == "queued":       # 同じ列で、先に待っている作業の数＋1
+                pos = 1 + sum(1 for j in list(JOBS.values())
+                              if j.status == "queued" and j.pool == self.pool and j.created < self.created)
             return {"id": self.id, "kind": self.kind, "status": self.status, "logs": self.logs[since:],
-                    "position": pos, "user": self.user, "title": JOB_TITLES.get(self.kind, self.kind),
+                    "position": pos, "pool": POOL_NAMES[self.pool],
+                    "user": self.user, "title": JOB_TITLES.get(self.kind, self.kind),
                     "relay": bool(self.relay and not self.relay.closed),
                     "next": len(self.logs), "result": self.result, "error": self.error, "review": self.review}
 
@@ -1267,7 +1281,18 @@ JOB_TITLES = {"script": "台本を作る", "all": "台本からスライドま�
               "rebuild": "HTMLの作り直し", "tasteTest": "画像テイストの試し生成", "telop": "テロップを作る",
               "finish": "仕上げの書き出し", "addVideos": "動画を足す", "reviseScript": "台本を AI で直す",
               "tts": "音声を作る", "ttsExport": "動画用に書き出す", "slidesPartial": "画像・動画を変えて作り直す",
-              "mergeScript": "まとめて1本の台本にする", "readCheck": "音声の読みのチェック"}
+              "mergeScript": "まとめて1本の台本にする", "readCheck": "音声の読みのチェック",
+              "telopBurn": "テロップの焼き込み"}
+
+
+def take_slot(job):
+    """job の列の枠が空くまで待つ（待つ間は queued）。"""
+    sem = POOLS[job.pool]
+    if not sem.acquire(blocking=False):
+        job.status = "queued"
+        job.log(f"    ほかの作業が終わるのを待っています（{POOL_NAMES[job.pool]}の順番待ち） …")
+        sem.acquire()
+    job.status = "running"
 
 
 def start_job(kind, fn, project=None, user=""):
@@ -1283,10 +1308,7 @@ def start_job(kind, fn, project=None, user=""):
         JOBS[job.id] = job
 
     def run():
-        if not JOB_SLOTS.acquire(blocking=False):
-            job.log("    ほかの作業が終わるのを待っています …")
-            JOB_SLOTS.acquire()
-        job.status = "running"
+        take_slot(job)
         CO.begin(project, JOB_TITLES.get(kind, kind), job.id, user)
         try:
             job.result = fn(job)
@@ -1313,7 +1335,7 @@ def start_job(kind, fn, project=None, user=""):
             job.log(f"❌ 想定外のエラー：{e}")
             job.log(traceback.format_exc())
         finally:
-            JOB_SLOTS.release()
+            POOLS[job.pool].release()
     threading.Thread(target=run, daemon=True).start()
     return job
 
@@ -1363,18 +1385,21 @@ def make_review(job):
         job.status = "review"
         job.log("    画像の確認を待っています（画面の「画像の確認」で選んでください）")
         job.seen = time.time()
-        while not job.review_done.wait(30):
-            if time.time() - job.seen > REVIEW_ABANDON:      # 画面を閉じた・開き直したまま戻ってこない
-                job.log(f"    確認の画面が{REVIEW_ABANDON // 60}分開かれていないので、今の内容のまま続けます")
-                break
-        busy = [t for t in job.redo if t.is_alive()]
-        if busy:
-            job.log("    作り直している画像・動画が終わるのを待っています …")
-        for t in busy:
-            t.join()
-        job.redo.clear()
-        job.review = None
-        job.status = "running"
+        POOLS[job.pool].release()          # 人が選んでいる間は、枠をほかの作業に空ける
+        try:
+            while not job.review_done.wait(30):
+                if time.time() - job.seen > REVIEW_ABANDON:      # 画面を閉じた・開き直したまま戻ってこない
+                    job.log(f"    確認の画面が{REVIEW_ABANDON // 60}分開かれていないので、今の内容のまま続けます")
+                    break
+            busy = [t for t in job.redo if t.is_alive()]
+            if busy:
+                job.log("    作り直している画像・動画が終わるのを待っています …")
+            for t in busy:
+                t.join()
+            job.redo.clear()
+            job.review = None
+        finally:
+            take_slot(job)                 # 続きは、もう一度枠を取ってから（start_job の finally が返す）
     return review
 
 

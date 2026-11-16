@@ -17,11 +17,13 @@ ffmpeg / ffprobe が必要。
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -71,6 +73,78 @@ def _tool(name):
     if not exe:
         raise FinishError(f"{name} が見つかりません。ffmpeg をインストールし、PATH に入れてください。")
     return exe
+
+
+# ---- 動画の圧縮（GPU があれば使う） ------------------------------------------------
+# 長い書き出し（仕上げ・テロップの焼き込み）だけ GPU の圧縮を使う。CPU の倍くらい速く、CPU が空くので
+# 何人かが同時に書き出しても詰まりにくい。使えない・失敗したときは CPU（libx264）でやり直す。
+# 環境変数 STUDIO_HWENC=0 で使わない。h264_amf などの名前を入れると、それだけを試す。
+HW_ENCODERS = ("h264_nvenc", "h264_qsv", "h264_amf")
+_HW = {"name": None, "probed": False}
+_HW_LOCK = threading.Lock()
+
+
+def _hw_args(name, crf):
+    return {"h264_nvenc": ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", str(crf), "-b:v", "0"],
+            "h264_qsv": ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", str(crf)],
+            "h264_amf": ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp",
+                         "-qp_i", str(crf), "-qp_p", str(crf + 2)]}[name]
+
+
+def hw_encoder():
+    """この PC で使える GPU の圧縮の名前（無ければ None）。最初の1回だけ小さく試して覚える。"""
+    with _HW_LOCK:
+        if _HW["probed"]:
+            return _HW["name"]
+        _HW["probed"] = True
+        want = os.environ.get("STUDIO_HWENC", "").strip()
+        if want == "0":
+            return None
+        for name in ([want] if want in HW_ENCODERS else HW_ENCODERS):
+            try:
+                r = subprocess.run([_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=black:s=640x360:r=30:d=0.5",
+                                    "-pix_fmt", "yuv420p", *_hw_args(name, 20), "-f", "null", "-"],
+                                   capture_output=True, timeout=30)
+            except (OSError, subprocess.TimeoutExpired, FinishError):
+                continue
+            if r.returncode == 0:
+                _HW["name"] = name
+                break
+        return _HW["name"]
+
+
+def h264_args(crf, hw=True):
+    """映像の圧縮の指定。hw=False か GPU が無ければ CPU（libx264）。"""
+    name = hw_encoder() if hw else None
+    return _hw_args(name, crf) if name else ["-c:v", "libx264", "-preset", "fast", "-crf", str(crf)]
+
+
+def hw_failed(log=print):
+    """GPU の圧縮で書き出せなかった：このあとは CPU だけで書き出す。"""
+    with _HW_LOCK:
+        if _HW["name"]:
+            log(f"    GPU（{_HW['name']}）で書き出せなかったので、CPU で書き出し直します")
+        _HW["name"] = None
+
+
+def _encode(cmd, cwd, dur, label, log):
+    """ffmpeg を動かして、進み具合を5%ごとに知らせる。(終了コード, エラーの文)"""
+    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace")
+    errs = []
+    t = threading.Thread(target=lambda: errs.append(proc.stderr.read()), daemon=True)
+    t.start()                          # エラーの文を別に読む（溜まって ffmpeg が止まらないように）
+    last = -1
+    for line in proc.stdout:
+        m = re.match(r"out_time_us=(\d+)", line.strip())
+        if m and dur:
+            pct = min(int(int(m.group(1)) / 1e6 / dur * 100), 100)
+            if pct // 5 > last // 5:
+                log(f"    {label} … {pct}%")
+                last = pct
+    rc = proc.wait()
+    t.join()
+    return rc, "".join(errs)
 
 
 def probe(path):
@@ -1161,24 +1235,19 @@ def burn_telop(src, entries, out, log=print, style=None):
     tmp_out = out.with_name("." + out.stem + ".書き出し中.mp4")     # 「.」始まり：完成フォルダの一覧に出さない
     with tempfile.TemporaryDirectory() as tmp:
         write_ass(entries, Path(tmp) / "telop.ass", style)
-        cmd = [_tool("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
-               "-i", str(src), "-vf", ass_filter(tmp), "-map", "0:v:0", "-map", "0:a?",
-               "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-               "-c:a", "copy", "-movflags", "+faststart", str(tmp_out)]
-        proc = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, encoding="utf-8", errors="replace")
-        last = -1
-        for line in proc.stdout:
-            m = re.match(r"out_time_us=(\d+)", line.strip())
-            if m and dur:
-                pct = min(int(int(m.group(1)) / 1e6 / dur * 100), 100)
-                if pct // 5 > last // 5:
-                    log(f"    テロップの焼き込み中 … {pct}%")
-                    last = pct
-        err = proc.stderr.read()
-        if proc.wait() != 0:
+        for hw in (True, False):
+            used_hw = bool(hw and hw_encoder())
+            cmd = [_tool("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
+                   "-i", str(src), "-vf", ass_filter(tmp), "-map", "0:v:0", "-map", "0:a?",
+                   *h264_args(20, hw), "-pix_fmt", "yuv420p",
+                   "-c:a", "copy", "-movflags", "+faststart", str(tmp_out)]
+            rc, err = _encode(cmd, tmp, dur, "テロップの焼き込み中", log)
+            if rc == 0:
+                break
             tmp_out.unlink(missing_ok=True)
-            raise FinishError("テロップの焼き込みに失敗しました。\n" + err.strip()[-800:])
+            if not used_hw:
+                raise FinishError("テロップの焼き込みに失敗しました。\n" + err.strip()[-800:])
+            hw_failed(log)
     return _put_in_place(tmp_out, out)
 
 
@@ -1326,31 +1395,26 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
             write_ass(telop_entries, Path(tmp) / "telop.ass")
             graph.append(f"{vout}{ass_filter(tmp)}[vt]")      # パスの書き方の問題を避けるため、作業フォルダで実行する
             vout = "[vt]"
-        cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats"]
-        for p in inputs:
-            cmd += ["-i", str(Path(p).resolve())]
-        cmd += ["-filter_complex", ";".join(graph), "-map", vout, "-map", "[ac]",
-                "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", f"{fps}",
-                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp_mp4)]
-        if with_stems:
-            cmd += ["-map", "[vstem]", "-c:a", "aac", "-b:a", "128k", str(tmp_voice)]
-            if bgm_stem:
-                cmd += ["-map", "[bstem]", "-c:a", "aac", "-b:a", "128k", str(tmp_bgm)]
-        proc = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, encoding="utf-8", errors="replace")
-        last = -1
-        for line in proc.stdout:
-            m = re.match(r"out_time_us=(\d+)", line.strip())
-            if m and plan["duration"]:
-                pct = min(int(int(m.group(1)) / 1e6 / plan["duration"] * 100), 100)
-                if pct // 5 > last // 5:
-                    log(f"    書き出し中 … {pct}%")
-                    last = pct
-        err = proc.stderr.read()
-        if proc.wait() != 0:
+        for hw in (True, False):
+            used_hw = bool(hw and hw_encoder())
+            cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats"]
+            for p in inputs:
+                cmd += ["-i", str(Path(p).resolve())]
+            cmd += ["-filter_complex", ";".join(graph), "-map", vout, "-map", "[ac]",
+                    *h264_args(20, hw), "-pix_fmt", "yuv420p", "-r", f"{fps}",
+                    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp_mp4)]
+            if with_stems:
+                cmd += ["-map", "[vstem]", "-c:a", "aac", "-b:a", "128k", str(tmp_voice)]
+                if bgm_stem:
+                    cmd += ["-map", "[bstem]", "-c:a", "aac", "-b:a", "128k", str(tmp_bgm)]
+            rc, err = _encode(cmd, tmp, plan["duration"], "書き出し中", log)
+            if rc == 0:
+                break
             for f in (tmp_mp4, tmp_voice, tmp_bgm):
                 f.unlink(missing_ok=True)
-            raise FinishError("動画の書き出しに失敗しました。\n" + err.strip()[-800:])
+            if not used_hw:
+                raise FinishError("動画の書き出しに失敗しました。\n" + err.strip()[-800:])
+            hw_failed(log)
     # 書き出し中の名前で作ってから置き換える（途中で止まっても、前の動画が壊れたまま残らない）
     done = _put_in_place(tmp_mp4, out)
     if with_stems:                    # 聞き比べ用の音は、置き換えられなくても動画には関係ないので止めない
