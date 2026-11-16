@@ -208,6 +208,21 @@
           <input id="bgBlur" type="range" min="0" max="20" step="1" value="6" />
           <span class="val" id="bgBlurVal">6px</span>
         </div>
+        <div class="row">
+          <label for="bgFile">背景に画像を使う</label>
+          <input id="bgFile" type="file" accept="image/png,image/jpeg,image/webp" />
+        </div>
+        <p class="hint">スライドの画像など、好きな画像を背景にできます（選ぶと上の「背景」に「選んだ画像」として入ります）。スライドをそのまま見せたいときは、背景ぼかしを 0 にしてください。</p>
+        <div class="row">
+          <label for="charMode">立ち絵の出し方</label>
+          <select id="charMode">
+            <option value="通常">立ち絵</option>
+            <option value="シルエット">シルエット（話者の色）</option>
+            <option value="シルエット灰">シルエット（灰色）</option>
+            <option value="なし">出さない（字幕だけ）</option>
+          </select>
+        </div>
+        <p class="hint">シルエットは立ち絵と同じ形を1色で塗ります（話している人が明るくなります）。出さないときは、だれが話しているかを字幕の名前と色で見分けます。</p>
       </fieldset>
 
       <fieldset>
@@ -2207,6 +2222,7 @@ const config = {
   対話ファイル: "tesuto_010.timing.json",
   背景: "assets/bg/会議室.png",
   背景表示: true,
+  立ち絵の出し方: "通常", // "通常"＝立ち絵／"シルエット"＝話者の色の影絵／"シルエット灰"＝灰色の影絵／"なし"＝出さない（字幕だけ）
   背景ぼかし: 6,
   字幕表示: true,
   字幕の色分け: "文字", // 話者の色で字幕を塗り分ける："文字"＝文字の色／"帯"＝帯（背景）の色／"なし"＝白い文字
@@ -2338,6 +2354,8 @@ async function preloadAll() {
       }
     }
   }
+  // 自分で選んだ背景の画像（data:URI。候補の一覧には無い）
+  if (config.背景 && !String(config.背景).startsWith("#")) urls.add(config.背景);
   await Promise.all([...urls].map(loadImage));
 }
 
@@ -2438,6 +2456,36 @@ function drawCharacter(ctx, sp, active, mouthOpenAmount) {
   const openImg = resolvedImages.get(pair.open);
   if (!closedImg) return;
 
+  // シルエット：立ち絵と同じ形を1色で塗る（顔・表情は見せない。口パクもしない）
+  const mode = config.立ち絵の出し方 ?? "通常";
+  if (mode === "シルエット" || mode === "シルエット灰") {
+    const color = mode === "シルエット灰" ? "#3a3f4b" : mixHex(sp.color ?? "#4a90d9", "#0c0e16", 0.25);
+    return drawCharacterImage(ctx, sp, active, silhouetteOf(closedImg, color), null, 0);
+  }
+  return drawCharacterImage(ctx, sp, active, closedImg, openImg, mouthOpenAmount);
+}
+
+// 立ち絵の形を1色で塗った絵（絵と色ごとに1回だけ作って覚えておく）
+const silhouetteCache = new Map();
+function silhouetteOf(img, color) {
+  let byColor = silhouetteCache.get(img);
+  if (!byColor) silhouetteCache.set(img, byColor = new Map());
+  let c = byColor.get(color);
+  if (!c) {
+    c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = color;
+    g.fillRect(0, 0, c.width, c.height);
+    byColor.set(color, c);
+  }
+  return c;
+}
+
+function drawCharacterImage(ctx, sp, active, closedImg, openImg, mouthOpenAmount) {
   const scale = sp.scale ?? 1;
   const height = 950 * scale;
   const w = closedImg.width * (height / closedImg.height);
@@ -2600,7 +2648,7 @@ function drawFrameSync(ctx, lines, t, isSilent = false) {
   ctx.fillRect(0, 0, W, H);
 
   if (config.背景表示) {
-    const isImg = config.背景.includes(".");
+    const isImg = !String(config.背景).startsWith("#");   // "#00b140" などは色、それ以外は画像（data:URI も）
     if (isImg) {
       const bg = resolvedImages.get(config.背景);
       if (bg) {
@@ -2656,7 +2704,7 @@ function drawFrameSync(ctx, lines, t, isSilent = false) {
   const rhythmAmount = mouthAmountAtFrame(frameIdx, config.口パクリズム);
 
   for (const [name, raw] of Object.entries(config.話者)) {
-    if (raw.role === "narrator") continue;
+    if (raw.role === "narrator" || config.立ち絵の出し方 === "なし") continue;
     const sp = resolve(raw);
     const isActive = name === activeSpeaker;
     sp._expr = lastExpressionOf(name);
@@ -3300,8 +3348,42 @@ function togglePlay() {
 
 // 設定パネルの表示値を config から反映するだけ（リスナーは張り直さない）。
 // 設定ファイルを読み込んだ直後など、値だけ更新したい場合に呼ぶ。
+// 見せ方の好み（立ち絵の出し方・字幕の色分け）は、このブラウザーに覚えておく。
+// スタジオの中では開くたびに設定が初めに戻るので、毎回選び直さなくて済むように。
+// .dlgproj を開いたときは、その中の設定が優先される。
+const PREFS_KEY = "skitscope:prefs";
+const PREF_KEYS = ["立ち絵の出し方", "字幕の色分け"];
+function loadPrefs() {
+  try {
+    const v = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+    const pick = {};
+    for (const k of PREF_KEYS) if (typeof v[k] === "string") pick[k] = v[k];
+    updateConfig(pick);
+  } catch (e) { /* 覚えていなくても動く */ }
+}
+function savePrefs() {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(Object.fromEntries(PREF_KEYS.map((k) => [k, config[k]]))));
+  } catch (e) { /* 保存できなくても動く */ }
+}
+
+// 自分で選んだ背景の画像（data:URI）は、背景の一覧に「選んだ画像」として足してから選ぶ
+function ensureCustomBgOption(name) {
+  const sel = document.getElementById("bgSelect");
+  const v = config.背景;
+  if ([...sel.options].some((o) => o.value === v)) return;
+  sel.querySelector("option[data-custom]")?.remove();
+  const opt = document.createElement("option");
+  opt.value = v;
+  opt.dataset.custom = "1";
+  opt.textContent = `選んだ画像${name ? `（${name}）` : ""}`;
+  sel.appendChild(opt);
+}
+
 function refreshControlValues() {
+  ensureCustomBgOption();
   document.getElementById("bgSelect").value = config.背景;
+  document.getElementById("charMode").value = config.立ち絵の出し方 ?? "通常";
   document.getElementById("bgShow").checked = config.背景表示;
   document.getElementById("bgBlur").value = String(config.背景ぼかし);
   document.getElementById("bgBlurVal").textContent = `${config.背景ぼかし}px`;
@@ -3335,11 +3417,36 @@ function wireBasicControls() {
   const exportPad = document.getElementById("exportPad");
   const exportPadVal = document.getElementById("exportPadVal");
 
+  loadPrefs();
   refreshControlValues();
 
   bgSelect.addEventListener("change", async () => {
     updateConfig({背景: bgSelect.value});
     await preloadResolved(); // 切り替えた背景がまだ読み込まれていない場合に備えて読み込む
+    render();
+  });
+  const bgFile = document.getElementById("bgFile");
+  bgFile.addEventListener("change", async () => {
+    const f = bgFile.files[0];
+    if (!f) return;
+    const url = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.onerror = () => rej(r.error);
+      r.readAsDataURL(f);
+    });
+    updateConfig({背景: url, 背景表示: true});
+    ensureCustomBgOption(f.name);
+    document.getElementById("bgSelect").value = url;
+    document.getElementById("bgShow").checked = true;
+    bgFile.value = "";
+    await preloadResolved();
+    render();
+  });
+  const charMode = document.getElementById("charMode");
+  charMode.addEventListener("change", () => {
+    updateConfig({立ち絵の出し方: charMode.value});
+    savePrefs();
     render();
   });
   bgShow.addEventListener("change", () => {
@@ -3365,6 +3472,7 @@ function wireBasicControls() {
   const subColorMode = document.getElementById("subColorMode");
   subColorMode.addEventListener("change", () => {
     updateConfig({字幕の色分け: subColorMode.value});
+    savePrefs();
     render();
   });
   punctStyle.addEventListener("change", () => {
