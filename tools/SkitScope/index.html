@@ -223,6 +223,15 @@
         </div>
         <p class="hint">字幕全体の既定の文字サイズ。長いセリフだけ小さくしたい場合は、下の「字幕・表情の個別上書き」でその行だけ個別に変更できる。</p>
         <div class="row">
+          <label for="subColorMode">話者で字幕の色を分ける</label>
+          <select id="subColorMode">
+            <option value="文字">文字の色</option>
+            <option value="帯">帯（背景）の色</option>
+            <option value="なし">分けない（白い文字）</option>
+          </select>
+        </div>
+        <p class="hint">だれが話しているかを、字幕の色で見分けられるようにします。色は話者ごとの「セリフ帯の色」（キャラ設定）を使います。ナレーションは白のままです。</p>
+        <div class="row">
           <label for="punctStyle">句読点を半角スペースに</label>
           <input id="punctStyle" type="checkbox" />
         </div>
@@ -2200,6 +2209,7 @@ const config = {
   背景表示: true,
   背景ぼかし: 6,
   字幕表示: true,
+  字幕の色分け: "文字", // 話者の色で字幕を塗り分ける："文字"＝文字の色／"帯"＝帯（背景）の色／"なし"＝白い文字
   句読点を半角スペースに変換: false, // 研修スライドの他テキストに合わせる表記統一オプション
   口パク感度: 0.04, // これ以下の(平滑化した)音量は無音とみなして口を閉じる
   口パクリズム: 6, // パクパクの速さ（フレーム数。小さいほど速く動く。無音でない間はこれで一定リズム）
@@ -2493,6 +2503,18 @@ function applyPunctuationStyle(text) {
   return text.replace(/[、。]/g, " ");
 }
 
+// 2つの色を混ぜる（t：b を混ぜる割合 0〜1）。alpha を渡すと rgba にする。色が読めないときは a をそのまま返す
+function mixHex(a, b, t, alpha) {
+  const rgb = (h) => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(h || "").trim());
+    return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
+  };
+  const x = rgb(a), y = rgb(b);
+  if (!x || !y) return alpha == null ? a : `rgba(12,14,22,${alpha})`;
+  const c = x.map((v, i) => Math.round(v * (1 - t) + y[i] * t));
+  return alpha == null ? `rgb(${c.join(",")})` : `rgba(${c.join(",")},${alpha})`;
+}
+
 function drawSubtitle(ctx, line, sp) {
   const narrator = sp?.role === "narrator";
   const displayName = sp?.displayName ?? line.speaker;
@@ -2515,8 +2537,13 @@ function drawSubtitle(ctx, line, sp) {
   const boxH = Math.max(150, padTop + textH + padBottom);
   const boxY = H - 56 - boxH;
 
+  // 話者で字幕の色を分ける（ナレーションは分けない）。文字の色は暗い帯の上で読めるよう、話者の色を明るくして使う
+  const colorMode = narrator ? "なし" : (config.字幕の色分け ?? "なし");
+  const boxFill = colorMode === "帯" ? mixHex(plate, "#0c0e16", 0.62, 0.9) : "rgba(12,14,22,0.82)";
+  const textFill = colorMode === "文字" ? mixHex(plate, "#ffffff", 0.35) : "#fff";
+
   ctx.save();
-  ctx.fillStyle = "rgba(12,14,22,0.82)";
+  ctx.fillStyle = boxFill;
   ctx.beginPath();
   ctx.roundRect(boxX, boxY, boxW, boxH, 16);
   ctx.fill();
@@ -2546,7 +2573,7 @@ function drawSubtitle(ctx, line, sp) {
   }
 
   ctx.save();
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = textFill;
   ctx.font = bodyFont;
   ctx.textBaseline = "alphabetic";
   const startY = boxY + padTop + fontSize;
@@ -3282,6 +3309,7 @@ function refreshControlValues() {
   document.getElementById("subFontSize").value = String(config.字幕文字サイズ);
   document.getElementById("subFontSizeVal").textContent = `${config.字幕文字サイズ}px`;
   document.getElementById("punctStyle").checked = config.句読点を半角スペースに変換;
+  document.getElementById("subColorMode").value = config.字幕の色分け ?? "なし";
   document.getElementById("mouthVol").value = String(config.口パク感度);
   document.getElementById("mouthVolVal").textContent = String(config.口パク感度);
   document.getElementById("mouthRhythm").value = String(config.口パクリズム);
@@ -3332,6 +3360,11 @@ function wireBasicControls() {
     const v = parseInt(subFontSize.value, 10);
     subFontSizeVal.textContent = `${v}px`;
     updateConfig({字幕文字サイズ: v});
+    render();
+  });
+  const subColorMode = document.getElementById("subColorMode");
+  subColorMode.addEventListener("change", () => {
+    updateConfig({字幕の色分け: subColorMode.value});
     render();
   });
   punctStyle.addEventListener("change", () => {
