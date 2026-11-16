@@ -3026,6 +3026,11 @@ function loadH2V(force) {
 function loadSkit(force) {
   const d = dialoguesFor(CARRY.timeline).find((x) => x.timing === CARRY.dialogue);
   loadTool("frSkit", "skitStatus", "skitscope", d ? `${d.timing}#${d.audioMtime || ""}` : "", "skit", force, async (win, doc) => {
+    // スタジオの中では SkitScope の見出し（ロゴ・新規／開く／保存）は要らないので隠す。
+    // 読み込みのボタン（見出しの中にある）は、隠れていても下で押せる
+    const hide = doc.createElement("style");
+    hide.textContent = "body > header { display: none !important; }";
+    doc.head.appendChild(hide);
     const [audio, timing] = await Promise.all([fetchFile(d.audio, "audio/mpeg"), fetchFile(d.timing, "application/json")]);
     putFile(doc, "audioFile", audio);
     putFile(doc, "timingFile", timing);

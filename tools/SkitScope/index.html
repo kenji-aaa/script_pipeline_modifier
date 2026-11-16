@@ -245,6 +245,7 @@
           <label for="subColorMode">話者で字幕の色を分ける</label>
           <select id="subColorMode">
             <option value="文字">文字の色</option>
+            <option value="帯">帯（背景）の色</option>
             <option value="なし">分けない（白い文字）</option>
           </select>
         </div>
@@ -2228,7 +2229,7 @@ const config = {
   立ち絵の出し方: "通常", // "通常"＝立ち絵／"シルエット"＝話者の色の影絵／"シルエット灰"＝灰色の影絵／"なし"＝出さない（字幕だけ）
   背景ぼかし: 6,
   字幕表示: true,
-  字幕の色分け: "文字", // 話者の色で字幕を塗り分ける："文字"＝文字の色／"なし"＝白い文字（前の版の "帯" は "文字" として扱う）
+  字幕の色分け: "文字", // 話者の色で字幕を塗り分ける："文字"＝文字の色／"帯"＝帯（背景）の色／"なし"＝白い文字
   句読点を半角スペースに変換: false, // 研修スライドの他テキストに合わせる表記統一オプション
   口パク感度: 0.04, // これ以下の(平滑化した)音量は無音とみなして口を閉じる
   口パクリズム: 6, // パクパクの速さ（フレーム数。小さいほど速く動く。無音でない間はこれで一定リズム）
@@ -2589,9 +2590,9 @@ function drawSubtitle(ctx, line, sp) {
   const boxY = H - 56 - boxH;
 
   // 話者で字幕の色を分ける（ナレーションは分けない）。文字の色は暗い帯の上で読めるよう、話者の色を明るくして使う
-  const colorMode = narrator || config.字幕の色分け === "なし" ? "なし" : "文字";
-  const boxFill = "rgba(12,14,22,0.82)";
-  const textFill = colorMode !== "なし" ? mixHex(plate, "#ffffff", 0.35) : "#fff";
+  const colorMode = narrator ? "なし" : (config.字幕の色分け === "なし" || config.字幕の色分け === "帯" ? config.字幕の色分け : "文字");
+  const boxFill = colorMode === "帯" ? mixHex(plate, "#0c0e16", 0.62, 0.9) : "rgba(12,14,22,0.82)";
+  const textFill = colorMode === "文字" ? mixHex(plate, "#ffffff", 0.35) : "#fff";
 
   ctx.save();
   ctx.fillStyle = boxFill;
@@ -3863,7 +3864,7 @@ function refreshControlValues() {
   document.getElementById("subFontSize").value = String(config.字幕文字サイズ);
   document.getElementById("subFontSizeVal").textContent = `${config.字幕文字サイズ}px`;
   document.getElementById("punctStyle").checked = config.句読点を半角スペースに変換;
-  document.getElementById("subColorMode").value = config.字幕の色分け === "なし" ? "なし" : "文字";   // 前の版の "帯" は "文字"
+  document.getElementById("subColorMode").value = ["文字", "帯", "なし"].includes(config.字幕の色分け) ? config.字幕の色分け : "文字";
   document.getElementById("mouthVol").value = String(config.口パク感度);
   document.getElementById("mouthVolVal").textContent = String(config.口パク感度);
   document.getElementById("mouthRhythm").value = String(config.口パクリズム);
