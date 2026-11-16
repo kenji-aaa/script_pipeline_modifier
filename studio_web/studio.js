@@ -1855,25 +1855,85 @@ $("ttsPauseSave").onclick = async () => {
 };
 
 // スライド1枚の読み上げ用の文章
+// 印（間・感情・サウンド）を1文字のように扱うための分け方
+const RD_TOKEN_RE = /<#[\d.]+#>|\{\/?emotion(?::[a-z]+)?\}|\((?:breath|laughs|sighs|coughs|clear-throat|groans|pant|inhale|exhale|chuckle)\)|[\s\S]/g;
+function rdTokens(t) { return String(t || "").match(RD_TOKEN_RE) || []; }
+// 台本と読み上げ用の文章の違い（文字ごと。印は1つのまとまり）：[["same"|"del"|"add", 文字列]]
+function rdDiff(a, b) {
+  const x = rdTokens(a), y = rdTokens(b), n = x.length, m = y.length;
+  if (n * m > 400000) return [["del", x.join("")], ["add", y.join("")]];      // 長すぎるときは丸ごと
+  const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [], push = (k, t) => { if (out.length && out[out.length - 1][0] === k) out[out.length - 1][1] += t; else out.push([k, t]); };
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (x[i] === y[j]) { push("same", x[i]); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) push("del", x[i++]);
+    else push("add", y[j++]);
+  }
+  while (i < n) push("del", x[i++]);
+  while (j < m) push("add", y[j++]);
+  return out;
+}
+// 印を、読める小さな札にして見せる
+function rdShow(t) {
+  const emo = ST.ttsEmotionJa || {}, snd = Object.fromEntries(ST.ttsSounds || []);
+  return esc(t).replace(/&lt;#([\d.]+)#&gt;/g, (_, v) => `<span class="rd-tag">間 ${v}秒</span>`)
+    .replace(/\{emotion:([a-z]+)\}/g, (_, k) => `<span class="rd-tag">${esc(emo[k] || k)}→</span>`)
+    .replace(/\{\/emotion\}/g, `<span class="rd-tag">←</span>`)
+    .replace(/\(([a-z-]+)\)/g, (m, k) => snd[k] ? `<span class="rd-tag">${esc(snd[k])}</span>` : m)
+    .replace(/\n/g, "<br>");
+}
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-tts-read]");
   if (!b || !TTS) return;
   const x = TTS.items.find((i) => String(i.n) === b.dataset.ttsRead);
+  const mm = ttsEngine() !== "voicevox";           // 感情・サウンドは MiniMax だけ（VOICEVOX は読まずに捨てる）
+  // 文の数（tts.count_sentences と同じ数え方：印を外し、改行を消して「。」で区切った、空でないもの）
+  const kuten = (t) => String(t).replace(RD_TOKEN_RE, (m) => m.length > 1 ? "" : m).replace(/\n/g, "").split("。").filter((p) => p.trim()).length;
   modal(`スライド${x.n}の読み上げ用の文章`, `
-    <p class="note">音声を作るときだけ、この文章で読みます（台本・スライドの文字は変わりません）。読み方をひらがなにする、間・感情・サウンドを入れる、などに使います。
-      「。」の数は台本と同じにしてください（文に合わせた登場がずれないように）。</p>
-    <div class="note">台本の文章</div><pre class="text" style="background:#f6f8fa;padding:8px;border-radius:8px">${esc(x.text)}</pre>
-    <div class="note" style="margin-top:8px">読み上げ用の文章${x.readingFrom === "dict" ? "（いまは辞書で読み替えた文章）" : ""}</div>
-    <div class="row" style="margin:6px 0"><span class="note" style="min-width:150px">間（カーソルの位置）：</span>
+    <style>
+      .rd-box{padding:10px 12px;border-radius:8px;font:14px/1.9 'Yu Gothic UI',sans-serif;white-space:normal;word-break:break-all}
+      .rd-del{background:#fde2e1;color:#b42318;text-decoration:line-through;border-radius:3px}
+      .rd-add{background:#fff1b8;color:#7a4d00;border-radius:3px;font-weight:600}
+      .rd-tag{display:inline-block;font-size:11px;line-height:1.5;padding:0 6px;margin:0 2px;border-radius:9px;background:#e6f4f1;color:#0f6b5c;vertical-align:1px;text-decoration:none;font-weight:600}
+      .rd-del .rd-tag{background:#fbd0cd;color:#b42318}
+      .rd-add .rd-tag{background:#ffe08a;color:#7a4d00}
+      .rd-legend span{padding:0 6px;border-radius:3px;margin-right:6px}
+    </style>
+    <p class="note" style="margin:0 0 10px">音声を作るときだけ、下の文章で読みます。台本やスライドの文字は変わりません。読み方をひらがなにする・間を入れる、などに使います。</p>
+    <div class="row" style="justify-content:space-between;align-items:baseline;margin:0"><b style="font-size:13px">台本と、読ませ方の違い</b>
+      <span class="note rd-legend"><span class="rd-del">台本から消した</span><span class="rd-add">読み上げで変えた・足した</span></span></div>
+    <div class="rd-box" id="rdDiffView" style="background:#f6f8fa;border:1px solid #e3e7ec;margin-top:6px"></div>
+    <div class="note" id="rdDiffNote" style="margin:4px 0 12px"></div>
+    <b style="font-size:13px">読み上げ用の文章（ここを直します）</b>${x.readingFrom === "dict" ? `<span class="note">　いまは辞書で読み替えた文章です</span>` : ""}
+    <div class="row" style="margin:6px 0"><span class="note" style="min-width:150px">間を入れる（カーソルの位置）：</span>
       ${[0.3, 0.5, 1].map((v) => `<button class="ghost small" data-rd-pause="${v}">${v}秒</button>`).join("")}</div>
-    <div class="row" style="margin:6px 0"><span class="note" style="min-width:150px">感情（選んだ範囲。無ければ全体）：</span>
+    ${mm ? `<div class="row" style="margin:6px 0"><span class="note" style="min-width:150px">感情（選んだ範囲。無ければ全体）：</span>
       ${Object.entries(ST.ttsEmotionJa).map(([k, v]) => `<button class="ghost small" data-rd-emo="${k}">${esc(v)}</button>`).join("")}
       <button class="ghost small" data-rd-emo="">感情を外す</button></div>
     <div class="row" style="margin:6px 0"><span class="note" style="min-width:150px">サウンド（カーソルの位置）：</span>
-      ${ST.ttsSounds.map(([k, v]) => `<button class="ghost small" data-rd-sound="${k}">${esc(v)}</button>`).join("")}</div>
+      ${ST.ttsSounds.map(([k, v]) => `<button class="ghost small" data-rd-sound="${k}">${esc(v)}</button>`).join("")}</div>` : ""}
     <textarea id="rdText" rows="${Math.max(4, x.say.split("\n").length + 2)}" style="font:14px/1.75 'Yu Gothic UI',sans-serif">${esc(x.say)}</textarea>
+    <div class="note" id="rdWarn" style="margin-top:4px"></div>
     <div class="row" style="justify-content:flex-end;margin-top:10px">
       <button class="ghost" id="rdClear">修正を取り消す（台本と辞書で読む）</button><button id="rdSave">保存</button></div>`);
+  // 違いを見せ直す（打つたびに）
+  const refresh = () => {
+    const say = $("rdText").value;
+    const d = rdDiff(x.text, say);
+    $("rdDiffView").innerHTML = d.map(([k, t]) => k === "same" ? rdShow(t) : `<span class="rd-${k}">${rdShow(t)}</span>`).join("");
+    const n = d.filter(([k]) => k !== "same").reduce((c, [k], i, arr) => c + (k === "add" && i > 0 && arr[i - 1][0] === "del" ? 0 : 1), 0);
+    $("rdDiffNote").textContent = n ? `台本と違うところ：${n}か所` : "台本と同じ文章で読みます（違うところはありません）";
+    const warn = [];
+    if (kuten(say) !== kuten(x.text)) warn.push(`⚠ 文の数（「。」で区切った数）が台本と違います（台本 ${kuten(x.text)}・読み上げ ${kuten(say)}）。同じにしないと保存できません（文に合わせた登場がずれるため）。`);
+    if (!mm && /\{\/?emotion|\((?:breath|laughs|sighs|coughs|clear-throat|groans|pant|inhale|exhale|chuckle)\)/.test(say))
+      warn.push("VOICEVOX では感情・サウンドの印は読みません（入っていても無視されます）。");
+    $("rdWarn").innerHTML = warn.map((w) => `<span style="color:#b42318">${esc(w)}</span>`).join("<br>");
+  };
+  $("rdText").addEventListener("input", refresh);
+  refresh();
   const save = async (reading) => {
     try {
       await api("/api/ttsReading", { dir: PROJ.dir, name: $("ttsName").value.trim(), n: x.n, base: x.text, reading });
@@ -1881,11 +1941,15 @@ document.addEventListener("click", (e) => {
       toast(reading ? "保存しました。このスライドは「作り直しが必要」になりました（「音声を作る」で作り直せます）。" : "取り消しました。");
     } catch (err) { toast(err.message); }
   };
-  document.querySelectorAll("[data-rd-pause]").forEach((pb) => pb.addEventListener("click", () => {
-    const ta = $("rdText"), tag = `<#${pb.dataset.rdPause}#>`;
-    const a = ta.selectionStart, z = ta.selectionEnd;
+  const put = (ta, a, z, tag, selectAll) => {
     ta.value = ta.value.slice(0, a) + tag + ta.value.slice(z);
-    ta.focus(); ta.selectionStart = ta.selectionEnd = a + tag.length;
+    ta.focus();
+    if (selectAll) { ta.selectionStart = a; ta.selectionEnd = a + tag.length; } else ta.selectionStart = ta.selectionEnd = a + tag.length;
+    refresh();
+  };
+  document.querySelectorAll("[data-rd-pause]").forEach((pb) => pb.addEventListener("click", () => {
+    const ta = $("rdText");
+    put(ta, ta.selectionStart, ta.selectionEnd, `<#${pb.dataset.rdPause}#>`);
   }));
   // 感情：選んだ範囲を {emotion:x}…{/emotion} で包む（範囲が無ければ全体。「感情を外す」は範囲内の印を消す）
   document.querySelectorAll("[data-rd-emo]").forEach((eb) => eb.addEventListener("click", () => {
@@ -1893,16 +1957,12 @@ document.addEventListener("click", (e) => {
     let a = ta.selectionStart, z = ta.selectionEnd;
     if (a === z) { a = 0; z = ta.value.length; }
     const inner = ta.value.slice(a, z).replace(/\{\/?emotion(?::[a-z]+)?\}/g, "");
-    const wrapped = eb.dataset.rdEmo ? `{emotion:${eb.dataset.rdEmo}}${inner}{/emotion}` : inner;
-    ta.value = ta.value.slice(0, a) + wrapped + ta.value.slice(z);
-    ta.focus(); ta.selectionStart = a; ta.selectionEnd = a + wrapped.length;
+    put(ta, a, z, eb.dataset.rdEmo ? `{emotion:${eb.dataset.rdEmo}}${inner}{/emotion}` : inner, true);
   }));
   // サウンド：カーソルの位置に (breath) などを入れる
   document.querySelectorAll("[data-rd-sound]").forEach((sb) => sb.addEventListener("click", () => {
-    const ta = $("rdText"), tag = `(${sb.dataset.rdSound})`;
-    const a = ta.selectionStart, z = ta.selectionEnd;
-    ta.value = ta.value.slice(0, a) + tag + ta.value.slice(z);
-    ta.focus(); ta.selectionStart = ta.selectionEnd = a + tag.length;
+    const ta = $("rdText");
+    put(ta, ta.selectionStart, ta.selectionEnd, `(${sb.dataset.rdSound})`);
   }));
   $("rdSave").onclick = () => save($("rdText").value);
   $("rdClear").onclick = () => save(null);
