@@ -132,6 +132,10 @@
       <div class="row">
         <button id="loadProjectBtn">読み込む</button>
       </div>
+      <div class="row" style="border-top:1px solid #444; padding-top:10px; margin-top:12px;">
+        <button id="openBuilderBtn" title="VOICEPEAKの台本(.vpp)と音声ファイルから、タイミングを作ってそのまま読み込む">VOICEPEAKから作る…</button>
+        <span class="hint">.vppと音声ファイルから、mp3/jsonを書き出さずにそのまま読み込めます</span>
+      </div>
     </div>
     <div id="savePanel" hidden>
       <button id="overwriteSaveBtn">上書き保存</button>
@@ -241,7 +245,6 @@
           <label for="subColorMode">話者で字幕の色を分ける</label>
           <select id="subColorMode">
             <option value="文字">文字の色</option>
-            <option value="帯">帯（背景）の色</option>
             <option value="なし">分けない（白い文字）</option>
           </select>
         </div>
@@ -2225,7 +2228,7 @@ const config = {
   立ち絵の出し方: "通常", // "通常"＝立ち絵／"シルエット"＝話者の色の影絵／"シルエット灰"＝灰色の影絵／"なし"＝出さない（字幕だけ）
   背景ぼかし: 6,
   字幕表示: true,
-  字幕の色分け: "文字", // 話者の色で字幕を塗り分ける："文字"＝文字の色／"帯"＝帯（背景）の色／"なし"＝白い文字
+  字幕の色分け: "文字", // 話者の色で字幕を塗り分ける："文字"＝文字の色／"なし"＝白い文字（前の版の "帯" は "文字" として扱う）
   句読点を半角スペースに変換: false, // 研修スライドの他テキストに合わせる表記統一オプション
   口パク感度: 0.04, // これ以下の(平滑化した)音量は無音とみなして口を閉じる
   口パクリズム: 6, // パクパクの速さ（フレーム数。小さいほど速く動く。無音でない間はこれで一定リズム）
@@ -2586,9 +2589,9 @@ function drawSubtitle(ctx, line, sp) {
   const boxY = H - 56 - boxH;
 
   // 話者で字幕の色を分ける（ナレーションは分けない）。文字の色は暗い帯の上で読めるよう、話者の色を明るくして使う
-  const colorMode = narrator ? "なし" : (config.字幕の色分け ?? "なし");
-  const boxFill = colorMode === "帯" ? mixHex(plate, "#0c0e16", 0.62, 0.9) : "rgba(12,14,22,0.82)";
-  const textFill = colorMode === "文字" ? mixHex(plate, "#ffffff", 0.35) : "#fff";
+  const colorMode = narrator || config.字幕の色分け === "なし" ? "なし" : "文字";
+  const boxFill = "rgba(12,14,22,0.82)";
+  const textFill = colorMode !== "なし" ? mixHex(plate, "#ffffff", 0.35) : "#fff";
 
   ctx.save();
   ctx.fillStyle = boxFill;
@@ -3245,6 +3248,475 @@ async function parseProjectFile(file) {
 }
 
 
+// VOICEPEAK取り込み（旧 SkitBuilder をSkitScopeに統合したもの）。
+// .vpp(VOICEPEAKプロジェクト)の台本と、行ごとの音声ファイルから、タイミング(timing)と1本につなげた音声を作り、
+// そのままSkitScopeに読み込ませる。mp3/jsonのファイルを一度書き出して選び直す手間が要らない。
+// 音声は外部ライブラリ無しで、ブラウザ内でWAVにまとめる（保存したい場合はSkitScope側の「保存」=.dlgprojでOK）。
+
+const SPEAKER_MAP_KEY = "cuebuilder.speakerMap.v1"; // SkitBuilder時代の話者名設定をそのまま引き継ぐ
+const TARGET_SAMPLE_RATE = 44100;
+
+const BUILDER_CSS = `
+#builderOverlay { position: fixed; inset: 0; z-index: 900; background: rgba(0,0,0,0.78); overflow-y: auto; padding: 24px 16px; }
+#builderOverlay[hidden] { display: none; }
+#builderOverlay .vb-window { max-width: 1000px; margin: 0 auto; background: #232323; border: 1px solid #444; border-radius: 10px; padding: 16px 20px 20px; }
+#builderOverlay .vb-title { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+#builderOverlay .vb-title h2 { margin: 0; font-size: 20px; flex: 1; }
+#builderOverlay .vb-sub { color: #aaa; font-size: 14px; margin: 0 0 12px; }
+#builderOverlay .vb-panel { border: 1px solid #444; border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; background: #1d1d1d; }
+#builderOverlay .vb-row { display: flex; align-items: center; gap: 10px; margin: 4px 0; flex-wrap: wrap; }
+#builderOverlay .vb-row label { color: #bbb; }
+#builderOverlay input[type=text], #builderOverlay input[type=number] {
+  font-size: 15px; padding: 7px 9px; border-radius: 6px; border: 1px solid #555; background: #1a1a1a; color: #f0f0f0;
+}
+#builderOverlay button { font-size: 15px; padding: 7px 14px; border-radius: 8px; border: 1px solid #555; background: #333; color: #f0f0f0; cursor: pointer; }
+#builderOverlay button.vb-accent { background: #2f6fdb; border-color: #2f6fdb; color: #fff; }
+#builderOverlay button.vb-go { background: #e0824a; border-color: #e0824a; color: #fff; margin-left: auto; }
+#builderOverlay button.vb-danger { background: #a33; border-color: #c55; color: #fff; }
+#builderOverlay button:disabled { background: #2a2a2a; border-color: #333; color: #777; cursor: not-allowed; }
+#builderOverlay .vb-status { font-size: 14px; color: #ccc; white-space: pre-line; flex: 1 1 160px; min-width: 0; overflow-wrap: break-word; }
+#builderOverlay .vb-hint { font-size: 13px; color: #999; }
+#builderOverlay .vb-map-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+#builderOverlay .vb-map-row input.key { width: 220px; }
+#builderOverlay .vb-map-row input.name { width: 170px; }
+#builderOverlay .vb-line { border: 1px solid #444; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: #1d1d1d; }
+#builderOverlay .vb-line.selected { border-color: #2f6fdb; box-shadow: 0 0 0 1px #2f6fdb; }
+#builderOverlay .vb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+#builderOverlay .vb-no { color: #aaa; flex: 0 0 32px; font-size: 14px; }
+#builderOverlay .vb-head input.speaker { width: 130px; }
+#builderOverlay .vb-head input.text { flex: 1; min-width: 160px; }
+#builderOverlay .vb-head input[type=checkbox] { width: 18px; height: 18px; }
+#builderOverlay .vb-head button { padding: 5px 9px; font-size: 13px; }
+#builderOverlay .vb-files { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; padding-left: 40px; }
+#builderOverlay .vb-file { display: flex; align-items: center; gap: 8px; background: #262626; border: 1px solid #444; border-radius: 6px; padding: 4px 9px; font-size: 13px; }
+#builderOverlay .vb-file button { padding: 1px 7px; font-size: 12px; }
+#builderOverlay .vb-foot { display: flex; align-items: center; gap: 10px; padding-left: 40px; flex-wrap: wrap; }
+`;
+
+// 複数のAudioBufferを、サンプルレート/チャンネル数を揃えて1本に連結する。
+async function resampleBuffer(buffer, targetRate, targetChannels) {
+  const targetLen = Math.ceil(buffer.duration * targetRate);
+  const offline = new OfflineAudioContext(targetChannels, Math.max(targetLen, 1), targetRate);
+  const src = offline.createBufferSource();
+  src.buffer = buffer;
+  src.connect(offline.destination);
+  src.start();
+  return await offline.startRendering();
+}
+
+function upmixIfNeeded(buffer, targetChannels) {
+  if (buffer.numberOfChannels === targetChannels) return buffer;
+  const out = new OfflineAudioContext(targetChannels, buffer.length, buffer.sampleRate)
+    .createBuffer(targetChannels, buffer.length, buffer.sampleRate);
+  for (let ch = 0; ch < targetChannels; ch++) {
+    out.getChannelData(ch).set(buffer.getChannelData(Math.min(ch, buffer.numberOfChannels - 1)));
+  }
+  return out;
+}
+
+async function concatBuffers(buffers) {
+  if (buffers.length === 0) return null;
+  const channels = Math.max(...buffers.map((b) => b.numberOfChannels));
+  let normalized = buffers;
+  if (buffers.some((b) => b.sampleRate !== TARGET_SAMPLE_RATE)) {
+    normalized = await Promise.all(buffers.map((b) => resampleBuffer(b, TARGET_SAMPLE_RATE, channels)));
+  } else if (buffers.some((b) => b.numberOfChannels !== channels)) {
+    normalized = buffers.map((b) => upmixIfNeeded(b, channels));
+  }
+  const totalLen = Math.max(normalized.reduce((sum, b) => sum + b.length, 0), 1);
+  const out = new OfflineAudioContext(channels, totalLen, TARGET_SAMPLE_RATE).createBuffer(channels, totalLen, TARGET_SAMPLE_RATE);
+  let offset = 0;
+  for (const b of normalized) {
+    for (let ch = 0; ch < channels; ch++) {
+      out.getChannelData(ch).set(b.getChannelData(Math.min(ch, b.numberOfChannels - 1)), offset);
+    }
+    offset += b.length;
+  }
+  return out;
+}
+
+// AudioBuffer → 16bit PCM の WAV（最大2チャンネル）
+function encodeWav(audioBuffer) {
+  const channels = Math.min(audioBuffer.numberOfChannels, 2);
+  const len = audioBuffer.length;
+  const rate = audioBuffer.sampleRate;
+  const dataBytes = len * channels * 2;
+  const buf = new ArrayBuffer(44 + dataBytes);
+  const v = new DataView(buf);
+  const wr = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  wr(0, "RIFF"); v.setUint32(4, 36 + dataBytes, true); wr(8, "WAVE");
+  wr(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, channels, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * channels * 2, true); v.setUint16(32, channels * 2, true); v.setUint16(34, 16, true);
+  wr(36, "data"); v.setUint32(40, dataBytes, true);
+  const chData = [];
+  for (let ch = 0; ch < channels; ch++) chData.push(audioBuffer.getChannelData(ch));
+  let p = 44;
+  for (let i = 0; i < len; i++) {
+    for (let ch = 0; ch < channels; ch++) {
+      const s = Math.max(-1, Math.min(1, chData[ch][i]));
+      v.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      p += 2;
+    }
+  }
+  return new Blob([buf], {type: "audio/wav"});
+}
+
+// openBtn: 押すと取り込み画面を開くボタン。onApply({timingData, audioBlob, baseName}): できた内容をSkitScopeに読み込ませる。
+function initBuilder({openBtn, onApply}) {
+  const style = document.createElement("style");
+  style.textContent = BUILDER_CSS;
+  document.head.appendChild(style);
+
+  const overlay = document.createElement("div");
+  overlay.id = "builderOverlay";
+  overlay.hidden = true;
+  overlay.innerHTML = `
+    <div class="vb-window" role="dialog" aria-label="VOICEPEAKから作る">
+      <div class="vb-title"><h2>VOICEPEAKから作る</h2><button type="button" id="vbClose" aria-label="閉じる">✕ 閉じる</button></div>
+      <p class="vb-sub">VOICEPEAKの台本(.vpp)と、行ごとの音声ファイルから、タイミングと音声をその場で作って読み込みます。</p>
+      <div class="vb-panel"><div class="vb-row">
+        <label for="vbGap">セリフ間の無音(秒)</label>
+        <input id="vbGap" type="number" min="0" max="10" step="0.1" value="0.4" style="width:80px" />
+        <label for="vbName">プロジェクト名</label>
+        <input id="vbName" type="text" value="cue" style="width:180px" />
+        <span class="vb-hint">（保存するときのファイル名の元になります）</span>
+      </div></div>
+      <div class="vb-panel vb-row">
+        <button type="button" id="vbImportVpp">.vppを読み込む</button>
+        <input id="vbVppInput" type="file" accept=".vpp" style="display:none" />
+        <button type="button" id="vbSpeakerMapBtn">話者名設定</button>
+        <button type="button" id="vbMerge" class="vb-accent">選択した行を結合</button>
+        <button type="button" id="vbAutoMerge" class="vb-accent">自動結合</button>
+        <button type="button" id="vbAddLine">＋ 行を追加</button>
+        <button type="button" id="vbApply" class="vb-go">プレビューに読み込む</button>
+        <span id="vbStatus" class="vb-status" role="status" aria-live="polite"></span>
+      </div>
+      <div id="vbMapPanel" class="vb-panel" hidden>
+        <div class="vb-row"><strong>話者名設定</strong>
+          <span class="vb-hint">VOICEPEAKの話者キー（例: Speaker/m3、おじいさん）→ 使いたい表示名。ブラウザに保存され、次回の.vpp読み込みで自動変換されます。</span></div>
+        <div id="vbMapRows"></div>
+        <div class="vb-row">
+          <button type="button" id="vbMapAdd">＋ 話者を追加</button>
+          <button type="button" id="vbMapApply">今の行に反映</button>
+          <span class="vb-hint">.vppから読み込んだ行の話者名を、この対応表の内容で上書きする</span>
+        </div>
+      </div>
+      <div id="vbLines"></div>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  const $ = (id) => overlay.querySelector("#" + id);
+  const linesRoot = $("vbLines"), statusEl = $("vbStatus"), gapInput = $("vbGap"), nameInput = $("vbName");
+  const mapPanel = $("vbMapPanel"), mapRows = $("vbMapRows"), applyBtn = $("vbApply");
+
+  let nextId = 1;
+  const state = {lines: []}; // 各行: {id, speaker, text, files: File[], rawSpeakerKey?}
+  const selectedIds = new Set();
+  let lastFileHandle = null;
+
+  // ── 話者名設定 ──
+  let speakerMapList = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(SPEAKER_MAP_KEY) || "[]");
+    if (Array.isArray(raw)) speakerMapList = raw;
+  } catch (e) { /* 無くても動く */ }
+  const saveSpeakerMap = () => { try { localStorage.setItem(SPEAKER_MAP_KEY, JSON.stringify(speakerMapList)); } catch (e) { /* 保存できなくても動く */ } };
+  const lookupSpeakerName = (rawKey) => {
+    const e = speakerMapList.find((x) => x.key === rawKey);
+    return e && e.name.trim() ? e.name.trim() : null;
+  };
+  const ensureSpeakerMapEntry = (rawKey) => {
+    if (!speakerMapList.some((e) => e.key === rawKey)) { speakerMapList.push({key: rawKey, name: ""}); saveSpeakerMap(); }
+  };
+
+  function renderMapPanel() {
+    mapRows.innerHTML = "";
+    speakerMapList.forEach((entry, i) => {
+      const row = document.createElement("div");
+      row.className = "vb-map-row";
+      const keyInput = document.createElement("input");
+      keyInput.type = "text"; keyInput.className = "key"; keyInput.value = entry.key; keyInput.placeholder = "VOICEPEAKキー(例: Speaker/m3)";
+      keyInput.addEventListener("input", () => { entry.key = keyInput.value; saveSpeakerMap(); });
+      const arrow = document.createElement("span"); arrow.textContent = "→";
+      const nm = document.createElement("input");
+      nm.type = "text"; nm.className = "name"; nm.value = entry.name; nm.placeholder = "表示名";
+      nm.addEventListener("input", () => { entry.name = nm.value; saveSpeakerMap(); });
+      const del = document.createElement("button");
+      del.className = "vb-danger"; del.textContent = "✕";
+      del.addEventListener("click", () => { speakerMapList.splice(i, 1); saveSpeakerMap(); renderMapPanel(); });
+      row.append(keyInput, arrow, nm, del);
+      mapRows.appendChild(row);
+    });
+  }
+
+  // ── 行の操作 ──
+  const normalizeText = (t) => (t || "").replace(/\n+$/, "");
+  const say = (m) => { statusEl.textContent = m; };
+
+  function addLine() { state.lines.push({id: nextId++, speaker: "", text: "", files: []}); renderLines(); }
+  function removeLine(id) { state.lines = state.lines.filter((l) => l.id !== id); selectedIds.delete(id); renderLines(); }
+  function moveLine(id, dir) {
+    const i = state.lines.findIndex((l) => l.id === id), j = i + dir;
+    if (j < 0 || j >= state.lines.length) return;
+    [state.lines[i], state.lines[j]] = [state.lines[j], state.lines[i]];
+    renderLines();
+  }
+  function addFilesToLine(id, fileList) {
+    const line = state.lines.find((l) => l.id === id);
+    if (!line) return;
+    line.files.push(...Array.from(fileList));
+    renderLines();
+  }
+
+  function mergeSelected() {
+    const selected = state.lines.filter((l) => selectedIds.has(l.id));
+    if (selected.length < 2) { say("結合するには2行以上チェックしてください"); return; }
+    const firstIdx = state.lines.findIndex((l) => selectedIds.has(l.id));
+    const merged = {
+      id: nextId++, speaker: selected[0].speaker,
+      text: selected.map((l) => normalizeText(l.text)).filter(Boolean).join("\n"),
+      files: selected.flatMap((l) => l.files), rawSpeakerKey: selected[0].rawSpeakerKey,
+    };
+    state.lines = state.lines.filter((l) => !selectedIds.has(l.id));
+    state.lines.splice(firstIdx, 0, merged);
+    selectedIds.clear();
+    renderLines();
+    say(`${selected.length}行を結合しました`);
+  }
+
+  function autoMerge() {
+    const result = [];
+    let i = 0;
+    while (i < state.lines.length) {
+      const speaker = state.lines[i].speaker.trim();
+      const group = [state.lines[i]];
+      let j = i + 1;
+      while (j < state.lines.length && state.lines[j].speaker.trim() === speaker) { group.push(state.lines[j]); j++; }
+      result.push(group.length > 1 ? {
+        id: nextId++, speaker: group[0].speaker,
+        text: group.map((l) => normalizeText(l.text)).filter(Boolean).join("\n"),
+        files: group.flatMap((l) => l.files), rawSpeakerKey: group[0].rawSpeakerKey,
+      } : group[0]);
+      i = j;
+    }
+    const before = state.lines.length;
+    state.lines = result;
+    selectedIds.clear();
+    renderLines();
+    say(before > result.length ? `自動結合しました（${before}行 → ${result.length}行）` : "結合できる連続行はありませんでした");
+  }
+
+  function splitLineAtCursor(id, cursorPos) {
+    const idx = state.lines.findIndex((l) => l.id === id);
+    if (idx === -1) return;
+    const line = state.lines[idx];
+    const before = line.text.slice(0, cursorPos), after = line.text.slice(cursorPos);
+    if (!before.trim() || !after.trim()) { say("分割位置がテキストの端です。カーソルをセリフの途中に置いてから分割してください"); return; }
+    line.text = before;
+    state.lines.splice(idx + 1, 0, {id: nextId++, speaker: line.speaker, text: after, files: [], rawSpeakerKey: line.rawSpeakerKey});
+    renderLines();
+  }
+
+  async function importVpp(file) {
+    let data;
+    try {
+      // VOICEPEAKの.vppはJSON末尾にヌル終端(\0)が付いていることがあるため取り除いてから解析する。
+      data = JSON.parse((await file.text()).replace(/\u0000+$/, ""));
+    } catch (e) { say("VOICEPEAKプロジェクトの読み込みに失敗しました（JSON解析エラー）"); return; }
+    const blocks = data && data.project && Array.isArray(data.project.blocks) ? data.project.blocks : null;
+    if (!blocks) { say("VOICEPEAKプロジェクトの形式が想定と異なります（.vppファイルを選んでください）"); return; }
+    const imported = blocks.map((block) => {
+      const rawKey = (block.narrator && block.narrator.key) || "";
+      ensureSpeakerMapEntry(rawKey);
+      const speaker = lookupSpeakerName(rawKey) || rawKey.replace(/^Speaker\//, "");
+      const text = normalizeText((block["sentence-list"] || []).map((s) => s.text || "").join(""));
+      return {id: nextId++, speaker, text, files: [], rawSpeakerKey: rawKey};
+    }).filter((l) => l.text.trim());
+    if (imported.length === 0) { say("台本データが見つかりませんでした"); return; }
+    const onlyBlank = state.lines.length === 1 && !state.lines[0].speaker.trim() && !state.lines[0].text.trim() && state.lines[0].files.length === 0;
+    if (onlyBlank) state.lines = imported; else state.lines.push(...imported);
+    const base = file.name.replace(/\.vpp$/i, "");
+    if (!nameInput.value.trim() || nameInput.value.trim() === "cue") nameInput.value = base;
+    renderLines();
+    say(`${imported.length}行を読み込みました（音声ファイルは各行に割り当ててください）`);
+  }
+
+  function renderLines() {
+    linesRoot.innerHTML = "";
+    state.lines.forEach((line, idx) => {
+      const card = document.createElement("div");
+      card.className = "vb-line" + (selectedIds.has(line.id) ? " selected" : "");
+      const head = document.createElement("div");
+      head.className = "vb-head";
+
+      const no = document.createElement("span"); no.className = "vb-no"; no.textContent = `${idx + 1}.`;
+      const sp = document.createElement("input");
+      sp.type = "text"; sp.className = "speaker"; sp.placeholder = "話者名"; sp.value = line.speaker;
+      sp.addEventListener("input", () => { line.speaker = sp.value; });
+      const sel = document.createElement("input");
+      sel.type = "checkbox"; sel.checked = selectedIds.has(line.id); sel.title = "結合対象として選択";
+      sel.addEventListener("change", () => { if (sel.checked) selectedIds.add(line.id); else selectedIds.delete(line.id); renderLines(); });
+      const tx = document.createElement("input");
+      tx.type = "text"; tx.className = "text"; tx.placeholder = "セリフ"; tx.value = line.text;
+      tx.addEventListener("input", () => { line.text = tx.value; });
+      const mk = (label, title, fn, cls, disabled) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = label; if (title) b.title = title; if (cls) b.className = cls; b.disabled = !!disabled;
+        b.addEventListener("click", fn);
+        return b;
+      };
+      head.append(no, sp, sel, tx,
+        mk("✂ 分割", "セリフ欄でカーソルを置いた位置で行を2つに分ける", () => splitLineAtCursor(line.id, tx.selectionStart)),
+        mk("↑", "", () => moveLine(line.id, -1), "", idx === 0),
+        mk("↓", "", () => moveLine(line.id, 1), "", idx === state.lines.length - 1),
+        mk("行を削除", "", () => removeLine(line.id), "vb-danger"));
+      card.appendChild(head);
+
+      const files = document.createElement("div");
+      files.className = "vb-files";
+      if (line.files.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "vb-file"; empty.style.color = "#888"; empty.textContent = "（音声ファイル未選択）";
+        files.appendChild(empty);
+      }
+      line.files.forEach((file, fi) => {
+        const item = document.createElement("div");
+        item.className = "vb-file";
+        const label = document.createElement("span"); label.textContent = `${fi + 1}. ${file.name}`;
+        const rm = document.createElement("button"); rm.type = "button"; rm.className = "vb-danger"; rm.textContent = "✕";
+        rm.addEventListener("click", () => { line.files.splice(fi, 1); renderLines(); });
+        item.append(label, rm);
+        files.appendChild(item);
+      });
+      card.appendChild(files);
+
+      const foot = document.createElement("div");
+      foot.className = "vb-foot";
+      const fileInput = document.createElement("input");
+      fileInput.type = "file"; fileInput.multiple = true; fileInput.accept = "audio/*"; fileInput.style.display = "none";
+      fileInput.addEventListener("change", () => { addFilesToLine(line.id, fileInput.files); });
+      const fileBtn = mk("ファイル選択", "", async () => {
+        if ("showOpenFilePicker" in window) {
+          let handles;
+          try {
+            handles = await window.showOpenFilePicker({multiple: true, types: [{description: "音声ファイル", accept: {"audio/*": [".wav", ".mp3", ".m4a", ".ogg", ".flac", ".aac"]}}]});
+          } catch (e) {
+            if (e.name === "AbortError") return;
+            say("エラー: " + e.message);
+            return;
+          }
+          lastFileHandle = handles[handles.length - 1];
+          addFilesToLine(line.id, await Promise.all(handles.map((h) => h.getFile())));
+          return;
+        }
+        fileInput.click();
+      });
+      const hint = document.createElement("span");
+      hint.className = "vb-hint"; hint.textContent = "複数選択すると、この行の音声としてこの順番でつなげて結合される";
+      foot.append(fileBtn, fileInput, hint);
+      card.appendChild(foot);
+      linesRoot.appendChild(card);
+    });
+  }
+
+  // ── 読み込み（タイミング作成＋音声結合→SkitScopeへ） ──
+  async function apply() {
+    if (state.lines.length === 0) { say("行を追加してください"); return; }
+    for (const l of state.lines) {
+      if (!l.speaker.trim()) { say("話者名が未入力の行があります"); return; }
+      if (l.files.length === 0) { say(`「${l.speaker || "?"}」の音声ファイルが未選択です`); return; }
+    }
+    const baseName = (nameInput.value || "cue").trim() || "cue";
+    const gapSec = parseFloat(gapInput.value) || 0;
+    applyBtn.disabled = true;
+    try {
+      const audioCtx = new (window.OfflineAudioContext || window.AudioContext)(1, 1, TARGET_SAMPLE_RATE);
+      const lineBuffers = [];
+      for (let i = 0; i < state.lines.length; i++) {
+        say(`音声を結合中… (${i + 1}/${state.lines.length})`);
+        const decoded = [];
+        for (const file of state.lines[i].files) decoded.push(await audioCtx.decodeAudioData(await file.arrayBuffer()));
+        lineBuffers.push(await concatBuffers(decoded));
+      }
+      const channels = Math.max(...lineBuffers.map((b) => b.numberOfChannels));
+      const gapLen = gapSec > 0 ? Math.round(gapSec * TARGET_SAMPLE_RATE) : 0;
+      let totalLen = lineBuffers.reduce((s, b) => s + b.length, 0) + gapLen * (lineBuffers.length - 1);
+      totalLen = Math.max(totalLen, 1);
+      const master = new OfflineAudioContext(channels, totalLen, TARGET_SAMPLE_RATE).createBuffer(channels, totalLen, TARGET_SAMPLE_RATE);
+      let cursor = 0;
+      const timingLines = [];
+      for (let i = 0; i < lineBuffers.length; i++) {
+        const b = lineBuffers[i];
+        for (let ch = 0; ch < channels; ch++) master.getChannelData(ch).set(b.getChannelData(Math.min(ch, b.numberOfChannels - 1)), cursor);
+        timingLines.push({speaker: state.lines[i].speaker.trim(), text: state.lines[i].text, start: cursor / TARGET_SAMPLE_RATE, end: (cursor + b.length) / TARGET_SAMPLE_RATE});
+        cursor += b.length + (i < lineBuffers.length - 1 ? gapLen : 0);
+      }
+      say("読み込み中…");
+      const audioBlob = encodeWav(master);
+      await onApply({timingData: {audio: `${baseName}.wav`, gapSec, lines: timingLines}, audioBlob, baseName});
+      overlay.hidden = true;
+      say("");
+    } catch (e) {
+      console.error(e);
+      say("エラー: " + e.message);
+    } finally {
+      applyBtn.disabled = false;
+    }
+  }
+
+  // ── 配線 ──
+  openBtn.addEventListener("click", () => {
+    overlay.hidden = false;
+    if (state.lines.length === 0) addLine();
+  });
+  $("vbClose").addEventListener("click", () => { overlay.hidden = true; });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !overlay.hidden) overlay.hidden = true;
+  });
+  $("vbAddLine").addEventListener("click", addLine);
+  $("vbMerge").addEventListener("click", mergeSelected);
+  $("vbAutoMerge").addEventListener("click", autoMerge);
+  applyBtn.addEventListener("click", apply);
+
+  $("vbImportVpp").addEventListener("click", async () => {
+    if ("showOpenFilePicker" in window) {
+      let handles;
+      try {
+        handles = await window.showOpenFilePicker({types: [{description: "VOICEPEAKプロジェクト", accept: {"application/octet-stream": [".vpp"]}}]});
+      } catch (e) {
+        if (e.name === "AbortError") return;
+        say("エラー: " + e.message);
+        return;
+      }
+      lastFileHandle = handles[0];
+      await importVpp(await handles[0].getFile());
+      return;
+    }
+    $("vbVppInput").click();
+  });
+  $("vbVppInput").addEventListener("change", async () => {
+    const f = $("vbVppInput").files[0];
+    $("vbVppInput").value = "";
+    if (f) await importVpp(f);
+  });
+  $("vbSpeakerMapBtn").addEventListener("click", () => {
+    mapPanel.hidden = !mapPanel.hidden;
+    if (!mapPanel.hidden) renderMapPanel();
+  });
+  $("vbMapAdd").addEventListener("click", () => { speakerMapList.push({key: "", name: ""}); saveSpeakerMap(); renderMapPanel(); });
+  $("vbMapApply").addEventListener("click", () => {
+    let changed = 0;
+    state.lines.forEach((l) => {
+      if (!l.rawSpeakerKey) return;
+      const name = lookupSpeakerName(l.rawSpeakerKey);
+      if (name && name !== l.speaker) { l.speaker = name; changed++; }
+    });
+    renderLines();
+    say(`${changed}行の話者名を対応表の内容で更新しました`);
+  });
+}
+
+
 // プレビューUI。描画は renderer.js、書き出しは export.js、設定パネルは ui.js に分離。
 
 const canvas = document.getElementById("stage");
@@ -3391,7 +3863,7 @@ function refreshControlValues() {
   document.getElementById("subFontSize").value = String(config.字幕文字サイズ);
   document.getElementById("subFontSizeVal").textContent = `${config.字幕文字サイズ}px`;
   document.getElementById("punctStyle").checked = config.句読点を半角スペースに変換;
-  document.getElementById("subColorMode").value = config.字幕の色分け ?? "なし";
+  document.getElementById("subColorMode").value = config.字幕の色分け === "なし" ? "なし" : "文字";   // 前の版の "帯" は "文字"
   document.getElementById("mouthVol").value = String(config.口パク感度);
   document.getElementById("mouthVolVal").textContent = String(config.口パク感度);
   document.getElementById("mouthRhythm").value = String(config.口パクリズム);
@@ -3868,6 +4340,21 @@ function setExportLocked(locked) {
     } finally {
       loadProjectBtn.disabled = false;
     }
+  });
+
+  // VOICEPEAKから作る：.vpp+音声ファイルからタイミングと音声を作り、書き出さずにそのまま読み込む（旧SkitBuilderの統合）
+  initBuilder({
+    openBtn: document.getElementById("openBuilderBtn"),
+    onApply: async ({timingData, audioBlob, baseName}) => {
+      const audioUrl = URL.createObjectURL(audioBlob);
+      CURRENT_PROJECT_NAME = baseName;
+      CURRENT_TIMING_FILENAME = `${baseName}.timing.json`;
+      CURRENT_AUDIO_FILENAME = `${baseName}.wav`;
+      CURRENT_PROJECT_HANDLE = null; // 新規なので、まだ保存先は決まっていない
+      await loadProject(timingData, audioUrl);
+      projectStatus.textContent = "読み込みました";
+      newProjectPanel.hidden = true;
+    },
   });
 
   // 開く：以前「保存」で書き出した.dlgprojファイル1個から、音声・タイミング・設定をまとめて復元する。
