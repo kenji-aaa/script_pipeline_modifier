@@ -1225,7 +1225,7 @@ function finishBody() {
   const o = { kind: "finish", dir: PROJ.dir, timeline: t.timeline, slidesVideo: $("finSlides").value, dialogues,
               telop: t.telop, name: $("finName").value.trim() || PROJ.name,
               // いつも1本の MP4 を作り、テロップがあればテロップ入りも一緒に作る（Premiere 用は詳しい設定でだけ）
-              premiere: $("finPremiere").checked, mp4: true, burn: !!t.telop, credit: $("finCredit").checked,
+              premiere: $("finPremiere").checked, mp4: true, burn: !!t.telop, titleCard: $("finTitle").checked,
               premiereProject: $("finPremiere").checked && $("finPrproj").checked,
               narrationGain: Number.isFinite(parseFloat($("finNarGain").value)) ? parseFloat($("finNarGain").value) : ST.narrationGain,
               slidesJson: (slideOf(CARRY.slideDir) || {}).slidesJson || null };

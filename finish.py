@@ -526,9 +526,10 @@ def changed_inputs(mp4):
     return out
 
 
-def kept_edit(srt, source, duration, extra=0.0):
-    """手で調整した SRT をそのまま使えるか（元のテロップも動画の長さも変わっていない）。
-    extra：最後に足したクレジットの秒数（クレジットを入れる前に調整した記録も、そのまま使えるようにする）。"""
+def kept_edit(srt, source, duration, lead=0.0):
+    """手で調整した SRT をそのまま使えるか（元のテロップも、タイトルを除いた動画の長さも変わっていない）。
+    使えるときは、ずらす秒数（冒頭のタイトルを足した・外したぶん。0.0 もありうる）を返す。
+    使えないときは False、調整していないときは None。lead：今回、冒頭に足すタイトルの秒数。"""
     rec = load_edits(srt).get(Path(srt).name) or {}
     if not rec.get("savedAt") or not Path(srt).exists():
         return None
@@ -536,7 +537,23 @@ def kept_edit(srt, source, duration, extra=0.0):
         return False
     if Path(source).stat().st_mtime > rec.get("sourceMtime", 0) + 1:
         return False
-    return any(abs(rec.get("duration", -1) - d) < 0.05 for d in {duration, duration - extra})
+    was = rec.get("duration", -1)
+    for before in (lead, 0.0, TITLE_SEC):          # 調整したときの動画の、冒頭のタイトルの秒数
+        if abs((was - before) - (duration - lead)) < 0.05:
+            return lead - before
+    return False
+
+
+def shift_kept(srt, shift, duration):
+    """手で直した SRT を shift 秒ずらして書き直し、記録の長さも今の動画に合わせる（手で直した印は残す）。"""
+    srt = Path(srt)
+    entries = [(max(0.0, a + shift), max(0.0, b + shift), t) for a, b, t in read_srt(srt)]
+    if shift:
+        write_srt(entries, srt)
+        edits = load_edits(srt)
+        edits.setdefault(srt.name, {})["duration"] = round(float(duration), 3)
+        _edits_path(srt).write_text(json.dumps(edits, ensure_ascii=False, indent=1), encoding="utf-8")
+    return entries
 
 
 NO_TELOP_TYPES = ("title", "chapter")     # テロップを出さないスライド（タイトル・章扉は画面に大きく文字が出ている）
@@ -1432,66 +1449,103 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
 
 # ---- まとめ ---------------------------------------------------------------------
 
-CREDIT_SEC = 3.0          # 最後のクレジットの画面の長さ
-CREDIT_BG, CREDIT_FG, CREDIT_SUB = "#FFFFFF", "#222222", "#777777"
+TITLE_SEC = 3.0           # 冒頭のタイトルの画面の長さ（⑥ タイトル＋VOICEVOX のクレジット。サムネイルにも使う）
+TITLE_BG, TITLE_FG, TITLE_SUB, TITLE_ACCENT = "#FFFFFF", "#1F2430", "#6B7280", "#2E8B7A"
+TITLE_WRAP = 16           # タイトル1行の最大文字数（全角換算）
 
 
-def credit_card(credits, dst, fps):
-    """最後に足すクレジットの画面（音なしの MP4。文字はテロップと同じ ASS で描く）。credits：["VOICEVOX:ずんだもん", …]"""
+def _width(t):
+    return sum(0.5 if ord(ch) < 0x2E80 else 1 for ch in t)
+
+
+def wrap_title(title, n=TITLE_WRAP):
+    """タイトルを n 文字ぐらいで折り返す。空白（全角も）の切れ目を優先し、長い塊だけ途中で切る。"""
+    out = []
+    for word in [w for w in re.split(r"[\s\u3000]+", title.strip()) if w]:
+        if out and _width(out[-1]) + 0.5 + _width(word) <= n:
+            out[-1] += " " + word
+            continue
+        while _width(word) > n:
+            k, w = 0, 0.0
+            while k < len(word) and w + _width(word[k]) <= n:
+                w += _width(word[k])
+                k += 1
+            out.append(word[:k])
+            word = word[k:]
+        if word:
+            out.append(word)
+    return out or [title]
+
+
+def title_card(title, credits, dst, fps, thumb=None):
+    """冒頭のタイトルの画面（音なしの MP4）。thumb を渡すと、同じ絵の PNG（サムネイル用）も書く。
+    文字はテロップと同じ ASS（同梱フォント）で描く。credits：["VOICEVOX:ずんだもん", …]（空でもよい）"""
     dst = Path(dst)
     font = telop_style()["font"]
-    lines = list(credits)
-    size = 64 if len(lines) <= 4 else max(36, int(64 * 4 / len(lines)))
-    head = (
-        "[Script Info]\nScriptType: v4.00+\n"
-        f"PlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
-        "[V4+ Styles]\n"
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
-        "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
-        "MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Sub,{font},40,{_ass_color(CREDIT_SUB)},{_ass_color(CREDIT_SUB)},{_ass_color(CREDIT_BG)},"
-        f"{_ass_color(CREDIT_BG)},0,0,0,0,100,100,4,0,1,0,0,5,80,80,0,1\n"
-        f"Style: Credit,{font},{size},{_ass_color(CREDIT_FG)},{_ass_color(CREDIT_FG)},{_ass_color(CREDIT_BG)},"
-        f"{_ass_color(CREDIT_BG)},-1,0,0,0,100,100,0,0,1,0,0,5,80,80,0,1\n\n"
-        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
-    gap = int(size * 1.5)
-    top = HEIGHT // 2 - (gap * (len(lines) - 1)) // 2 + 30
-    end = _ass_time(CREDIT_SEC + 1)
-    ev = [f"Dialogue: 0,0:00:00.00,{end},Sub,,0,0,0,,{{\\pos({WIDTH // 2},{top - 110})}}音声"]
+    lines = wrap_title(title)[:4]
+    size = 96 if len(lines) <= 2 else 80
+    csize = 34 if len(credits) <= 4 else 28
+    st = lambda name, sz, col, bold: (f"Style: {name},{font},{sz},{_ass_color(col)},{_ass_color(col)},{_ass_color(TITLE_BG)},"
+                                      f"{_ass_color(TITLE_BG)},{bold},0,0,0,100,100,0,0,1,0,0,5,80,80,0,1\n")
+    head = ("[Script Info]\nScriptType: v4.00+\n"
+            f"PlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
+            "[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+            "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
+            "MarginL, MarginR, MarginV, Encoding\n"
+            + st("Title", size, TITLE_FG, -1) + st("Credit", csize, TITLE_SUB, 0) + st("Bar", 10, TITLE_ACCENT, 0)
+            + "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    end = _ass_time(TITLE_SEC + 1)
+    gap = int(size * 1.35)
+    cgap = int(csize * 1.5)
+    block = gap * len(lines) + (60 + cgap * len(credits) if credits else 0)
+    y = HEIGHT // 2 - block // 2 + gap // 2 - 20
+    ev = []
     for k, t in enumerate(lines):
-        ev.append(f"Dialogue: 0,0:00:00.00,{end},Credit,,0,0,0,,{{\\pos({WIDTH // 2},{top + k * gap})}}{t}")
+        ev.append(f"Dialogue: 0,0:00:00.00,{end},Title,,0,0,0,,{{\\pos({WIDTH // 2},{y + k * gap})}}{t}")
+    bar_y = y + gap * len(lines) - gap // 2 + 30
+    ev.append(f"Dialogue: 0,0:00:00.00,{end},Bar,,0,0,0,,{{\\pos({WIDTH // 2},{bar_y})\\p1}}m 0 0 l 120 0 120 6 0 6{{\\p0}}")
+    for k, t in enumerate(credits):
+        ev.append(f"Dialogue: 0,0:00:00.00,{end},Credit,,0,0,0,,{{\\pos({WIDTH // 2},{bar_y + 60 + k * cgap})}}{t}")
     with tempfile.TemporaryDirectory() as tmp:
         Path(tmp, "telop.ass").write_text(head + "\n".join(ev) + "\n", encoding="utf-8")
         dst.parent.mkdir(parents=True, exist_ok=True)
         part = dst.with_name("." + dst.stem + ".書き出し中.mp4")
         r = subprocess.run([_tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi",
-                            "-i", f"color=c={CREDIT_BG.replace('#', '0x')}:s={WIDTH}x{HEIGHT}:r={fps:g}:d={CREDIT_SEC}",
+                            "-i", f"color=c={TITLE_BG.replace('#', '0x')}:s={WIDTH}x{HEIGHT}:r={fps:g}:d={TITLE_SEC}",
                             "-vf", f"{ass_filter(tmp)},format=yuv420p", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
                             "-an", str(part)], cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode != 0:
             part.unlink(missing_ok=True)
-            raise FinishError("クレジットの画面を作れませんでした。\n" + r.stderr.strip()[-600:])
-        return _put_in_place(part, dst)
+            raise FinishError("タイトルの画面を作れませんでした。\n" + r.stderr.strip()[-600:])
+        card = _put_in_place(part, dst)
+    if thumb:
+        thumb = Path(thumb)
+        tmp_png = thumb.with_name("." + thumb.stem + ".書き出し中.png")
+        _run([_tool("ffmpeg"), "-y", "-v", "error", "-ss", "1", "-i", str(card), "-frames:v", "1", str(tmp_png)],
+             "サムネイルの画像づくり")
+        _put_in_place(tmp_png, thumb)
+    return card
 
 
-def add_credit(plan, credits, material_dir, name, log=print):
-    """並びの最後にクレジットの画面を足す（ほかのクリップの時刻は変わらない）。足した秒数を返す。"""
-    if not credits:
-        return 0.0
-    # 動画素材の直下には置かない（スライド・対話の動画の候補に混ざらないように）
-    card = credit_card(credits, Path(material_dir) / "クレジット" / f"{name}_クレジット.mp4", plan["fps"])
-    plan["clips"].append({"kind": "credit", "src": str(card), "src_in": 0.0, "src_out": CREDIT_SEC,
-                          "at": plan["duration"], "audio": False})
-    plan["duration"] += CREDIT_SEC
-    log(f"    最後にクレジット（{CREDIT_SEC:g}秒）：{'、'.join(credits)}")
-    return CREDIT_SEC
+def add_title(plan, title, credits, material_dir, thumb, name, log=print):
+    """並びの最初にタイトルの画面を足し、ほかのクリップを後ろにずらす。足した秒数を返す。"""
+    card = title_card(title, credits, Path(material_dir) / "タイトル" / f"{name}_タイトル.mp4", plan["fps"], thumb)
+    for c in plan["clips"]:
+        c["at"] += TITLE_SEC
+    plan["clips"].insert(0, {"kind": "title", "src": str(card), "src_in": 0.0, "src_out": TITLE_SEC,
+                             "at": 0.0, "audio": False})
+    plan["duration"] += TITLE_SEC
+    log(f"    冒頭にタイトル（{TITLE_SEC:g}秒）：{title}" + (f"／{'、'.join(credits)}" if credits else ""))
+    return TITLE_SEC
 
 
 def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_srt=None,
            premiere=True, mp4=False, burn=False, log=print, slides_json=None, bgm=None, narration_gain=None,
-           premiere_project=False, credits=None):
+           premiere_project=False, title=None, credits=None):
     """仕上げの書き出し。戻り値：書き出したファイルの一覧。
-    credits：最後のクレジットの画面に出す文（["VOICEVOX:ずんだもん", …]。空なら足さない）"""
+    title：冒頭のタイトルの画面に出す題（None なら足さない）。credits：その下に出す文（["VOICEVOX:ずんだもん", …]）。
+    タイトルの絵は「完成」に <名前>_サムネイル.png としても書く"""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     if premiere:      # Premiere が拡大してしまう書き方の動画は、直したコピーに差し替える
@@ -1503,9 +1557,12 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
     if plan["narrationGain"]:
         log(f"    声の音量（ナレーション・対話）：{plan['narrationGain']:+.1f}dB")
     match_dialogue_loudness(plan, log)
-    extra = add_credit(plan, credits, out_dir.parent / "動画素材", name, log)
+    lead = 0.0
+    if title:
+        lead = add_title(plan, title, credits or [], out_dir.parent / "動画素材", out_dir / f"{name}_サムネイル.png",
+                         name, log)
     order = " → ".join(f"対話(スライド{c['slide']})" if c["kind"] == "dialogue" else
-                       "クレジット" if c["kind"] == "credit" else f"part{c['part']}" for c in plan["clips"])
+                       "タイトル" if c["kind"] == "title" else f"part{c['part']}" for c in plan["clips"])
     log(f"[仕上げ] 並び：{order}／全体 {plan['duration']:.1f}秒")
     if slides_json and Path(slides_json).exists():
         plan["overlays"] = video_overlays(plan, timeline_path, slides_json, out_dir.parent / "動画素材", log)
@@ -1570,10 +1627,13 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
     made = []
     if entries:
         srt = out_dir / f"{name}_テロップ.srt"
-        keep = kept_edit(srt, telop_srt, plan["duration"], extra)
-        if keep:          # 字幕調整の画面で手で直したもの：元のテロップも動画の長さも同じなら、そのまま使う
-            entries = read_srt(srt)
-            log(f"    テロップ：字幕調整の画面で直したものを使います（{srt.name}　{len(entries)}行）")
+        keep = kept_edit(srt, telop_srt, plan["duration"], lead)
+        if keep is not None and keep is not False:
+            # 字幕調整の画面で手で直したもの：元のテロップも動画の長さも同じなら、そのまま使う
+            # （冒頭のタイトルを足した・外したときは、そのぶんずらす）
+            entries = shift_kept(srt, keep, plan["duration"])
+            log(f"    テロップ：字幕調整の画面で直したものを使います（{srt.name}　{len(entries)}行"
+                + (f"・冒頭のタイトルのぶん {keep:+g}秒ずらしました" if keep else "") + "）")
         else:
             if keep is False:
                 log("    ⚠ 前に字幕調整の画面で直したテロップは、テロップか動画が変わったため使えません。"

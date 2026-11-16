@@ -1620,8 +1620,9 @@ def run_finish(job, body):
     name = safe_file_name(body.get("name") or d.name, d.name)
     if name != (body.get("name") or d.name):
         job.log(f"    ファイル名に使えない文字・名前があったので「{name}」にしました")
-    credits = []
-    if body.get("credit", True):               # VOICEVOX の決まり：使ったキャラクターを動画に入れる
+    credits, title = [], None
+    if body.get("titleCard", True):            # ⑥ 冒頭のタイトル（＋VOICEVOX のクレジット。VOICEVOX の決まり）
+        title = (body.get("title") or "").strip() or name
         names = TT.used_voicevox(body["timeline"], job.log)
         unknown = [n for n in names if n.startswith("ID ")]
         if unknown:
@@ -1634,7 +1635,7 @@ def run_finish(job, body):
                      narration_gain=body.get("narrationGain"),
                      slides_json=body.get("slidesJson"), bgm=body.get("bgm"),
                      premiere_project=bool(body.get("premiere")) and bool(body.get("premiereProject")),
-                     credits=credits)
+                     title=title, credits=credits)
     return {"files": made, "outDir": str(d / FINISH_DIR)}
 
 
