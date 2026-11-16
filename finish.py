@@ -526,8 +526,9 @@ def changed_inputs(mp4):
     return out
 
 
-def kept_edit(srt, source, duration):
-    """手で調整した SRT をそのまま使えるか（元のテロップも動画の長さも変わっていない）。"""
+def kept_edit(srt, source, duration, extra=0.0):
+    """手で調整した SRT をそのまま使えるか（元のテロップも動画の長さも変わっていない）。
+    extra：最後に足したクレジットの秒数（クレジットを入れる前に調整した記録も、そのまま使えるようにする）。"""
     rec = load_edits(srt).get(Path(srt).name) or {}
     if not rec.get("savedAt") or not Path(srt).exists():
         return None
@@ -535,7 +536,7 @@ def kept_edit(srt, source, duration):
         return False
     if Path(source).stat().st_mtime > rec.get("sourceMtime", 0) + 1:
         return False
-    return abs(rec.get("duration", -1) - duration) < 0.05
+    return any(abs(rec.get("duration", -1) - d) < 0.05 for d in {duration, duration - extra})
 
 
 NO_TELOP_TYPES = ("title", "chapter")     # テロップを出さないスライド（タイトル・章扉は画面に大きく文字が出ている）
@@ -1431,10 +1432,66 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
 
 # ---- まとめ ---------------------------------------------------------------------
 
+CREDIT_SEC = 3.0          # 最後のクレジットの画面の長さ
+CREDIT_BG, CREDIT_FG, CREDIT_SUB = "#FFFFFF", "#222222", "#777777"
+
+
+def credit_card(credits, dst, fps):
+    """最後に足すクレジットの画面（音なしの MP4。文字はテロップと同じ ASS で描く）。credits：["VOICEVOX:ずんだもん", …]"""
+    dst = Path(dst)
+    font = telop_style()["font"]
+    lines = list(credits)
+    size = 64 if len(lines) <= 4 else max(36, int(64 * 4 / len(lines)))
+    head = (
+        "[Script Info]\nScriptType: v4.00+\n"
+        f"PlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+        "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
+        "MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: Sub,{font},40,{_ass_color(CREDIT_SUB)},{_ass_color(CREDIT_SUB)},{_ass_color(CREDIT_BG)},"
+        f"{_ass_color(CREDIT_BG)},0,0,0,0,100,100,4,0,1,0,0,5,80,80,0,1\n"
+        f"Style: Credit,{font},{size},{_ass_color(CREDIT_FG)},{_ass_color(CREDIT_FG)},{_ass_color(CREDIT_BG)},"
+        f"{_ass_color(CREDIT_BG)},-1,0,0,0,100,100,0,0,1,0,0,5,80,80,0,1\n\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    gap = int(size * 1.5)
+    top = HEIGHT // 2 - (gap * (len(lines) - 1)) // 2 + 30
+    end = _ass_time(CREDIT_SEC + 1)
+    ev = [f"Dialogue: 0,0:00:00.00,{end},Sub,,0,0,0,,{{\\pos({WIDTH // 2},{top - 110})}}音声"]
+    for k, t in enumerate(lines):
+        ev.append(f"Dialogue: 0,0:00:00.00,{end},Credit,,0,0,0,,{{\\pos({WIDTH // 2},{top + k * gap})}}{t}")
+    with tempfile.TemporaryDirectory() as tmp:
+        Path(tmp, "telop.ass").write_text(head + "\n".join(ev) + "\n", encoding="utf-8")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        part = dst.with_name("." + dst.stem + ".書き出し中.mp4")
+        r = subprocess.run([_tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi",
+                            "-i", f"color=c={CREDIT_BG.replace('#', '0x')}:s={WIDTH}x{HEIGHT}:r={fps:g}:d={CREDIT_SEC}",
+                            "-vf", f"{ass_filter(tmp)},format=yuv420p", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+                            "-an", str(part)], cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode != 0:
+            part.unlink(missing_ok=True)
+            raise FinishError("クレジットの画面を作れませんでした。\n" + r.stderr.strip()[-600:])
+        return _put_in_place(part, dst)
+
+
+def add_credit(plan, credits, material_dir, name, log=print):
+    """並びの最後にクレジットの画面を足す（ほかのクリップの時刻は変わらない）。足した秒数を返す。"""
+    if not credits:
+        return 0.0
+    # 動画素材の直下には置かない（スライド・対話の動画の候補に混ざらないように）
+    card = credit_card(credits, Path(material_dir) / "クレジット" / f"{name}_クレジット.mp4", plan["fps"])
+    plan["clips"].append({"kind": "credit", "src": str(card), "src_in": 0.0, "src_out": CREDIT_SEC,
+                          "at": plan["duration"], "audio": False})
+    plan["duration"] += CREDIT_SEC
+    log(f"    最後にクレジット（{CREDIT_SEC:g}秒）：{'、'.join(credits)}")
+    return CREDIT_SEC
+
+
 def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_srt=None,
            premiere=True, mp4=False, burn=False, log=print, slides_json=None, bgm=None, narration_gain=None,
-           premiere_project=False):
-    """仕上げの書き出し。戻り値：書き出したファイルの一覧"""
+           premiere_project=False, credits=None):
+    """仕上げの書き出し。戻り値：書き出したファイルの一覧。
+    credits：最後のクレジットの画面に出す文（["VOICEVOX:ずんだもん", …]。空なら足さない）"""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     if premiere:      # Premiere が拡大してしまう書き方の動画は、直したコピーに差し替える
@@ -1446,8 +1503,9 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
     if plan["narrationGain"]:
         log(f"    声の音量（ナレーション・対話）：{plan['narrationGain']:+.1f}dB")
     match_dialogue_loudness(plan, log)
-    order = " → ".join(f"対話(スライド{c['slide']})" if c["kind"] == "dialogue" else f"part{c['part']}"
-                       for c in plan["clips"])
+    extra = add_credit(plan, credits, out_dir.parent / "動画素材", name, log)
+    order = " → ".join(f"対話(スライド{c['slide']})" if c["kind"] == "dialogue" else
+                       "クレジット" if c["kind"] == "credit" else f"part{c['part']}" for c in plan["clips"])
     log(f"[仕上げ] 並び：{order}／全体 {plan['duration']:.1f}秒")
     if slides_json and Path(slides_json).exists():
         plan["overlays"] = video_overlays(plan, timeline_path, slides_json, out_dir.parent / "動画素材", log)
@@ -1512,7 +1570,7 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
     made = []
     if entries:
         srt = out_dir / f"{name}_テロップ.srt"
-        keep = kept_edit(srt, telop_srt, plan["duration"])
+        keep = kept_edit(srt, telop_srt, plan["duration"], extra)
         if keep:          # 字幕調整の画面で手で直したもの：元のテロップも動画の長さも同じなら、そのまま使う
             entries = read_srt(srt)
             log(f"    テロップ：字幕調整の画面で直したものを使います（{srt.name}　{len(entries)}行）")

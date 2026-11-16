@@ -666,6 +666,33 @@ def vv_name(style_id):
     return f"ID {style_id}"
 
 
+def used_voicevox(timeline_path, log=print):
+    """その動画の音声に使った VOICEVOX のキャラクター（クレジット用。使っていなければ []）。
+    音声ごとの記録（voices）から集める。記録の無い古い音声は、今の設定の声で補う。"""
+    names, unknown = [], False
+    for mmxp in sorted(Path(timeline_path).parent.parent.glob("*.mmxp")):
+        try:
+            items = json.loads(mmxp.read_text(encoding="utf-8")).get("items") or []
+        except (OSError, ValueError):
+            continue
+        for it in items:
+            if made_engine(it) != "voicevox" or it.get("generatedText") is None:
+                continue
+            if it.get("voices"):
+                names += it["voices"]
+            else:
+                unknown = True
+    if unknown:
+        st = settings()
+        try:
+            vv_speakers(st, log)               # 名前を引くため（エンジンが動かなければ ID のまま）
+        except Exception:
+            pass
+        names += [vv_name(i) for i in [st.get("vvVoice")] + [sp.get("vvVoice") for sp in st.get("speakerMap") or []]
+                  if i not in (None, "")]
+    return list(dict.fromkeys(names))
+
+
 def vv_credits(st=None):
     """動画に入れるクレジット（使う声のキャラクター全部）。例：VOICEVOX:青山龍星、VOICEVOX:ずんだもん"""
     st = st or settings()
@@ -694,10 +721,15 @@ def _vv_patch(speed, st):
               "prePhonemeLength": 0.05, "postPhonemeLength": 0.05}
 
 
+_USED = threading.local()       # 今のスレッドで作っている音声に使った VOICEVOX のキャラクター（クレジット用）
+
+
 def vv_synth(text, sid, speed, st, log=print):
     """VOICEVOX で1回の音声合成。戻り値：(mp3 のバイト列, 文字数)。間のタグで区切って無音をはさむ。"""
     if not _relay():
         vv_ensure(st, log)
+    if getattr(_USED, "names", None) is not None:
+        _USED.names.append(vv_name(sid))
     pieces = PAUSE_SPLIT_RE.split(text)          # [文, 秒, 文, 秒, 文 …]
     with tempfile.TemporaryDirectory() as tmp:
         files = []
@@ -1005,12 +1037,15 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
                "enabled": True, "charCount": len(strip_tags(it["text"])), "status": old.get("status", "IDLE"),
                "error": None, "fileName": f.name, "outputPath": rel,
                "generatedAt": old.get("generatedAt"), "generatedText": made_text(old, f), "engine": made_engine(old)}
+        if old.get("voices"):
+            rec["voices"] = old["voices"]
         if only is not None:          # 選んだスライドは必ず作り直す
             need = it["kind"] != "silent" and it["n"] in only
         else:
             need = it["kind"] != "silent" and (force or not f.exists() or made_text(old, f) != it["text"])
         if need:
             log(f"    スライド{it['n']}（{'対話' if it['kind'] == 'dialogue' else 'ナレーション'}）を作っています …")
+            _USED.names = []
             try:
                 if it["kind"] == "dialogue":
                     c = make_dialogue(it["text"], f, st, log, display=it["display"])
@@ -1025,6 +1060,10 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
             made += 1
             rec.update({"status": "SUCCESS", "generatedAt": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                         "generatedText": it["text"], "engine": engine(st)})
+            rec.pop("voices", None)
+            if _USED.names:                    # クレジット用：この音声に使ったキャラクター
+                rec["voices"] = list(dict.fromkeys(_USED.names))
+            _USED.names = None
             log(f"      → {duration(f):.1f}秒・{c}文字")
         elif it["kind"] == "silent":
             rec.update({"status": "OK", "generatedText": it["text"]})

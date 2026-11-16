@@ -1620,12 +1620,21 @@ def run_finish(job, body):
     name = safe_file_name(body.get("name") or d.name, d.name)
     if name != (body.get("name") or d.name):
         job.log(f"    ファイル名に使えない文字・名前があったので「{name}」にしました")
+    credits = []
+    if body.get("credit", True):               # VOICEVOX の決まり：使ったキャラクターを動画に入れる
+        names = TT.used_voicevox(body["timeline"], job.log)
+        unknown = [n for n in names if n.startswith("ID ")]
+        if unknown:
+            job.log(f"    ⚠ 声の名前が分からないものがあります（{'・'.join(unknown)}）。VOICEVOX を起動してから書き出し直すか、"
+                    "動画の説明などにクレジットを書いてください")
+        credits = [f"VOICEVOX:{n}" for n in names if not n.startswith("ID ")]
     made = FN.finish(body["timeline"], body["slidesVideo"], {int(k): v for k, v in body.get("dialogues", {}).items()},
                      d / FINISH_DIR, name, telop_srt=body.get("telop"), premiere=bool(body.get("premiere")),
                      mp4=bool(body.get("mp4")), burn=bool(body.get("burn")), log=job.log,
                      narration_gain=body.get("narrationGain"),
                      slides_json=body.get("slidesJson"), bgm=body.get("bgm"),
-                     premiere_project=bool(body.get("premiere")) and bool(body.get("premiereProject")))
+                     premiere_project=bool(body.get("premiere")) and bool(body.get("premiereProject")),
+                     credits=credits)
     return {"files": made, "outDir": str(d / FINISH_DIR)}
 
 
