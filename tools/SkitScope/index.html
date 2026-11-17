@@ -2809,6 +2809,7 @@ async function exportVideo({lines, fps, duration, audioUrl, onProgress, padSecon
   const canvas = new OffscreenCanvas(W, H);
   const ctx = canvas.getContext("2d");
   const baseConfig = {codec: videoCodec, width: W, height: H, framerate: fps, bitrate: 8_000_000};
+  const frameDurUs = Math.round(1e6 / fps);
 
   // 1回分の映像のエンコード。出来たチャンクをためて返す（失敗したら理由つきで throw）。
   // PC によっては GPU（ハードウェア）の H.264 エンコーダーが、対応と言いながら1コマも出さずに止まることがある
@@ -2830,7 +2831,8 @@ async function exportVideo({lines, fps, duration, audioUrl, onProgress, padSecon
 
       await waitForQueue(encoder);
       if (failure || encoder.state === "closed") break;
-      const frame = new VideoFrame(canvas, {timestamp: Math.round(tRaw * 1e6)});
+      // 1コマの長さも渡す（渡さないと、エンコーダーによってはチャンクの duration が空になり、mp4 にできない）
+      const frame = new VideoFrame(canvas, {timestamp: Math.round(tRaw * 1e6), duration: frameDurUs});
       encoder.encode(frame, {keyFrame: f % (fps * 2) === 0});
       frame.close();
 
@@ -2878,7 +2880,13 @@ async function exportVideo({lines, fps, duration, audioUrl, onProgress, padSecon
     audio: {codec: "aac", numberOfChannels: audioBuf.numberOfChannels, sampleRate: audioBuf.sampleRate},
     fastStart: "in-memory",
   });
-  for (const [chunk, meta] of videoChunks) muxer.addVideoChunk(chunk, meta);
+  for (const [chunk, meta] of videoChunks) {
+    if (Number.isFinite(chunk.duration) && chunk.duration >= 0) { muxer.addVideoChunk(chunk, meta); continue; }
+    // それでも duration が空のチャンク（エンコーダーによる）：1コマの長さを入れて渡す
+    const data = new Uint8Array(chunk.byteLength);
+    chunk.copyTo(data);
+    muxer.addVideoChunkRaw(data, chunk.type, chunk.timestamp, frameDurUs, meta);
+  }
   videoChunks = null;
   onProgress?.(0.9);
 
