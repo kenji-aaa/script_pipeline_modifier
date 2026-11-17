@@ -33,8 +33,8 @@ with sync_playwright() as p:
 
     tab(page, "2")
     page.wait_for_timeout(1500)
-    for sel, n in [("#selScript", "1"), ("#selTheme", "2"), ("#imgBox", "3"), ("#btnSlides", "4"), ("#slideList", "5")]:
-        page.evaluate("([s, n]) => __mark(s, n, 2)", [sel, n])
+    for sel, n in [("#selScript", "1"), ("#selTheme", "2"), ("#smSlides > summary", "3"), ("#btnSlides", "4"), ("#slideList", "5")]:
+        page.evaluate("([s, n, p]) => __mark(s, n, p)", [sel, n, 7 if "summary" in sel else 2])
     page.screenshot(path=str(OUT / "g05_slides.png"))
     page.evaluate("__clear()")
     print("shot g05_slides")

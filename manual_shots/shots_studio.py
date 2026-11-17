@@ -45,7 +45,7 @@ with sync_playwright() as p:
     page.goto(URL)
     page.wait_for_timeout(1500)
     # メンバー（料金を見せない人）の表示にする：画面の表示だけ。設定・メンバー登録は変えない
-    page.evaluate("() => { ST.serverMode = true; ST.role = 'member'; ST.user = 'メンバー'; document.getElementById('btnBulk').hidden = true; renderServer(); }")
+    page.evaluate("() => { ST.serverMode = true; ST.role = 'member'; ST.user = 'メンバー'; document.getElementById('btnBulk').hidden = true; renderServer(); document.getElementById('railCost').hidden = true; }")
     page.add_script_tag(content=MARK_JS)
 
     # 0. 起動した直後（動画フォルダを選ぶ前）
@@ -67,27 +67,26 @@ with sync_playwright() as p:
     shot(page, "g02_flow", ".proj-head", 10)
 
     # 3. 台本作成
-    marks(page, [("#selTranscript", "1", 2), ("#btnScript", "2", 2), ("#btnAll", "3", 2), ("#scriptList", "4", 2)])
+    marks(page, [("#selTranscript", "1", 2), ("#btnScript", "2", 2), ("#smScript > summary", "3", 7), ("#scriptList", "4", 2)])
     shot(page, "g03_script")
 
     # 4. 音声
     tab(page, "v")
     page.wait_for_timeout(2500)
-    marks(page, [("#ttsScript", "1", 2), ("#ttsSetBox > summary", "2", 2), ("#ttsDictBox > summary", "3", 2),
-                 ("#btnTts", "4", 2), ("#btnReadCheck", "5", 2), ("#ttsItems", "6", 2)])
+    marks(page, [("#ttsScript", "1", 2), ("#btnTts", "2", 2), ("#smTts > summary", "3", 7), ("#ttsItems", "4", 2)])
     shot(page, "g04_tts")
 
     # 5. スライド作成
     tab(page, "2")
     page.wait_for_timeout(1500)
-    marks(page, [("#selScript", "1", 2), ("#selTheme", "2", 2), ("#selTaste", "3", 2), ("#imgBox", "4", 2),
-                 ("#btnSlides", "5", 2), ("#slideList", "6", 2)])
+    marks(page, [("#selScript", "1", 2), ("#selTheme", "2", 2), ("#smSlides > summary", "3", 7),
+                 ("#btnSlides", "4", 2), ("#slideList", "5", 2)])
     shot(page, "g05_slides")
 
     # 6. html2video
     tab(page, "3")
     page.wait_for_timeout(6000)
-    marks(page, [("#selSlideHtml", "1", 2), ("#selTimeline", "2", 2), ("#h2vCheck", "3", 2), ("#frH2V", "4", 2)])
+    marks(page, [("#selSlideHtml", "1", 2), ("#selTimeline", "2", 2), ("#h2vCheck", "3", 2), ("#frH2V", "4", 2), ("#toolLine", "5", 2)])
     shot(page, "g06_h2v")
 
     # 7. SkitScope
@@ -103,7 +102,8 @@ with sync_playwright() as p:
     shot(page, "g08_ready", "article.card.ready", 14)
 
     # 9. 右の欄（次にやること・状態）
-    marks(page, [("#nextCard", "1", 2), ("#stateBox", "2", 2)])
+    marks(page, [("#nextCard", "1", 2), ("#partCard", "2", 2), ("#sideMore > summary", "3", 7)])
+    page.evaluate("() => { const w = document.getElementById('workSide'); w.style.height = 'auto'; w.style.alignSelf = 'flex-start'; w.style.paddingBottom = '12px'; }")
     shot(page, "g09_side", "#workSide", 10)
 
     # 10. 動画の一覧

@@ -20,7 +20,7 @@ with sync_playwright() as p:
     page.add_script_tag(content=MARK_JS)
     page.click('[data-tab="v"]')
     page.wait_for_timeout(2500)
-    page.evaluate("""() => { document.getElementById('ttsSetBox').open = true;
+    page.evaluate("""() => { document.getElementById('smTts').open = true; document.getElementById('ttsSetBox').open = true;
         const r = document.querySelector('input[name="ttsEngine"][value="voicevox"]'); r.checked = true; r.dispatchEvent(new Event('change')); }""")
     page.wait_for_function("document.getElementById('vvVoice').options.length > 0", timeout=90000)
     page.wait_for_timeout(800)

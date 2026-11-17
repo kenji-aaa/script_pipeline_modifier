@@ -19,7 +19,7 @@ with sync_playwright() as p:
     page.add_script_tag(content=MARK_JS)
     page.click('[data-tab="1"]')
     page.wait_for_timeout(1500)
-    page.evaluate("document.getElementById('chkFaithful').checked = true")
+    page.evaluate("document.getElementById('smScript').open = true; const c = document.getElementById('chkFaithful'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true }))")
     page.evaluate("document.querySelector('.make-card').scrollIntoView({block: 'center'})")
     page.wait_for_timeout(300)
     for sel, n in [("label:has(#chkFaithful)", "1"), ("#btnScript", "2")]:
