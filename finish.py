@@ -41,7 +41,11 @@ TELOP_MARGIN_V = 70
 # テロップの見た目（字幕調整の画面で変えられる。settings.json の telop_style に保存）
 TELOP_STYLE_DEFAULT = {"font": TELOP_FONT, "size": TELOP_SIZE, "weight": "bolder", "color": "#FFFFFF",
                        "outlineColor": "#202020", "outline": TELOP_OUTLINE, "marginV": TELOP_MARGIN_V,
-                       "box": False, "boxColor": "#000000", "boxOpacity": 60}
+                       "box": False, "boxColor": "#000000", "boxOpacity": 60,
+                       # 縁を重ねる（2本目・3本目は、その内側の縁のさらに外に足す。太さ 0 なら無し）
+                       "outline2": 0, "outline2Color": "#FFFFFF", "outline3": 0, "outline3Color": "#202020",
+                       # 影（ずれ・ぼかしは画面のピクセル。濃さ 0 か、ずれもぼかしも 0 なら無し）
+                       "shadowX": 0, "shadowY": 0, "shadowBlur": 0, "shadowColor": "#000000", "shadowOpacity": 60}
 # 文字の太さ：(フォントの Bold を使うか, 文字の線を太らせる量 px, 画面に出す名前)
 # フォントの Bold だけでは細いフォント（游ゴシックなど）があるので、文字と同じ色の縁を足して太らせる
 TELOP_WEIGHTS = {"normal": (False, 0, "ふつう"), "bold": (True, 0, "太字"),
@@ -403,6 +407,12 @@ def clean_style(s):
     num("outline", 0, 12)
     num("marginV", 0, 400)
     num("boxOpacity", 0, 100)
+    num("outline2", 0, 12)
+    num("outline3", 0, 12)
+    num("shadowX", -20, 20)
+    num("shadowY", -20, 20)
+    num("shadowBlur", 0, 20)
+    num("shadowOpacity", 0, 100)
     if isinstance(s.get("font"), str) and s["font"] in [n for n, _, _ in TELOP_FONTS + BUNDLED_FONTS]:
         d["font"] = s["font"]
     if s.get("weight") in TELOP_WEIGHTS:
@@ -411,7 +421,7 @@ def clean_style(s):
         d["weight"] = "bold" if s["bold"] else "normal"
     if "box" in s:
         d["box"] = bool(s["box"])
-    for k in ("color", "outlineColor", "boxColor"):
+    for k in ("color", "outlineColor", "boxColor", "outline2Color", "outline3Color", "shadowColor"):
         d[k] = _hex(s.get(k), d[k])
     return d
 
@@ -1212,6 +1222,31 @@ def write_ass(entries, path, style=None):
     b = -1 if bold and s["font"] not in NO_BOLD_FONTS else 0
     fat_style = (f"Style: Fat,{s['font']},{s['size']},{fill},{fill},{fill},{fill},{b},0,0,0,100,100,0,0,"
                  f"1,{fat},0,2,80,80,{s['marginV']},1\n") if fat else ""
+
+    def style_line(name, col, width):        # 縁の1枚（文字も縁の色で塗る。上の層に隠れる）
+        c = _ass_color(col)
+        return (f"Style: {name},{s['font']},{s['size']},{c},{c},{c},{c},{b},0,0,0,100,100,0,0,"
+                f"1,{width},0,2,80,80,{s['marginV']},1\n")
+    # 重ねる縁：内側の縁（Telop）の外に、2本目・3本目を順に足す。奥（外側）ほど下の層
+    outer, extra = (outline if not s["box"] else 0), []
+    if not s["box"]:
+        for k in ("outline2", "outline3"):
+            if s[k] > 0:
+                outer += s[k]
+                extra.append((f"Ol{k[-1]}", s[k + "Color"], outer))
+    extra_styles = "".join(style_line(n, c, w) for n, c, w in extra)
+    # 影：文字と縁を透明にした層の影だけを見せる（libass は透明な文字の下の影も描く）。帯のときは帯の影
+    has_shadow = s["shadowOpacity"] > 0 and (s["shadowX"] or s["shadowY"] or s["shadowBlur"])
+    shad_tag = ""
+    if has_shadow:
+        sc = _ass_color(s["shadowColor"], s["shadowOpacity"])
+        shad_tag = (f"{{\\xshad{s['shadowX']}\\yshad{s['shadowY']}\\4c&H{sc[4:]}&\\4a&H{sc[2:4]}&"
+                    + (f"\\blur{s['shadowBlur']}" if s["shadowBlur"] and not s["box"] else "") + "}")
+    shad_style = ""
+    if has_shadow and not s["box"]:
+        t_ = "&HFF000000"
+        shad_style = (f"Style: Shad,{s['font']},{s['size']},{t_},{t_},{t_},{t_},{b},0,0,0,100,100,0,0,"
+                      f"1,{max(outer, 0.01)},0,2,80,80,{s['marginV']},1\n")
     head = (
         "[Script Info]\nScriptType: v4.00+\n"
         f"PlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
@@ -1221,15 +1256,21 @@ def write_ass(entries, path, style=None):
         "MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Telop,{s['font']},{s['size']},{fill},{fill},{outline_col},"
         f"{outline_col},{b},0,0,0,100,100,0,0,"
-        f"{border},{outline},0,2,80,80,{s['marginV']},1\n{fat_style}\n"
+        f"{border},{outline},0,2,80,80,{s['marginV']},1\n{fat_style}{extra_styles}{shad_style}\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     ev = []
-    for a, z, t in entries:          # 太らせるときは、同じ文字を文字色の縁つきで上に重ねる
+    for a, z, t in entries:          # 奥から：影 → いちばん外の縁 → 外側の縁 → 内側の縁と文字 → 太らせる層
         t = t.replace(chr(10), chr(92) + "N")
-        ev.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(z)},Telop,,0,0,0,,{t}")
+        ta, tz = _ass_time(a), _ass_time(z)
+        if shad_style:
+            ev.append(f"Dialogue: 0,{ta},{tz},Shad,,0,0,0,,{shad_tag}{t}")
+        for i, (n, _, _) in enumerate(reversed(extra)):
+            ev.append(f"Dialogue: {1 + i},{ta},{tz},{n},,0,0,0,,{t}")
+        top = 1 + len(extra)
+        ev.append(f"Dialogue: {top},{ta},{tz},Telop,,0,0,0,,{shad_tag if s['box'] else ''}{t}")
         if fat:
-            ev.append(f"Dialogue: 1,{_ass_time(a)},{_ass_time(z)},Fat,,0,0,0,,{t}")
+            ev.append(f"Dialogue: {top + 1},{ta},{tz},Fat,,0,0,0,,{t}")
     Path(path).write_text(head + "\n".join(ev) + "\n", encoding="utf-8")
 
 

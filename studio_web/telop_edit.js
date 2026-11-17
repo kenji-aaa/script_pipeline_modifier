@@ -69,6 +69,15 @@
             <label>文字の色 <input type="color" data-st="color"></label>
             <label>縁取りの色 <input type="color" data-st="outlineColor"></label>
             <label>縁取りの太さ <input type="range" data-st="outline" min="0" max="10" step="1"><span data-show="outline"></span></label>
+            <label data-nobox title="内側の縁のさらに外に、もう1本の縁を足します（0 で無し）">2本目の縁の色 <input type="color" data-st="outline2Color"></label>
+            <label data-nobox>2本目の縁の太さ <input type="range" data-st="outline2" min="0" max="10" step="1"><span data-show="outline2"></span></label>
+            <label data-nobox title="2本目の縁のさらに外に、もう1本の縁を足します（0 で無し）">3本目の縁の色 <input type="color" data-st="outline3Color"></label>
+            <label data-nobox>3本目の縁の太さ <input type="range" data-st="outline3" min="0" max="10" step="1"><span data-show="outline3"></span></label>
+            <label>影の色 <input type="color" data-st="shadowColor"></label>
+            <label>影の濃さ <input type="range" data-st="shadowOpacity" min="0" max="100" step="5"><span data-show="shadowOpacity"></span></label>
+            <label title="右がプラス、左がマイナス">影の横のずれ <input type="range" data-st="shadowX" min="-12" max="12" step="1"><span data-show="shadowX"></span></label>
+            <label title="下がプラス、上がマイナス">影の縦のずれ <input type="range" data-st="shadowY" min="-12" max="12" step="1"><span data-show="shadowY"></span></label>
+            <label data-nobox>影のぼかし <input type="range" data-st="shadowBlur" min="0" max="12" step="1"><span data-show="shadowBlur"></span></label>
             <label>下からの位置 <input type="range" data-st="marginV" min="10" max="300" step="5"><span data-show="marginV"></span></label>
             <label class="ck"><input type="checkbox" data-st="box"> 文字の後ろに帯を敷く</label>
             <label data-boxonly>帯の色 <input type="color" data-st="boxColor"></label>
@@ -318,19 +327,41 @@
     const base = document.createElement("span");
     base.textContent = now.t;
     const pad = s.box ? Math.max(s.outline, 8) * k : 0;
+    const shadowOn = (s.shadowOpacity || 0) > 0 && (s.shadowX || s.shadowY || s.shadowBlur);
+    wrap.style.isolation = "isolate";
+    base.style.position = "relative";
+    base.style.zIndex = "5";
     if (s.box) {
       base.style.background = rgba(s.boxColor, s.boxOpacity);
       base.style.padding = `${pad}px`;
       base.style.webkitTextStroke = "0";
+      if (shadowOn) base.style.boxShadow = `${(s.shadowX || 0) * k}px ${(s.shadowY || 0) * k}px 0 ${rgba(s.shadowColor, s.shadowOpacity)}`;
     } else {
       const o = s.outline + fat;
       base.style.webkitTextStroke = o ? `${o * 2 * k}px ${s.outlineColor}` : "0";
     }
     wrap.appendChild(base);
+    // 焼き込みと同じ重ね方：内側の縁の外に 2本目・3本目の縁、そのいちばん下に影（文字の形＋縁の形の影）
+    if (!s.box) {
+      let outer = s.outline + fat;
+      const layer = (stroke, color, z, extra) => {
+        const sp = document.createElement("span");
+        sp.textContent = now.t;
+        Object.assign(sp.style, { position: "absolute", left: "0", top: "0", zIndex: String(z), color,
+                                  webkitTextStroke: stroke ? `${stroke * 2 * k}px ${color}` : "0", ...(extra || {}) });
+        wrap.appendChild(sp);
+      };
+      [["outline2", "outline2Color", 4], ["outline3", "outline3Color", 3]].forEach(([w, c, z]) => {
+        if ((s[w] || 0) > 0) { outer += s[w]; layer(outer, s[c], z); }
+      });
+      if (shadowOn) layer(outer, rgba(s.shadowColor, s.shadowOpacity), 1, {
+        transform: `translate(${(s.shadowX || 0) * k}px, ${(s.shadowY || 0) * k}px)`,
+        filter: s.shadowBlur ? `blur(${s.shadowBlur * k * 0.6}px)` : "none" });
+    }
     if (fat) {
       const top = document.createElement("span");
       top.textContent = now.t;
-      Object.assign(top.style, { position: "absolute", left: "0", top: "0", padding: `0 ${pad}px`,
+      Object.assign(top.style, { position: "absolute", left: "0", top: "0", zIndex: "6", padding: `0 ${pad}px`,
                                  webkitTextStroke: `${fat * 2 * k}px ${s.color}` });
       wrap.appendChild(top);
     }
@@ -354,7 +385,7 @@
     if (!s || !d) return false;
     const fs = s.size / (TE.ratio[s.font] || 1.3);
     widthCtx.font = `700 ${fs}px "${s.font}", sans-serif`;
-    const max = d.width - 160 - (s.outline || 0) * 2;
+    const max = d.width - 160 - ((s.outline || 0) + (s.box ? 0 : (s.outline2 || 0) + (s.outline3 || 0))) * 2;
     return text.split("\n").some((ln) => widthCtx.measureText(ln).width > max);
   }
   function renderList() {
@@ -747,9 +778,10 @@
     });
     el.querySelectorAll("[data-show]").forEach((x) => {
       const k = x.dataset.show;
-      x.textContent = k === "boxOpacity" ? `${s[k]}%` : k === "size" ? `${s[k]}` : `${s[k]}px`;
+      x.textContent = k === "boxOpacity" || k === "shadowOpacity" ? `${s[k] ?? 0}%` : k === "size" ? `${s[k]}` : `${s[k] ?? 0}px`;
     });
     el.querySelectorAll("[data-boxonly]").forEach((x) => { x.hidden = !s.box; });
+    el.querySelectorAll("[data-nobox]").forEach((x) => { x.hidden = !!s.box; });   // 帯のときは縁を重ねられない
     const ol = el.querySelector('[data-st="outlineColor"]');
     if (ol) ol.closest("label").hidden = !!s.box;
   }
