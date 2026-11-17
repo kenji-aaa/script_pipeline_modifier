@@ -1585,10 +1585,11 @@ def add_title(plan, title, credits, material_dir, thumb, name, log=print):
 
 def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_srt=None,
            premiere=True, mp4=False, burn=False, log=print, slides_json=None, bgm=None, narration_gain=None,
-           premiere_project=False, title=None, credits=None):
+           premiere_project=False, title=None, credits=None, insert_title=False):
     """仕上げの書き出し。戻り値：書き出したファイルの一覧。
     title：冒頭のタイトルの画面に出す題（None なら足さない）。credits：その下に出す文（["VOICEVOX:ずんだもん", …]）。
-    タイトルの絵は「完成」に <名前>_サムネイル.png としても書く"""
+    タイトルの絵は「完成」に <名前>_サムネイル.png としても書く。
+    insert_title：冒頭に3秒のタイトルの画面を入れるか（既定は入れない。表紙のスライドに題とクレジットがあるため。サムネイルは作る）"""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     if premiere:      # Premiere が拡大してしまう書き方の動画は、直したコピーに差し替える
@@ -1601,9 +1602,13 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
         log(f"    声の音量（ナレーション・対話）：{plan['narrationGain']:+.1f}dB")
     match_dialogue_loudness(plan, log)
     lead = 0.0
-    if title:
+    if title and insert_title:
         lead = add_title(plan, title, credits or [], out_dir.parent / "動画素材", out_dir / f"{name}_サムネイル.png",
                          name, log)
+    elif title:                 # 動画には入れず、同じ絵のサムネイルの画像だけ作る
+        title_card(title, credits or [], out_dir.parent / "動画素材" / "タイトル" / f"{name}_タイトル.mp4", plan["fps"],
+                   out_dir / f"{name}_サムネイル.png")
+        log(f"    サムネイルの画像：{name}_サムネイル.png（題：{title}）")
     order = " → ".join(f"対話(スライド{c['slide']})" if c["kind"] == "dialogue" else
                        "タイトル" if c["kind"] == "title" else f"part{c['part']}" for c in plan["clips"])
     log(f"[仕上げ] 並び：{order}／全体 {plan['duration']:.1f}秒")
