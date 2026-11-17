@@ -13,7 +13,8 @@
     "style": "Minimal flat vector illustration, simple geometric shapes, very few colors, diagram-like and uncluttered, no gradients, no texture."
   },
   "pop": {
-    "label": "ポップ（青とオレンジの線画）",
-    "style": "Retro pop cartoon illustration in the style of a cheerful 1950s diner poster: bold clean outlines, flat colors limited to royal blue (#2747a6) and bright orange (#f05a14) on a white background, playful friendly characters with big smiles, simple shapes, no gradients, no texture, no text."
+    "label": "ポップ（日本風の線画）",
+    "style": "Japanese pop line illustration, like the friendly illustrations in modern Japanese training materials and Japanese pop posters (not an American retro cartoon, not a 1950s diner style): clean bold outlines and flat colors on a white background. Japanese people with simple, gentle, cute faces (small dot eyes, simple features, soft rounded shapes), natural Japanese hairstyles and clothing, cheerful and approachable mood, simple shapes, no gradients, no texture, no text.",
+    "colorRule": "Bright, cheerful, multi-colored flat palette (warm yellows, oranges, pinks, greens, light blues; vivid but not neon), with touches of {palette} so it fits the slides."
   }
 }

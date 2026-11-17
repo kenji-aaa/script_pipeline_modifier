@@ -123,7 +123,9 @@ def build_prompt(taste, scene, cast, palette):
         parts.append(f"Characters in this scene (keep their appearance consistent): {'; '.join(who)}. "
                      "Draw only the people the scene mentions; do not add other characters.")
     parts.append(f"Scene: {scene}")
-    color = PALETTE_RULE.format(palette=palette) if uses_palette(taste) else NATURAL_COLOR_RULE
+    # colorRule：テイストごとの色の指示（ポップなど、落ち着いた色調にしたくないとき）。{palette} にテーマの色が入る
+    rule = TASTES[taste].get("colorRule")
+    color = (rule.format(palette=palette) if rule else PALETTE_RULE.format(palette=palette)) if uses_palette(taste) else NATURAL_COLOR_RULE
     parts.append(COMMON_RULES.format(color_rule=color))
     return "\n".join(parts)
 

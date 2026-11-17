@@ -1888,7 +1888,8 @@ def run_taste_test(job, body):
     t = body["taste"]
     saved = images.TASTES.get(key)
     images.TASTES[key] = {"label": t.get("label", key), "style": t["style"],
-                          **({"usePalette": False} if t.get("usePalette") is False else {})}
+                          **({"usePalette": False} if t.get("usePalette") is False else {}),
+                          **({"colorRule": t["colorRule"]} if t.get("colorRule") else {})}
     try:
         c = render.load_theme(body.get("theme") or render.DEFAULT_THEME)["colors"]
         prompt = images.build_prompt(key, body.get("scene") or "オフィスの打ち合わせスペースで、先輩と後輩が穏やかに話している",
