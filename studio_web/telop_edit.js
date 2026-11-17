@@ -1164,6 +1164,7 @@
     if (JOB) return toast("作業中です。終わってから押してください。");
     const o = finishBody();
     if (typeof o === "string") return toast(o);
+    if (!await okWithStaleAudio()) return;
     if (!o.telop) return toast("テロップがまだありません。上の「テロップを作る」を押して作ってから、もう一度押してください。");
     let d;
     try { d = await api(`/api/telop?dir=${encodeURIComponent(PROJ.dir)}`); }

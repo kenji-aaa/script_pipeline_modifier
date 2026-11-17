@@ -33,7 +33,7 @@ function opt(sel, items, keep) {
 }
 function toast(msg) { alert(msg); }
 // 費用のかかる作業の確認。ブラウザの confirm の代わりに、何をするか・いくらかかるかを大きく出す。
-// o：{service, title, usd, yen, rows: [[見出し, 中身]], note, ok}。戻り値：やるなら true
+// o：{service, title, usd, yen, rows: [[見出し, 中身]], note, ok, safeDefault}。戻り値：やるなら true
 const YEN_PER_USD = 150;
 function ask(o) {
   return new Promise((resolve) => {
@@ -62,7 +62,7 @@ function ask(o) {
     });
     document.addEventListener("keydown", key, true);
     document.body.appendChild(el);
-    el.querySelector('[data-ask="1"]').focus();
+    el.querySelector(o.safeDefault ? '[data-ask="0"]' : '[data-ask="1"]').focus();   // 危ない方へ進むときは「やめる」を選んでおく
   });
 }
 
@@ -731,6 +731,21 @@ function fixCarry() {
   if (!dls.includes(CARRY.dialogue)) CARRY.dialogue = dls[0] || null;
 }
 function audioOf(script) { return ((PROJ.audioState || {})[script || CARRY.script]) || null; }
+// 音声が台本（読み・辞書）より古いスライド。古くなければ null
+function staleAudio() {
+  const au = PROJ && audioOf();
+  if (!au || au.error || !(au.changed.length || au.missing.length)) return null;
+  return { changed: au.changed, missing: au.missing,
+           text: au.changed.length ? `スライド${au.changed.join("・")}の音声が、台本・読みの変更より前のままです`
+                                   : `スライド${au.missing.join("・")}の音声がまだありません` };
+}
+// 古い音声のまま動画を組み立てようとしたら、一度止めて聞く
+async function okWithStaleAudio() {
+  const s = staleAudio();
+  if (!s) return true;
+  return ask({ title: "音声が古いままです", note: `${s.text}。このまま進めると、古い読みのまま動画ができます。
+「2 音声」で「音声を作る」を押して作り直してから進めるのがおすすめです。`, ok: "古い音声のまま進める", safeDefault: true });
+}
 function slideOf(path) { return PROJ.slideDirs.find((d) => d.path === path) || null; }
 // スライドの元の台本と合う timeline.json
 function matchTimeline(sd) {
@@ -863,10 +878,26 @@ function nextAction() {
     return { text: "テロップ入りの動画ができています。再生して確かめ、よければ納品しましょう。", label: "字幕を調整する", act: openTelop };
   return { text: "この動画は進んでいます。段階は上の帯で変えられます。" };
 }
+// 次にやることが「いま開いているタブ」なら、タブへ移るボタンではなく、そのタブで押すボタンにする
+function hereAction(n) {
+  if (!n.tab || n.tab !== TAB) return n;
+  const press = (id) => () => { const b = $(id); b.scrollIntoView({ behavior: "smooth", block: "center" }); b.click(); };
+  const au = audioOf(), cnt = au ? au.changed.length + au.missing.length : 0;
+  if (TAB === "1") return { ...n, label: "台本を作る", act: press("btnScript"), here: true };
+  if (TAB === "v") return { ...n, label: cnt ? `音声を作る（${cnt}枚）` : "音声を作る", act: press("btnTts"), here: true };
+  if (TAB === "2") {
+    const ap = document.querySelector('#slideList [data-act="applyScript"]');
+    return ap ? { ...n, label: "台本の変更を反映", act: () => ap.click(), here: true }
+              : { ...n, label: "スライドを作る", act: press("btnSlides"), here: true };
+  }
+  if (TAB === "5" && $("btnTelop") && !$("btnTelop").hidden) return { ...n, label: $("btnTelop").textContent || "テロップを作る", act: press("btnTelop"), here: true };
+  // html2video・SkitScope は下のツールで書き出すので、ボタンは出さない
+  return { text: n.text + "（このタブの下の画面で行います）" };
+}
 function renderSide() {
   if (!PROJ) return;
-  const n = nextAction();
-  $("nextCard").innerHTML = `<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)} →</button>` : ""}`;
+  const n = hereAction(nextAction());
+  $("nextCard").innerHTML = `<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
   if ($("nextGo")) $("nextGo").onclick = () => (n.act ? n.act() : showTab(n.tab));
   const st = PROJ.status || {}, P = PROJ.parts || {};
   const confirmed = Object.values(P).filter((x) => x && x.confirmed).map((x) => x.label);
@@ -952,7 +983,7 @@ function renderProject() {
     mark("mv", old ? "warn" : hasTl ? "ok" : "", old ? (au.changed.length ? "要作り直し" : "足りない") : hasTl ? "✓" : "");
   }
 
-  // 2 スライド作成
+  // 3 スライド作成
   opt($("selScript"), p.scripts.map((s) => [s, relName(s)]));
   if (CARRY.script) $("selScript").value = CARRY.script;
   $("slideList").innerHTML = p.slideDirs.map((d) => {
@@ -997,7 +1028,7 @@ function renderProject() {
   mark("m2", scriptOld ? "warn" : p.slideDirs.length ? "ok" : "", scriptOld ? "台本が変わった" : p.slideDirs.length ? "✓" : "");
   renderImagePick();
 
-  // 3 html2video
+  // 4 html2video
   opt($("selSlideHtml"), p.slideDirs.filter((d) => d.html).map((d) => [d.path, d.name]));
   $("selSlideHtml").value = CARRY.slideDir || "";
   opt($("selTimeline"), [["", "（使わない）"], ...p.tts.filter((t) => t.timeline).map((t) => [t.timeline, `${t.name}／timeline.json`])]);
@@ -1009,6 +1040,8 @@ function renderProject() {
     : !c ? `<span class="note">音声との一致を確かめられませんでした</span>`
     : c.issues.length ? `<span class="issue">✕ 音声がスライドと合いません：${c.issues.map(esc).join("／")}（別の台本から作った音声です。スライドと音声は同じ完成台本から作ってください）</span>`
     : `<span class="okline">✓ 音声とスライドが一致しています（枚数・対話の位置・文の数）</span>`;
+  const sa = sd && CARRY.timeline ? staleAudio() : null;
+  if (sa) $("h2vCheck").innerHTML += `<div class="issue">⚠ ${esc(sa.text)}。「2 音声」で作り直してから書き出してください（このまま書き出すと古い読みの動画になります）。</div>`;
   $("btnH2V").disabled = !sd;
   const stale = staleSlidesVideo(sd, CARRY.timeline);
   if (stale) {
@@ -1019,7 +1052,7 @@ function renderProject() {
   mark("m3", stale ? "warn" : c ? (c.issues.length ? "bad" : "ok") : "",
        stale ? "要書き出し" : c ? (c.issues.length ? "音声が合わない" : "✓") : "");
 
-  // 4 SkitScope
+  // 5 SkitScope
   const dls = dialoguesFor(CARRY.timeline);
   opt($("selDialogue"), dls.map((d) => [d.timing, `${d.tts}／スライド${d.slide}`]));
   $("selDialogue").value = CARRY.dialogue || "";
@@ -1055,7 +1088,7 @@ function staleSkitVideo(d, video) {
 function relName(p) { return PROJ && p.startsWith(PROJ.dir) ? p.slice(PROJ.dir.length + 1) : baseName(p); }
 function themeLabel(t) { return (ST && ST.themes && ST.themes[t]) || t; }
 
-// ---- 5 仕上げ ----
+// ---- 6 仕上げ ----
 // 素材の MP4 から、スライドの動画（timeline と同じ長さ）と対話の動画（ファイル名にスライド番号）を選ぶ
 function ttsOf(timeline) { return PROJ.tts.find((t) => t.timeline && t.timeline === timeline) || null; }
 function guessSlidesVideo(t) {
@@ -1075,7 +1108,7 @@ function guessDialogue(n, t) {
 function renderFinish() {
   const t = ttsOf(CARRY.timeline);
   const fin = (CARRY.finish ||= {});
-  $("finTimeline").textContent = t ? `${t.name}（${Math.round(t.totalSec)}秒・対話 ${t.dialogueSlides.length}件）` : "timeline.json がありません（3 html2video で選んでください）";
+  $("finTimeline").textContent = t ? `${t.name}（${Math.round(t.totalSec)}秒・対話 ${t.dialogueSlides.length}件）` : "timeline.json がありません（4 html2video で選んでください）";
   const telopStale = t && t.telop && t.telopMtime && t.timelineMtime > t.telopMtime + 2;
   $("finTelop").innerHTML = !t ? "" : telopStale
     ? `<span class="warnline" title="${esc(baseName(t.telop))}">! 前の音声で作ったテロップです（テロップ ${when(t.telopMtime)}・音声 ${when(t.timelineMtime)}）。作り直してください</span>`
@@ -1098,7 +1131,7 @@ function renderFinish() {
     const d = dialoguesFor(CARRY.timeline).find((x) => String(x.slide) === String(n));
     const v = PROJ.materials.find((m) => m.path === sel.value);
     if (d && v && staleSkitVideo(d, v)) sel.closest(".row").insertAdjacentHTML("afterend",
-      `<div class="issue">⚠ この対話の動画（${when(v.mtime)} 書き出し）より後に、対話の音声を作り直しています（${when(d.audioMtime)}）。4 SkitScope で書き出し直してください。</div>`);
+      `<div class="issue">⚠ この対話の動画（${when(v.mtime)} 書き出し）より後に、対話の音声を作り直しています（${when(d.audioMtime)}）。5 SkitScope で書き出し直してください。</div>`);
   });
   // ファイル名の初期値：スライドの元の台本（無ければ引き継いだ台本）の2行目＝タイトルスライドの題名
   const src = (slideOf(CARRY.slideDir) || {}).source || CARRY.script;
@@ -1134,7 +1167,11 @@ function renderReady() {
   const t = ttsOf(CARRY.timeline);
   const rowOf = (el) => el && el.closest(".row");
   const set = (row, st) => { if (row) { row.classList.remove("r-ok", "r-warn", "r-none"); row.classList.add("r-" + st); } };
-  set(rowOf($("finTimeline")), t ? "ok" : "none");
+  const sa = staleAudio();
+  set(rowOf($("finTimeline")), !t ? "none" : sa ? "warn" : "ok");
+  $("finAudioNote").innerHTML = t && sa ? `<div class="issue">⚠ ${esc(sa.text)}。このまま仕上げると古い読みの動画になります。
+    <button class="small" id="finAudioGo">音声を作り直す →</button></div>` : "";
+  if ($("finAudioGo")) $("finAudioGo").onclick = () => showTab("v");
   set(rowOf($("finTelop")), !t || !t.telop ? "none" : t.telopMtime && t.timelineMtime > t.telopMtime + 2 ? "warn" : "ok");
   const v = PROJ.materials.find((m) => m.path === $("finSlides").value);
   const off = v && t && v.duration && Math.abs(v.duration - t.totalSec) >= 2;
@@ -1152,7 +1189,7 @@ function renderFinSlidesNote() {
   const off = v && t && v.duration && Math.abs(v.duration - t.totalSec) >= 2;
   $("finSlidesNote").innerHTML = stale
     ? `<div class="issue">⚠ このスライドの動画（${when(v.mtime)} 書き出し）より後に、音声を書き出し直しています（${when(stale.tl)}）。
-       3 html2video で読み込み直して、書き出し直してください。</div>`
+       4 html2video で読み込み直して、書き出し直してください。</div>`
     : off ? `<div class="issue">⚠ 長さが音声と合いません（動画 ${Math.round(v.duration)}秒・音声 ${Math.round(t.totalSec)}秒）。</div>` : "";
   if (PROJ) renderReady();
 }
@@ -1268,7 +1305,7 @@ function finishBody() {
               narrationGain: Number.isFinite(parseFloat($("finNarGain").value)) ? parseFloat($("finNarGain").value) : ST.narrationGain,
               slidesJson: (slideOf(CARRY.slideDir) || {}).slidesJson || null };
   if ($("finBgm").checked) {
-    if (!o.slidesJson) return "BGM を付けるには、2 スライド作成でスライドを選んでください（章の区切りに使います）。";
+    if (!o.slidesJson) return "BGM を付けるには、3 スライド作成でスライドを選んでください（章の区切りに使います）。";
     const tracks = {};
     document.querySelectorAll("#finBgmList select[data-bgm]").forEach((sel) => { tracks[sel.dataset.bgm] = sel.value; });
     if (!Object.keys(tracks).length) return "BGM の曲を調べ終わっていません。少し待ってから、もう一度押してください。";
@@ -1282,9 +1319,10 @@ function finishBody() {
   if (Object.values(dialogues).some((v) => !v)) return "対話の動画を選んでください。";
   return o;
 }
-$("btnFinish").onclick = () => {
+$("btnFinish").onclick = async () => {
   const o = finishBody();
   if (typeof o === "string") return toast(o);
+  if (!await okWithStaleAudio()) return;
   runJob(o, "動画を書き出す");
 };
 // 書き出すボタンの横：何ができるか（テロップがまだ無いときは、テロップなしだけになることを知らせる）
@@ -1577,7 +1615,7 @@ addEventListener("message", async (e) => {
 });
 $("btnCostProj").onclick = () => openDashboard(PROJ ? PROJ.dir : "");
 
-// ---- 2 音声（MiniMax TTS。TTS UI と同じ形のファイルを作る） ----
+// ---- 2 音声（MiniMax TTS／VOICEVOX。TTS UI と同じ形のファイルを作る） ----
 let TTS = null;
 const KIND_TTS = { narration: "ナレーション", dialogue: "対話", silent: "無音" };
 function ttsVoiceOptions(sel, cur) {
