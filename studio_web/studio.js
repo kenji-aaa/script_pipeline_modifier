@@ -159,13 +159,15 @@ function fillSlideOptions() {
   $("numMax").value = ST.maxImages;
   $("chkTelop").checked = ST.telopSafe;
   $("chkReview").checked = ST.reviewImages;
+  $("chkCredit").checked = ST.titleCredit !== false;
   opt($("selLayout"), Object.entries(ST.imageLayouts || { theme: "テーマに合わせる" }), true);
   $("selLayout").value = ST.imageLayout || "theme";
   if (typeof smSummary === "function") smSummary();
 }
 // スライドの設定は変えたらすぐ保存（次回も同じ設定で始まる）
 for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"], ["numMax", "maxImages", Number], ["selLayout", "imageLayout"],
-                               ["chkTelop", "telopSafe", "checked"], ["chkReview", "reviewImages", "checked"]]) {
+                               ["chkTelop", "telopSafe", "checked"], ["chkReview", "reviewImages", "checked"],
+                               ["chkCredit", "titleCredit", "checked"]]) {
   $(id).addEventListener("change", async () => {
     const el = $(id);
     const v = conv === "checked" ? el.checked : conv ? conv(el.value) : el.value;
@@ -1599,7 +1601,8 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.act === "preview") return previewSlides(path);
   if (b.dataset.act === "rebuild") {
     return runJob({ kind: "rebuild", slidesJson: path, theme: b.dataset.theme || $("selTheme").value, telop: $("chkTelop").checked,
-                    imageLayout: $("selLayout").value },
+                    imageLayout: $("selLayout").value, titleCredit: $("chkCredit").checked,
+                    timeline: matchTimeline(slideOf(path)) || CARRY.timeline || null },
                   "HTMLの作り直し");
   }
   if (b.dataset.act === "addVideos") return addVideosDialog(slideOf(path));
@@ -2712,7 +2715,7 @@ $("btnSlides").onclick = async () => {
 function slideOpts() {
   return { theme: $("selTheme").value, imageTaste: $("selTaste").value, maxImages: Number($("numMax").value),
            telop: $("chkTelop").checked, review: $("chkReview").checked, outName: $("outName").value.trim(),
-           imageLayout: $("selLayout").value };
+           imageLayout: $("selLayout").value, titleCredit: $("chkCredit").checked, timeline: CARRY.timeline || null };
 }
 
 let RUN_PENDING = false;  // 作業を頼んでいる途中（返事が来る前に、もう一度押されても2つ頼まない）

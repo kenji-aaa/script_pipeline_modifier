@@ -908,9 +908,10 @@ def telop_setting():
 
 def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=None,
              max_images=None, review=None, telop=None, out_dir=None, image_slides=None, video_slides=None,
-             base=None, targets=None, diagram_slides=None, layout=None, slide_layouts=None):
+             base=None, targets=None, diagram_slides=None, layout=None, slide_layouts=None, credit=None):
     """完成台本からスライド一式を作る。出力フォルダのパスを返す。
     layout：画像の置き方（side／bleed／full。None・"theme" ならテーマに合わせる）。
+    credit：表紙に入れるクレジット（VOICEVOX の声など。None なら入れない・作り直しでは今のまま）。
     slide_layouts：スライドごとの置き方 {"スライド番号": "full" など}（全体の置き方より優先）。
 
     base：できたスライドの slides.json。渡すと、それを元に targets（スライド番号）だけを AI に組み直させ、
@@ -1049,6 +1050,8 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
             new["telopSafe"] = telop
             if layout in render.IMAGE_LAYOUTS:
                 new["imageLayout"] = layout
+            if credit:
+                new["credit"] = credit
         rep = Report()
         if new is None or not isinstance(new.get("slides"), list):
             rep.err(0, "全体", "JSONとして読めない")
@@ -1278,7 +1281,7 @@ def _write_log(out, lines):
         f.write(f"==== {stamp} ====\n" + "\n".join(lines) + "\n\n")
 
 
-def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None):
+def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, credit=None):
     """slides.json を手で直したあと、AIを呼ばずにHTMLだけ作り直す（仕様書 7.1）。
     画像は images フォルダの既存ファイルをそのまま使う（作り直さない）。"""
     slides_json = Path(slides_json)
@@ -1312,6 +1315,19 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None):
         raw_json["telopSafe"] = telop
         slides_json.write_text(json.dumps(raw_json, ensure_ascii=False, indent=2), encoding="utf-8")
     data["telopSafe"] = telop
+    # 表紙のクレジット：指定があれば記録を変える（"" なら消す。None なら今のまま）
+    if credit is not None and (data.get("credit") or "") != credit:
+        raw_json = json.loads(slides_json.read_text(encoding="utf-8"))
+        if credit:
+            raw_json["credit"] = credit
+        else:
+            raw_json.pop("credit", None)
+        slides_json.write_text(json.dumps(raw_json, ensure_ascii=False, indent=2), encoding="utf-8")
+    if credit is not None:
+        if credit:
+            data["credit"] = credit
+        else:
+            data.pop("credit", None)
     # 画像の置き方：指定があれば記録を変える（"theme" はテーマに合わせる＝記録を消す）。画像はそのまま使う
     if layout is not None:
         want = layout if layout in render.IMAGE_LAYOUTS else None

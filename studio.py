@@ -66,7 +66,7 @@ BYE_GRACE = 90                # 窓を閉じた合図（/api/bye）のあと、�
 SERVER_MODE = "--server" in sys.argv       # みんなで使う（トンネル越し）。窓を開かず、閉じても止まらない
 TUNNEL = {"url": None, "proc": None}       # クイックトンネル（cloudflared）の共有用アドレス
 UPLOAD_EXTS = {".prproj", ".mp4", ".docx", ".txt", ".md", ".mp3", ".wav", ".m4a", ".srt", ".json", ".png", ".jpg", ".jpeg", ".webp"}
-MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "reviewImages", "imageLayout",
+MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "reviewImages", "imageLayout", "titleCredit",
                    "videoModel", "videoResolution", "videoEnd"}    # メンバーが変えてよい設定（キー・場所は不可）
 ROLES = {"admin": "管理者（確認・承認）", "member": "メンバー"}
 OWNER_NAME = "管理者"                         # サーバーの PC で開いた画面（起動時のトークン）の名前
@@ -931,6 +931,7 @@ def state():
         "maxImages": int(st.get("max_images", SL.DEFAULT_MAX_IMAGES)),
         "telopSafe": bool(st.get("telop_safe", True)),
         "imageLayout": st.get("image_layout", "theme"),
+        "titleCredit": bool(st.get("title_credit", True)),
         "imageLayouts": {"theme": "テーマに合わせる", **render.IMAGE_LAYOUTS},
         "reviewImages": bool(st.get("review_images", True)),
         "videoModels": {k: v["label"] for k, v in VD.MODELS.items()},
@@ -950,7 +951,7 @@ def save_settings(body):
     data = llm.load_settings()
     for key, skey in (("theme", "theme"), ("imageTaste", "image_taste"), ("maxImages", "max_images"),
                       ("telopSafe", "telop_safe"), ("reviewImages", "review_images"), ("root", "studio_root"),
-                      ("imageLayout", "image_layout"),
+                      ("imageLayout", "image_layout"), ("titleCredit", "title_credit"),
                       ("videoModel", "video_model"), ("videoResolution", "video_resolution"),
                       ("videoEnd", "video_end"), ("bgmDir", "bgm_dir"), ("ttsKeyFile", "tts_key_file"),
                       ("premiereTemplate", "premiere_template"),
@@ -1509,6 +1510,32 @@ def run_merge_script(job, body):
     return {"script": str(final), "mergedDir": str(out)}
 
 
+def slide_credit(body, st, log=print):
+    """表紙に入れるクレジット。VOICEVOX の声を使っていれば「VOICEVOX:○○、VOICEVOX:△△」、使っていなければ ""。
+    合わせる音声（timeline）があれば、その音声を作った声から。無ければ、いま VOICEVOX の設定なら設定の声から。"""
+    if not body.get("titleCredit", st.get("titleCredit", True)):
+        return ""
+    tl = body.get("timeline")
+    names = []
+    if tl and Path(tl).is_file():
+        try:
+            names = [n for n in TT.used_voicevox(tl, log) if not n.startswith("ID ")]
+        except Exception:
+            names = []
+        if names or TT.engine(TT.settings()) != "voicevox":
+            return "、".join(f"VOICEVOX:{n}" for n in names)
+    st2 = TT.settings()
+    if TT.engine(st2) != "voicevox":
+        return ""
+    try:
+        TT.vv_speakers(st2, log)          # 声の名前を引くため（VOICEVOX が動いていなければ ID のまま → 入れない）
+    except Exception:
+        pass
+    ids = [st2.get("vvVoice")] + [sp.get("vvVoice") for sp in st2.get("speakerMap") or []]
+    names = [n for n in dict.fromkeys(TT.vv_name(i) for i in ids if i not in (None, "")) if not n.startswith("ID ")]
+    return "、".join(f"VOICEVOX:{n}" for n in names)
+
+
 def run_slides(job, body):
     st = state()
     conn = llm.Connection(llm.current_connection_name("text"))
@@ -1537,7 +1564,7 @@ def run_slides(job, body):
                       out_dir=out_dir, image_slides=image_slides, video_slides=video_slides,
                       diagram_slides=_ints(body.get("diagramSlides")),
                       layout=body.get("imageLayout", st["imageLayout"]),
-                      slide_layouts=body.get("slideLayouts"))
+                      slide_layouts=body.get("slideLayouts"), credit=slide_credit(body, st, job.log) or None)
     return {"outDir": str(out), "html": str(out / "training_animated.html")}
 
 
@@ -1594,7 +1621,8 @@ def run_add_videos(job, body):
 
 def run_rebuild(job, body):
     out = SL.rebuild_html(body["slidesJson"], theme=body.get("theme"), log=job.log,
-                          telop=body.get("telop"), layout=body.get("imageLayout"))
+                          telop=body.get("telop"), layout=body.get("imageLayout"),
+                          credit=slide_credit(body, state(), job.log) if "titleCredit" in body else None)
     return {"outDir": str(out), "html": str(Path(out) / "training_animated.html")}
 
 

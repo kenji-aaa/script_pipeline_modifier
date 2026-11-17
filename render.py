@@ -464,6 +464,12 @@ body:not(.dyn) .lay-bleed .panel .subtitle,body:not(.dyn) .lay-full .panel .subt
 """
 
 
+CREDIT_CSS = """
+.slide-credit{position:absolute;right:64px;top:58px;z-index:4;margin:0;font-size:24px;font-weight:600;line-height:1.4;
+  color:var(--muted);background:rgba(255,255,255,.88);padding:4px 18px;border-radius:999px;white-space:nowrap}
+.pop .slide-credit{font-weight:400;color:var(--ink)}
+"""
+
 # テロップ用セーフエリア：画面の下 230px を空け、本文の下端を Y=850px までにする（以前の telop_safe 版と同じ値）
 TELOP_CSS = """
 /* テロップ用セーフエリア：画面下部を空ける（本文の下端 Y=850px） */
@@ -845,7 +851,7 @@ ARROW_RIGHT = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
                'stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>')
 
 
-def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side="right", layout=None):
+def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side="right", layout=None, credit=None):
     t = sl["type"]
     plan = plan_slide(sl)
     delays = assign_delays(plan)
@@ -935,7 +941,10 @@ def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side=
             out.append(image_html(sl, icons, "", base_dir))   # 画像はアニメーションせず最初から出す
         out.append('</div>')
 
-    out.append(f'</div><div class="page-no">{idx:02d}</div></section>')
+    out.append(f'</div><div class="page-no">{idx:02d}</div>')
+    if t == "title" and credit:      # 表紙のクレジット（VOICEVOX の声など。右上に小さく）
+        out.append(f'<p class="slide-credit">{esc(credit)}</p>')
+    out.append('</section>')
     return "\n".join(out)
 
 
@@ -977,7 +986,7 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
             k += 1
         lay = slide_layout(sl, layout)
         lays.add(lay if _img(sl) else "side")
-        parts.append(render_slide(sl, icons, i, base_dir, telop, style, side, lay))
+        parts.append(render_slide(sl, icons, i, base_dir, telop, style, side, lay, data.get("credit")))
     pages = "\n".join(parts)
     has_video = "data-slide-video" in pages
     body_cls = {"dynamic": ' class="dyn"', "pop": ' class="pop"'}.get(style, "")
@@ -987,6 +996,7 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
         '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
         f'<title>{esc(data.get("title", ""))}</title><style>\n{BASE_CSS}\n\n'
         f'{font_css}\n{theme_css(theme)}\n{DESIGN_CSS}\n{SEATING_CSS}\n{DYNAMIC_CSS if style == "dynamic" else ""}'
+        f'{CREDIT_CSS if data.get("credit") else ""}'
         f'{POP_CSS if style == "pop" else ""}{LAYOUT_CSS if lays - {"side"} else ""}'
         f'{TELOP_CSS if telop else ""}{VIDEO_CSS if has_video else ""}</style></head>'
         f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
