@@ -54,7 +54,8 @@ select{max-width:100%}
 .row{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
 .row label{min-width:96px;color:var(--muted);font-size:12px}
 .row select{flex:1}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:0 16px}   /* 狭いときは1列に（2列のままだとテーマの欄が隣にはみ出す） */
+.grid2>*{min-width:0}
 .checks label.chk{min-width:0;color:var(--ink);font-size:13px;display:flex;gap:6px;align-items:center}
 .note{font-size:12px;color:var(--muted);margin:6px 0}
 .list{margin-top:10px;display:flex;flex-direction:column;gap:6px}
