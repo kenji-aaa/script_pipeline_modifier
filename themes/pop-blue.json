@@ -1,0 +1,33 @@
+{
+  "name": "ポップ（青×オレンジ）",
+  "style": "pop",
+  "imageTaste": "pop",
+  "font": "\"PopJP\",\"Yu Gothic UI\",\"Yu Gothic\",\"Meiryo\",sans-serif",
+  "radius": 28,
+  "shadow": "none",
+  "colors": {
+    "ink": "#1c2554",
+    "muted": "#4a5478",
+    "muted2": "#c4cbe3",
+    "accent": "#f05a14",
+    "accentSoft": "#ffe7da",
+    "accent2": "#2747a6",
+    "accent2Soft": "#e3e9fb",
+    "neutralSoft": "#eef1f8",
+    "line": "#c9d3f0",
+    "card": "#ffffff",
+    "bg1": "#ffffff",
+    "bg2": "#ffffff",
+    "titleBg1": "#2747a6",
+    "titleBg2": "#2747a6",
+    "titleBg3": "#2747a6",
+    "chapterNo": "#ffffff",
+    "good": "#2747a6",
+    "goodSoft": "#e3e9fb",
+    "goodLine": "#9fb2e8",
+    "warn": "#e2540f",
+    "warnSoft": "#ffe7da",
+    "warnLine": "#f8b796",
+    "navy": "#2747a6"
+  }
+}

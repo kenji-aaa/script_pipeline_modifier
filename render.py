@@ -270,6 +270,123 @@ DYNAMIC_CSS = """
 @keyframes dynZoom{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
 """
 
+# ---- ポップ（テーマの style が "pop"）：青×オレンジの2色・市松模様の帯・斜めのラベル・ギザギザの吹き出し・太い線 ----
+POP_STAR = "polygon(50% 0%,59.1% 10%,71.7% 5%,75.6% 17.9%,89.1% 18.8%,86.9% 32.2%,98.7% 38.9%,91% 50%,98.7% 61.1%,86.9% 67.8%,89.1% 81.2%,75.6% 82.1%,71.7% 95%,59.1% 90%,50% 100%,40.9% 90%,28.3% 95%,24.4% 82.1%,10.9% 81.2%,13.1% 67.8%,1.3% 61.1%,9% 50%,1.3% 38.9%,13.1% 32.2%,10.9% 18.8%,24.4% 17.9%,28.3% 5%,40.9% 10%)"
+POP_CSS = """
+/* ポップ：白地に、上に市松模様の帯。左の帯は使わない */
+.pop .page{background:#fff}
+.pop .page::before{left:0;right:0;top:0;width:auto;height:40px;background:repeating-conic-gradient(var(--accent2) 0 25%,#fff 0 50%) 0 0/40px 40px}
+.pop .title-page::after,.pop .section-page::after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;
+  background:repeating-conic-gradient(var(--accent2) 0 25%,#fff 0 50%) 0 0/40px 40px}
+.pop .frame{top:80px}
+.pop .page-no{color:var(--accent);font-weight:700}
+/* 見出しの上の小さな言葉：オレンジの斜めのラベル */
+.pop .kicker{align-self:flex-start;display:inline-block;background:var(--accent);color:#fff;padding:2px 22px;border-radius:4px;
+  transform:rotate(-2deg);letter-spacing:.06em;margin-bottom:14px}
+.pop .slide-title{font-size:58px;color:var(--ink)}
+.pop .slide-title.tight{font-size:50px}
+.pop .em{color:var(--accent)}
+/* カード：太い青の線、影なし */
+.pop .card,.pop .stat,.pop .lifeline{border:4px solid var(--accent2);box-shadow:none}
+.pop .card h3{color:var(--accent2)}
+.pop .blocks:not(.roomy) .card{padding:25px 28px}   /* 線が太い分、内側の余白を詰める（高さを他のテーマと同じに） */
+.pop .card.tone-warn{background:#fff;border-color:var(--accent)}.pop .card.tone-warn h3{color:var(--accent)}
+.pop .card.tone-good{background:#fff;border-color:var(--accent2)}.pop .card.tone-good h3{color:var(--accent2)}
+.pop .icon{background:var(--accent2);color:#fff}
+.pop .chip{background:var(--accent);color:#fff;border-radius:4px;transform:rotate(-2deg)}
+.pop .tone-warn .chip{background:var(--accent);color:#fff}.pop .tone-good .chip{background:var(--accent2);color:#fff}
+/* 番号：ギザギザの吹き出し */
+.pop .point-no{width:88px;height:88px;border-radius:0;background:var(--accent);clip-path:POPSTAR;font-size:34px;color:#fff}
+.pop .flow .step-no{align-self:flex-start;display:inline-block;background:var(--accent);color:#fff;padding:4px 16px;border-radius:4px;transform:rotate(-2deg)}
+.pop .flow .arrow,.pop .connector{color:var(--accent)}
+.pop .connector.vs{width:112px;height:112px;border:0;border-radius:0;background:var(--accent);clip-path:POPSTAR;color:#fff;font-size:32px}
+/* 変化・比較：左は青の面（白文字）、右はオレンジの線 */
+.pop .pair .card:first-child{background:var(--accent2);border-color:var(--accent2)}
+.pop .pair .card:first-child h3,.pop .pair .card:first-child p{color:#fff}
+.pop .pair .card:last-child{border-color:var(--accent)}.pop .pair .card:last-child h3{color:var(--accent)}
+.pop .pair .card:first-child .chip{background:var(--accent);color:#fff}
+/* 色の面の上の強調語：白い文字に下線（オレンジや青の文字は面に溶けるため） */
+.pop .strip .em,.pop .action .em,.pop .stat .em,.pop .pair .card:first-child .em,.pop .title-page .em,.pop .section-page .em{
+  color:#fff;text-decoration:underline;text-decoration-color:rgba(255,255,255,.55);text-decoration-thickness:5px;text-underline-offset:8px}
+/* 数字：青とオレンジの面に白い大きな数字 */
+.pop .stat{background:var(--accent2);border-color:var(--accent2)}
+.pop .stat:nth-child(2){background:var(--accent);border-color:var(--accent)}
+.pop .stat .stat-label,.pop .stat .stat-num,.pop .stat p{color:#fff}
+/* 引用：吹き出し */
+.pop .quote{position:relative;border:4px solid var(--accent2);border-radius:48px;box-shadow:none}
+.pop .quote::after{content:"";position:absolute;left:80px;bottom:-26px;width:44px;height:44px;background:#fff;
+  border-right:4px solid var(--accent2);border-bottom:4px solid var(--accent2);transform:skewY(-30deg) rotate(30deg)}
+/* まとめ帯・次の一歩 */
+.pop .strip{background:var(--accent2);border-radius:999px;padding:22px 44px}
+.pop .strip p,.pop .strip.tone-good p,.pop .strip.tone-warn p{color:#fff}
+.pop .strip.tone-warn{background:var(--accent)}
+.pop .action{background:var(--accent);border:0}
+.pop .action p{color:#fff}
+.pop .action .badge{background:#fff;color:var(--accent)}
+/* 画像：太い青の線と、オレンジの影 */
+.pop .slide-img{border:5px solid var(--accent2);border-radius:48px;box-shadow:18px 18px 0 var(--accent)}
+.pop .slide-img.fallback{background:#fff;color:var(--accent)}
+/* タイトル：青の全面に白い大きな文字。文字のまわりに白い楕円の線 */
+.pop .title-page{background:var(--accent2)}
+.pop .title-page h1{color:#fff;font-size:96px}
+.pop .title-page h1.tight{font-size:82px}
+.pop .title-page.has-image h1{font-size:78px}.pop .title-page.has-image h1.tight{font-size:68px}
+.pop .title-page .subtitle{align-self:flex-start;display:inline-block;background:var(--accent);color:#fff;padding:10px 32px;border-radius:4px;transform:rotate(-2deg);font-size:34px}
+.pop .title-page .subtitle.tight{font-size:30px}
+.pop .title-page .slide-img{border-color:#fff}
+.pop .title-mark,.pop .accent-bar{display:none}
+.pop .title-page:not(.has-image) .frame{align-items:center;text-align:center}
+.pop .title-page:not(.has-image) .kicker,.pop .title-page:not(.has-image) .subtitle{align-self:center}
+.pop .title-page:not(.has-image) .frame::before{content:"";position:absolute;left:50%;top:50%;width:1520px;height:640px;
+  transform:translate(-50%,-50%) rotate(-3deg);border:6px solid #fff;border-radius:50%;pointer-events:none}
+/* 章扉：青の全面、番号はオレンジのギザギザ */
+.pop .section-page{background:var(--accent2)}
+.pop .section-page h2{color:#fff;font-size:84px}
+.pop .section-page h2.tight{font-size:72px}
+.pop .chapter-label{align-self:flex-start;display:inline-block;background:#fff;color:var(--accent2);padding:6px 24px;border-radius:4px;transform:rotate(-2deg)}
+.pop .chapter-no{width:220px;height:220px;display:grid;place-items:center;background:var(--accent);clip-path:POPSTAR;color:#fff;font-size:92px;margin:26px 0 22px}
+.pop .chapter-no.word{font-size:52px}
+/* 対話 */
+.pop .speaker{border:4px solid var(--accent2);box-shadow:none}
+/* 動き：ポンと弾んで出る */
+.pop .page.active [data-anim="scale-in"],.pop .page.active [data-anim="emphasize"]{animation-name:popIn;animation-duration:.6s;animation-timing-function:ease-out}
+@keyframes popIn{0%{opacity:0;transform:scale(.6)}65%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
+""".replace("POPSTAR", POP_STAR)
+
+# ポップの書体：同梱の LINE Seed JP（OFL）を、スライドで使う文字だけに絞って HTML に埋め込む（PC に入っていなくても同じ見た目）
+POP_FONTS = (("400", "LINESeedJP/LINESeedJP-Regular.ttf"), ("700", "LINESeedJP/LINESeedJP-ExtraBold.ttf"))
+
+
+def pop_font_css(html):
+    """html に出てくる文字だけの LINE Seed JP を @font-face（data URI）にする。作れなければ空（ほかの書体で出る）"""
+    import base64, html as H, io, re
+    try:
+        from fontTools import subset
+    except ImportError:
+        return ""
+    text = H.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<(style|script)[^>]*>.*?</\1>", " ", html, flags=re.S)))
+    chars = set(text) | set("0123456789０１２３４５６７８９ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-.,:/%()「」、。・？！")
+    out = []
+    for weight, rel in POP_FONTS:
+        f = BASE / "assets" / "fonts" / rel
+        if not f.exists():
+            continue
+        try:
+            opt = subset.Options()
+            opt.flavor = "woff"
+            font = subset.load_font(str(f), opt)
+            sub = subset.Subsetter(opt)
+            sub.populate(text="".join(chars))
+            sub.subset(font)
+            buf = io.BytesIO()
+            subset.save_font(font, buf, opt)
+        except Exception:
+            continue
+        b64 = base64.b64encode(buf.getvalue()).decode()
+        out.append(f'@font-face{{font-family:"PopJP";font-weight:{weight};src:url(data:font/woff;base64,{b64}) format("woff")}}')
+    return "\n".join(out)
+
+
 # テロップ用セーフエリア：画面の下 230px を空け、本文の下端を Y=850px までにする（以前の telop_safe 版と同じ値）
 TELOP_CSS = """
 /* テロップ用セーフエリア：画面下部を空ける（本文の下端 Y=850px） */
@@ -697,7 +814,7 @@ def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side=
         out.append('<div class="frame">')
         if sl.get("chapterNo") == 0:          # まとめ（最後の章扉の代わり）：番号の代わりに「まとめ」
             out.append(f'<p class="chapter-label"{A("label")}>SUMMARY</p>')
-            out.append(f'<p class="chapter-no"{A("no")}>まとめ</p>')
+            out.append(f'<p class="chapter-no word"{A("no")}>まとめ</p>')
             if sl.get("title"):
                 out.append(f'<h2{tight(sl["title"], 26)}{A("title")}>{esc(sl["title"])}</h2>')
         else:
@@ -775,12 +892,14 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
         parts.append(render_slide(sl, icons, i, base_dir, telop, style, side))
     pages = "\n".join(parts)
     has_video = "data-slide-video" in pages
-    body_cls = ' class="dyn"' if style == "dynamic" else ""
+    body_cls = {"dynamic": ' class="dyn"', "pop": ' class="pop"'}.get(style, "")
+    font_css = pop_font_css(pages) if style == "pop" else ""
     return (
         '<!doctype html>\n<html lang="ja"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
         f'<title>{esc(data.get("title", ""))}</title><style>\n{BASE_CSS}\n\n'
-        f'{theme_css(theme)}\n{DESIGN_CSS}\n{SEATING_CSS}\n{DYNAMIC_CSS if style == "dynamic" else ""}'
+        f'{font_css}\n{theme_css(theme)}\n{DESIGN_CSS}\n{SEATING_CSS}\n{DYNAMIC_CSS if style == "dynamic" else ""}'
+        f'{POP_CSS if style == "pop" else ""}'
         f'{TELOP_CSS if telop else ""}{VIDEO_CSS if has_video else ""}</style></head>'
         f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
         f'{VIDEO_JS if has_video else ""}</body></html>\n'

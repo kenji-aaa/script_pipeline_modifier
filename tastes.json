@@ -11,5 +11,9 @@
   "flat": {
     "label": "フラット系イラスト",
     "style": "Minimal flat vector illustration, simple geometric shapes, very few colors, diagram-like and uncluttered, no gradients, no texture."
+  },
+  "pop": {
+    "label": "ポップ（青とオレンジの線画）",
+    "style": "Retro pop cartoon illustration in the style of a cheerful 1950s diner poster: bold clean outlines, flat colors limited to royal blue (#2747a6) and bright orange (#f05a14) on a white background, playful friendly characters with big smiles, simple shapes, no gradients, no texture, no text."
   }
 }
