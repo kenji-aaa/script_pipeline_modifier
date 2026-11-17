@@ -1,0 +1,96 @@
+/* ==== ポップで読みやすい見た目（2026-11-18） ====
+   使う人に合わせて、ビジネスライクではなく、明るく親しみやすい見た目にする。
+   ・読みやすさ：UD フォント（BIZ UDPゴシック）・文字を少し大きく・文字と地のコントラストを高く
+   ・ポップ：工程ごとに色・丸いボタン・あたたかい地の色
+   ・操作しやすさ：ボタンを大きく・キーボードで選んでいる所をはっきり（黄色の太い枠）
+   html.ui-pop のときだけ効く。… メニューの「見た目をシンプルにする」で外せる（このパソコンに覚える） */
+
+html.ui-pop{
+  --bg:#fff8ec; --panel:#ffffff; --ink:#1f2340; --muted:#545a70; --line:#efe2cc; --line-strong:#dccaa8;
+  --accent:#2747a6; --accent-ink:#1b3483; --accent-soft:#e9eeff; --ring:rgba(255,196,0,.9);
+  --warn:#b4530a; --warn-soft:#fff1de; --bad:#c2255c; --bad-soft:#ffe8ef; --ok:#14804a; --ok-soft:#e5f7ec;
+  --radius:20px; --shadow-sm:0 1px 0 rgba(120,90,40,.08); --shadow:0 2px 0 rgba(120,90,40,.10),0 6px 16px rgba(120,90,40,.06);
+  --c1:#2747a6; --c2:#c2410c; --c3:#12875a; --c4:#c2255c; --c5:#7048e8; --c6:#f0a400;
+}
+html.ui-pop, html.ui-pop body{font-family:"BIZ UDPGothic","BIZ UDPゴシック","Meiryo UI","Yu Gothic UI",sans-serif;font-size:15px;letter-spacing:.02em}
+html.ui-pop body{background:var(--bg);line-height:1.55}
+/* UD フォントの「_」は低い位置に描かれるので、1行の欄で切れないよう少し高さをとる */
+html.ui-pop .proj-head h1,html.ui-pop .folders li,html.ui-pop .item .name,html.ui-pop select{line-height:1.5;padding-bottom:1px}
+html.ui-pop .note{color:var(--muted)}
+
+/* ボタン：丸く・大きく・押せる感じ（下に濃い影） */
+html.ui-pop button{border-radius:999px;padding:9px 20px;font-weight:700;box-shadow:0 3px 0 var(--accent-ink);transition:transform .08s,box-shadow .08s,background .15s}
+html.ui-pop button:hover{background:var(--accent-ink)}
+html.ui-pop button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--accent-ink)}
+html.ui-pop button.ghost{background:#fff;color:var(--accent);border:2px solid var(--accent);box-shadow:0 2px 0 #cdd6f2}
+html.ui-pop button.ghost:hover{background:var(--accent-soft)}
+html.ui-pop button.small{padding:5px 14px;font-size:13.5px}
+html.ui-pop button:disabled{box-shadow:none;transform:none}
+html.ui-pop .text-btn,html.ui-pop .menu-item,html.ui-pop .icon-btn,html.ui-pop .rail-btn,html.ui-pop .tab,html.ui-pop .menu-btn.icon-btn{box-shadow:none;transform:none}
+html.ui-pop .text-btn{color:var(--accent);font-weight:700}
+html.ui-pop .menu-item{border-radius:12px;font-size:14.5px;padding:10px 12px}
+/* キーボードで選んでいる所：黄色の太い枠（見落とさないように） */
+html.ui-pop button:focus-visible,html.ui-pop select:focus-visible,html.ui-pop input:focus-visible,html.ui-pop textarea:focus-visible,
+html.ui-pop summary:focus-visible,html.ui-pop a:focus-visible{outline:3px solid #ffc400;outline-offset:2px;box-shadow:none}
+
+/* 入力欄・チェック */
+html.ui-pop select,html.ui-pop input[type=text],html.ui-pop input:not([type]),html.ui-pop input[type=number],html.ui-pop textarea{
+  border:2px solid var(--line-strong);border-radius:14px;font-size:14.5px}
+html.ui-pop select:focus,html.ui-pop input:focus,html.ui-pop textarea:focus{border-color:var(--accent)}
+html.ui-pop input[type=checkbox],html.ui-pop input[type=radio]{transform:scale(1.25);margin-right:6px}
+
+/* カード・一覧 */
+html.ui-pop .card{border:2px solid var(--line);border-radius:var(--radius)}
+html.ui-pop .item{border:2px solid var(--line);border-radius:16px}
+html.ui-pop .item.cur{background:#fffbe6;border-color:#ffd666}
+html.ui-pop .list-head{color:var(--ink);font-size:14px}
+html.ui-pop .proj-head h1{font-size:26px}
+
+/* 左端のメニュー：青の帯に白いアイコン。選んでいる所は黄色 */
+html.ui-pop .rail{background:var(--c1)}
+html.ui-pop .rail-btn{color:#dfe6ff}
+html.ui-pop .rail-btn:hover{background:rgba(255,255,255,.16);color:#fff}
+html.ui-pop .rail-btn.on{background:#ffd43b;color:var(--ink)}
+html.ui-pop .rail-btn.on::before{display:none}
+html.ui-pop .rail-logo{background:linear-gradient(135deg,#ffd43b,#e8590c)}
+html.ui-pop .rail-lbl{font-size:11px;font-weight:700}
+
+/* 左の一覧 */
+html.ui-pop .sidebar{background:#fffdf7;border-right:2px solid var(--line)}
+html.ui-pop .folders li{border-radius:14px;font-size:14.5px}
+html.ui-pop .folders li:hover{background:#fff3d6}
+html.ui-pop .folders li.sel{background:#fff;border:2px solid #ffd666;color:var(--ink);box-shadow:var(--shadow)}
+
+/* 工程のタブ：工程ごとに色。選んでいる工程はその色の地 */
+html.ui-pop .tabs{border:2px solid var(--line);border-radius:22px;padding:6px;gap:6px}
+html.ui-pop .tab{border-radius:16px;font-size:14.5px}
+html.ui-pop .tab:hover{background:#fff6e5}
+html.ui-pop .tab .num{color:#fff;width:26px;height:26px;font-size:13px}
+html.ui-pop .tab[data-tab="1"]{--tc:var(--c1)} html.ui-pop .tab[data-tab="v"]{--tc:var(--c2)}
+html.ui-pop .tab[data-tab="2"]{--tc:var(--c3)} html.ui-pop .tab[data-tab="3"]{--tc:var(--c4)}
+html.ui-pop .tab[data-tab="4"]{--tc:var(--c5)} html.ui-pop .tab[data-tab="5"]{--tc:var(--c6)}
+html.ui-pop .tab .num,html.ui-pop .tab.active .num{background:var(--tc)}
+html.ui-pop .tab[data-tab="5"] .num{color:var(--ink)}
+html.ui-pop .tab.active{background:color-mix(in srgb,var(--tc) 14%,#fff);box-shadow:inset 0 0 0 2px var(--tc)}
+html.ui-pop .tab.st-ok .num{box-shadow:0 0 0 3px #b9ebcb}
+
+/* 右の欄：「次にやること」は黄色のカード（濃い文字） */
+html.ui-pop .next-card{background:#fff3bf;color:var(--ink);border:2px solid #ffd43b}
+html.ui-pop .next-card p{color:var(--ink)}
+html.ui-pop .next-card button{background:var(--accent);color:#fff}
+html.ui-pop .side-card{border:2px solid var(--line);border-radius:18px}
+
+/* 仕上げの「いまやること」 */
+html.ui-pop .fin-now{border:3px solid #ffd43b;background:#fffbe6}
+html.ui-pop .fn-step{border:2px solid var(--line);font-size:13.5px}
+html.ui-pop .fn-step.cur{background:var(--c6);border-color:var(--c6);color:var(--ink)}
+html.ui-pop .fn-step.done{background:var(--ok-soft);border-color:#9fdcb7;color:var(--ok)}
+
+/* 段階・札 */
+html.ui-pop .stage{border:2px solid var(--line-strong)}
+html.ui-pop .who{border-radius:999px}
+
+/* 詳しい設定などの折りたたみ */
+html.ui-pop details.simple-more > summary,html.ui-pop details.more > summary{font-weight:700;color:var(--accent)}
+html.ui-pop .modal-box,html.ui-pop .ask-box{border-radius:24px}
+html.ui-pop .issue{border-radius:12px}

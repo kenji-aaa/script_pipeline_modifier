@@ -729,6 +729,18 @@ $("btnSimple").onclick = () => {
 document.addEventListener("change", (e) => { if (e.target.closest(".pane")) smSummary(); });
 applySimple();
 
+// 見た目：ポップ（既定）／落ち着いた見た目。<html> の ui-pop で切り替える（読み込みの最初に index.html でも付ける）
+function applyUi() {
+  $("btnUi").textContent = document.documentElement.classList.contains("ui-pop") ? "見た目を落ち着いた色にする" : "見た目をポップにする";
+}
+$("btnUi").onclick = () => {
+  const pop = !document.documentElement.classList.contains("ui-pop");
+  document.documentElement.classList.toggle("ui-pop", pop);
+  try { localStorage.setItem("studio.ui", pop ? "pop" : "plain"); } catch (e) {}
+  applyUi();
+};
+applyUi();
+
 // 上の欄をたたむ（作業の画面を広くする）。ブラウザに覚える
 let FOLDED = false;
 const NARROW = matchMedia("(max-width:1180px)");
