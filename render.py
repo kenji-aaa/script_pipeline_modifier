@@ -451,23 +451,23 @@ LAYOUT_CSS = """
 .page.lay-bleed::before,.page.lay-bleed::after,.page.lay-full::before,.page.lay-full::after{z-index:3}
 /* タイトル：画像を全面に、文字は左下の白いパネルに（ダイナミックのテーマは、そのテーマのパネルのまま） */
 body:not(.dyn) .lay-bleed .panel,body:not(.dyn) .lay-full .panel,.dyn .lay-full .panel{position:relative;z-index:1;align-self:flex-end;
-  background:rgba(255,255,255,.94);border-radius:32px;padding:52px 60px;max-width:980px;box-shadow:0 18px 40px rgba(0,0,0,.18)}
+  background:#fff;border-radius:32px;padding:52px 60px;max-width:980px;box-shadow:0 18px 40px rgba(0,0,0,.18)}
 body:not(.dyn) .lay-bleed .panel h1,body:not(.dyn) .lay-full .panel h1{color:var(--ink);font-size:76px}
 body:not(.dyn) .lay-bleed .panel h1.tight,body:not(.dyn) .lay-full .panel h1.tight{font-size:66px}
 body:not(.dyn) .lay-bleed .panel .subtitle,body:not(.dyn) .lay-full .panel .subtitle{color:var(--muted)}
 /* 画面全体：本文はイラストの上の白いパネルに（左に寄せ、右はイラストを見せる） */
 .full-bg .frame{left:72px;right:auto;width:1040px;top:52px;z-index:1;padding:34px 46px;
-  background:rgba(255,255,255,.94);border-radius:36px;box-shadow:0 18px 40px rgba(0,0,0,.16)}
+  background:#fff;border-radius:36px;box-shadow:0 18px 40px rgba(0,0,0,.16)}
 .pop .full-bg .frame,.pop .lay-bleed .panel,.pop .lay-full .panel{border:5px solid var(--accent2)}
-.pop .lay-bleed .panel .subtitle,.pop .lay-full .panel .subtitle{color:#fff}
+body.pop .lay-bleed .panel .subtitle,body.pop .lay-full .panel .subtitle{color:#fff}   /* オレンジのラベルの上は白（灰色だと読めない） */
 .pop .full-bg .frame{top:64px}
 """
 
 
 CREDIT_CSS = """
 .slide-credit{position:absolute;right:64px;top:58px;z-index:4;margin:0;font-size:24px;font-weight:600;line-height:1.4;
-  color:var(--muted);background:rgba(255,255,255,.88);padding:4px 18px;border-radius:999px;white-space:nowrap}
-.pop .slide-credit{font-weight:400;color:var(--ink)}
+  color:var(--ink);background:rgba(255,255,255,.96);padding:5px 20px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.pop .slide-credit{font-weight:500}
 """
 
 # テロップ用セーフエリア：画面の下 230px を空け、本文の下端を Y=850px までにする（以前の telop_safe 版と同じ値）
