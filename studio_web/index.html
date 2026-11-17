@@ -10,14 +10,14 @@
 <body>
 <nav class="rail" aria-label="スタジオのメニュー">
   <div class="rail-logo" title="紙芝居スタジオ モディファイア版"></div>
-  <button class="rail-btn on" id="railHome" data-tip="動画"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4-2.5z" fill="currentColor"/></svg></button>
-  <button class="rail-btn" id="btnOverview" data-tip="動画の一覧"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
-  <button class="rail-btn" id="btnProgress" data-tip="進行状況"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></button>
-  <button class="rail-btn" id="railCost" data-tip="費用" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M9 9l3 4 3-4M12 13v4M9.5 14h5"/></svg></button>
-  <button class="rail-btn" id="btnTastes" data-tip="画像テイスト"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg></button>
+  <button class="rail-btn on" id="railHome" data-tip="動画"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4-2.5z" fill="currentColor"/></svg><span class="rail-lbl">動画</span></button>
+  <button class="rail-btn" id="btnOverview" data-tip="動画の一覧"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="rail-lbl">一覧</span></button>
+  <button class="rail-btn" id="btnProgress" data-tip="進行状況"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span class="rail-lbl">進行</span></button>
+  <button class="rail-btn" id="railCost" data-tip="費用" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M9 9l3 4 3-4M12 13v4M9.5 14h5"/></svg><span class="rail-lbl">費用</span></button>
+  <button class="rail-btn" id="btnTastes" data-tip="画像テイスト"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg><span class="rail-lbl">画像</span></button>
   <div class="rail-grow"></div>
-  <button class="rail-btn" id="railHelp" data-tip="使い方"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg></button>
-  <button class="rail-btn" id="btnSettings" data-tip="設定"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
+  <button class="rail-btn" id="railHelp" data-tip="使い方"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span class="rail-lbl">使い方</span></button>
+  <button class="rail-btn" id="btnSettings" data-tip="設定"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span class="rail-lbl">設定</span></button>
   <div class="menu rail-me">
     <button class="rail-avatar menu-btn" id="btnMe" title="自分・費用・使っている AI">管</button>
     <div class="menu-list" role="menu">
@@ -59,11 +59,11 @@
   <!-- 右：工程 -->
   <main class="main" id="main">
     <section id="empty" class="empty">
-      <h2>動画フォルダを選んでください</h2>
-      <p>左の一覧から、docx（トランスクリプト）や完成台本が入っているフォルダを選ぶと、<br>
+      <h2>左の一覧から動画を選んでください</h2>
+      <p>原稿（docx）や完成台本が入っている動画フォルダを選ぶと、<br>
         台本 → 音声 → スライド → 動画化 → 仕上げ をここで進められます。</p>
       <p class="note" id="emptyRoot"></p>
-      <div class="row" style="justify-content:center"><button id="btnPickRoot2">見るフォルダを選ぶ…</button>
+      <div class="row" style="justify-content:center"><button class="ghost" id="btnPickRoot2" title="左の一覧の大もとのフォルダを変える">一覧のフォルダを変える…</button>
         <a class="te-help" href="/static/manual/index.html" target="_blank" rel="noopener">？ 使い方</a></div>
     </section>
 
@@ -94,8 +94,8 @@
         <button class="tab" data-tab="1"><span class="num">1</span>台本作成<span class="tmark" id="m1"></span><span class="tpart" id="tp-script"></span></button>
         <button class="tab" data-tab="v"><span class="num">2</span>音声<span class="tmark" id="mv"></span><span class="tpart" id="tp-tts"></span></button>
         <button class="tab" data-tab="2"><span class="num">3</span>スライド作成<span class="tmark" id="m2"></span><span class="tpart" id="tp-slides"></span></button>
-        <button class="tab" data-tab="3"><span class="num">4</span>html2video<span class="tmark" id="m3"></span><span class="tbusy" id="m3busy" hidden></span><span class="tpart" id="tp-h2v"></span></button>
-        <button class="tab" data-tab="4"><span class="num">5</span>SkitScope<span class="tmark" id="m4"></span><span class="tbusy" id="m4busy" hidden></span><span class="tpart" id="tp-skit"></span></button>
+        <button class="tab" data-tab="3"><span class="num">4</span>スライドを動画に<small class="ttool">html2video</small><span class="tmark" id="m3"></span><span class="tbusy" id="m3busy" hidden></span><span class="tpart" id="tp-h2v"></span></button>
+        <button class="tab" data-tab="4"><span class="num">5</span>対話を動画に<small class="ttool">SkitScope</small><span class="tmark" id="m4"></span><span class="tbusy" id="m4busy" hidden></span><span class="tpart" id="tp-skit"></span></button>
         <button class="tab" data-tab="5"><span class="num">6</span>仕上げ<span class="tmark" id="m5"></span><span class="tpart" id="tp-finish"></span></button>
         <span class="fold-name" id="foldName"></span>
         <button class="ghost small fold-btn" id="btnFold" title="上の欄（動画名・段階・担当・引き継ぎ・ツールの設定）をたたんで、作業の画面を広くする">▲ たたむ</button>
@@ -109,7 +109,7 @@
         <h4 class="list-head redo-head">台本を作り直す・まとめる</h4>
         <article class="card make-card">
           <div class="row">
-            <label>トランスクリプト</label>
+            <label>原稿</label>
             <select id="selTranscript"></select>
           </div>
           <div class="tinfo" id="tInfo"></div>
@@ -121,7 +121,7 @@
           <div class="row">
             <button id="btnScript">台本を作る</button>
             <button class="ghost" id="btnAll" data-sm="smScript">台本からスライドまで続けて作る</button>
-            <button class="ghost" id="btnMerge" data-sm="smScript" title="同じ講座の複数のトランスクリプトを、1本の台本にまとめる">まとめて1本に…</button>
+            <button class="ghost" id="btnMerge" data-sm="smScript" title="同じ講座の複数の原稿を、1本の台本にまとめる">まとめて1本に…</button>
             <span class="note" data-sm="smScript">スライドの設定は「3 スライド作成」のものを使います</span>
           </div>
           <details class="more simple-more" id="smScript" hidden><summary class="note">詳しい設定・ほかの作り方<span class="sm-sum"></span></summary><div class="sm-body"></div></details>
@@ -246,7 +246,7 @@
         <div class="list" id="ttsList" hidden></div>
       </div>
 
-      <!-- 4 html2video -->
+      <!-- 4 スライドを動画に（html2video） -->
       <div class="pane tool-pane" data-pane="3" hidden>
         <div class="tool-bar">
           <label>スライド</label><select id="selSlideHtml"></select>
@@ -260,7 +260,7 @@
         <iframe id="frH2V" title="html2video"></iframe>
       </div>
 
-      <!-- 5 SkitScope -->
+      <!-- 5 対話を動画に（SkitScope） -->
       <div class="pane tool-pane" data-pane="4" hidden>
         <div class="tool-bar">
           <label>対話シーン</label><select id="selDialogue"></select>

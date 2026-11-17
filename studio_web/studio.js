@@ -680,9 +680,8 @@ function smSummary() {
   set("smScript", $("chkFaithful").checked ? "忠実モード" : "");
   const eng = document.querySelector('input[name="ttsEngine"]:checked')?.value;
   set("smTts", eng === "voicevox" ? "VOICEVOX" : eng === "minimax" ? "MiniMax" : "");
-  const taste = $("selTaste").selectedOptions[0]?.textContent || "";
-  set("smSlides", [taste && `画像：${taste}`, $("chkTelop").checked && "テロップ用に下を空ける",
-                   $("chkReview").checked && "画像を確認", $("outName").value.trim() && `出力：${$("outName").value.trim()}`].filter(Boolean).join("・"));
+  set("smSlides", [$("selTaste").value === "none" ? "画像なし" : "画像あり", $("chkTelop").checked && "テロップ用に空ける",
+                   $("chkReview").checked && "画像を確認", $("outName").value.trim() && "出力名あり"].filter(Boolean).join("・"));
 }
 function applySimple() {
   for (const [el, ph] of SM_PLACE) {
@@ -817,7 +816,7 @@ function renderParts() {
     (can ? `<button class="small" data-part="confirm">もう一度確定する</button><button class="ghost small" data-part="unconfirm">確定を取り消す</button>` : "");
   else if (x.confirmed) conf = `<span class="ok">✓ 確定</span><span class="note">（${esc(x.confirmed.by)}さん ${esc(shortDate(x.confirmed.at))}）</span>` +
     (can ? `<button class="ghost small" data-part="unconfirm">確定を取り消す</button>` : "");
-  else conf = can ? `<button class="small" data-part="confirm" ${x.hasFiles ? "" : "disabled title='まだファイルがありません'"}>このパートを確定する</button>` :
+  else conf = can ? `<button class="small" data-part="confirm" ${x.hasFiles ? "" : "disabled title='まだファイルがありません'"}>この工程を確定する</button>` :
     `<span class="note">未確定</span>`;
   $("partBar").innerHTML = `${ownerHtml}<span class="spacer"></span>${conf}`;
   if ($("partAssign")) $("partAssign").onchange = () => {
@@ -842,8 +841,8 @@ function nextAction() {
   const p = PROJ, sd = slideOf(CARRY.slideDir), t = ttsOf(CARRY.timeline);
   if (p.skip) return { text: "この動画は「対応不要」です。" };
   if (!p.scripts.length) return p.transcripts.length
-    ? { text: "トランスクリプトから台本を作ります。", label: "台本へ", tab: "1" }
-    : { text: "まず docx（トランスクリプト）か完成台本を、この動画フォルダに入れてください。", label: "ファイルを入れる", act: () => $("btnAddFiles").click() };
+    ? { text: "原稿から台本を作ります。", label: "台本へ", tab: "1" }
+    : { text: "まず docx（原稿）か完成台本を、この動画フォルダに入れてください。", label: "ファイルを入れる", act: () => $("btnAddFiles").click() };
   if (!p.tts.some((x) => x.timeline)) return { text: "完成台本からナレーションの音声を作ります。", label: "音声へ", tab: "v" };
   const au = audioOf();
   if (au && (au.changed.length || au.missing.length)) return { text: au.changed.length
@@ -1124,7 +1123,7 @@ function guessDialogue(n, t) {
 function renderFinish() {
   const t = ttsOf(CARRY.timeline);
   const fin = (CARRY.finish ||= {});
-  $("finTimeline").textContent = t ? `${t.name}（${Math.round(t.totalSec)}秒・対話 ${t.dialogueSlides.length}件）` : "timeline.json がありません（4 html2video で選んでください）";
+  $("finTimeline").textContent = t ? `${t.name}（${Math.round(t.totalSec)}秒・対話 ${t.dialogueSlides.length}件）` : "timeline.json がありません（4 スライドを動画に で選んでください）";
   const telopStale = t && t.telop && t.telopMtime && t.timelineMtime > t.telopMtime + 2;
   $("finTelop").innerHTML = !t ? "" : telopStale
     ? `<span class="warnline" title="${esc(baseName(t.telop))}">! 前の音声で作ったテロップです（テロップ ${when(t.telopMtime)}・音声 ${when(t.timelineMtime)}）。作り直してください</span>`
@@ -1147,7 +1146,7 @@ function renderFinish() {
     const d = dialoguesFor(CARRY.timeline).find((x) => String(x.slide) === String(n));
     const v = PROJ.materials.find((m) => m.path === sel.value);
     if (d && v && staleSkitVideo(d, v)) sel.closest(".row").insertAdjacentHTML("afterend",
-      `<div class="issue">⚠ この対話の動画（${when(v.mtime)} 書き出し）より後に、対話の音声を作り直しています（${when(d.audioMtime)}）。5 SkitScope で書き出し直してください。</div>`);
+      `<div class="issue">⚠ この対話の動画（${when(v.mtime)} 書き出し）より後に、対話の音声を作り直しています（${when(d.audioMtime)}）。5 対話を動画に で書き出し直してください。</div>`);
   });
   // ファイル名の初期値：スライドの元の台本（無ければ引き継いだ台本）の2行目＝タイトルスライドの題名
   const src = (slideOf(CARRY.slideDir) || {}).source || CARRY.script;
@@ -1205,7 +1204,7 @@ function renderFinSlidesNote() {
   const off = v && t && v.duration && Math.abs(v.duration - t.totalSec) >= 2;
   $("finSlidesNote").innerHTML = stale
     ? `<div class="issue">⚠ このスライドの動画（${when(v.mtime)} 書き出し）より後に、音声を書き出し直しています（${when(stale.tl)}）。
-       4 html2video で読み込み直して、書き出し直してください。</div>`
+       4 スライドを動画に で読み込み直して、書き出し直してください。</div>`
     : off ? `<div class="issue">⚠ 長さが音声と合いません（動画 ${Math.round(v.duration)}秒・音声 ${Math.round(t.totalSec)}秒）。</div>` : "";
   if (PROJ) renderReady();
 }
@@ -1478,11 +1477,11 @@ $("selTaste").addEventListener("change", renderImagePick);
 // 選び直したら引き継ぎも変える
 $("selTranscript").onchange = () => { CARRY.transcript = $("selTranscript").value; saveCarry(); renderTInfo(); };
 
-// ---- まとめて1本に：同じ講座の複数のトランスクリプトを、1本の台本に（1本＝1章・内容は全部残す。新しい動画フォルダに） ----
+// ---- まとめて1本に：同じ講座の複数の原稿を、1本の台本に（1本＝1章・内容は全部残す。新しい動画フォルダに） ----
 $("btnMerge").onclick = async () => {
   if (!PROJ) return;
   const r = await api(`/api/mergeCandidates?dir=${encodeURIComponent(PROJ.dir)}`);
-  if (r.items.length < 2) return toast("この講座には、まとめられるトランスクリプトが2つ以上ありません。");
+  if (r.items.length < 2) return toast("この講座には、まとめられる原稿が2つ以上ありません。");
   const picked = [];          // 選んだ順＝章の順
   const fmt = (sec) => sec ? `${Math.floor(sec / 60)}分${String(Math.round(sec % 60)).padStart(2, "0")}秒` : "";
   modal(`まとめて1本に：${r.courseName}`, `
@@ -1528,7 +1527,7 @@ $("btnMerge").onclick = async () => {
   };
 };
 
-// ---- トランスクリプトの概要（台本を作る前の下見）：長さはすぐ、内容の要約はボタンで AI に（保存して2回目からは無料） ----
+// ---- 原稿の概要（台本を作る前の下見）：長さはすぐ、内容の要約はボタンで AI に（保存して2回目からは無料） ----
 const mmss = (sec) => `${Math.floor(sec / 60)}分${String(Math.round(sec % 60)).padStart(2, "0")}秒`;
 async function renderTInfo() {
   const path = $("selTranscript").value;

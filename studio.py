@@ -423,7 +423,7 @@ def stage_action(d, body, me, role):
 # ---------- パート（工程）ごとの担当と確定 ----------
 # 確定は「印」だけ（変更は止めない）。確定したときのそのパートのファイルの指紋を残し、
 # あとでファイルが変わったら「確定のあとに変更あり」として知らせる。
-PARTS = {"script": "台本", "tts": "音声", "slides": "スライド", "h2v": "html2video", "skit": "SkitScope",
+PARTS = {"script": "台本", "tts": "音声", "slides": "スライド", "h2v": "スライドの動画", "skit": "対話の動画",
          "finish": "仕上げ", "edit": "編集"}
 PART_OF_JOB = {"script": "script", "reviseScript": "script", "all": "slides", "slides": "slides", "rebuild": "slides",
                "addVideos": "slides", "slidesPartial": "slides", "tts": "tts", "ttsExport": "tts",
@@ -476,7 +476,7 @@ def part_action(d, body, me, role):
     d, part, act = Path(d), body.get("part"), body.get("action")
     admin = role == "admin"
     if part not in PARTS or part == "edit":
-        raise ValueError("このパートはここでは変えられません（編集は上の帯の「編集を始める」「納品」で）")
+        raise ValueError("この工程はここでは変えられません（編集は上の帯の「編集を始める」「納品」で）")
     with STATUS_LOCK:
         st = stage_info(d)
         parts = st.setdefault("parts", {})
@@ -593,7 +593,7 @@ def transcript_summary(path, user=""):
     system = ("研修動画のトランスクリプトを読み、台本を作る前の下見として概要をまとめる。"
               "JSON で返す：{\"overview\": 2〜3文の要約, \"points\": 主な内容の箇条書き3〜6個, "
               "\"audience\": 想定される受講者（1文）, \"tone\": 話し方・雰囲気（短く）}。日本語で、事実だけを書く。")
-    CO.begin(Path(path).parent, "トランスクリプトの概要", "", user)
+    CO.begin(Path(path).parent, "原稿の概要", "", user)
     try:
         conn = llm.Connection(llm.current_connection_name("text"))
         raw = llm.chat(conn, system, body[:24000], json_schema={
