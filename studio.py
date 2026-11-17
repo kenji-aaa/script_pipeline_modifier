@@ -924,6 +924,7 @@ def state():
         "themeSamples": {k: str(BASE / "theme_samples" / k / "training_animated.html")
                          for k in render.list_themes() if (BASE / "theme_samples" / k / "training_animated.html").exists()},
         "theme": st.get("theme") or render.DEFAULT_THEME,
+        "themeStyles": {k: render.load_theme(k).get("style", "calm") for k in render.list_themes()},
         "tastes": {"theme": "テーマの既定", **{k: v["label"] for k, v in images.TASTES.items()},
                    images.NO_IMAGE: "画像なし"},
         "tasteDefs": images.TASTES,

@@ -63,10 +63,12 @@
           <div class="te-panel" id="teStyle">
             <h4>テロップの見た目（全部の動画で共通）</h4>
             <p class="note">変えるとすぐ左の動画に映ります。止めている時間にテロップが無いときは、点線の枠で見本を出します（書き出した動画には出ません）。</p>
+            <h5 class="te-sec">文字</h5>
             <label>フォント <select data-st="font"></select></label>
             <label>大きさ <input type="range" data-st="size" min="30" max="100" step="1"><span data-show="size"></span></label>
             <label>太さ <select data-st="weight"></select></label>
             <label>文字の色 <input type="color" data-st="color"></label>
+            <h5 class="te-sec">縁（ふち）</h5>
             <label>縁取りの色 <input type="color" data-st="outlineColor"></label>
             <label>縁取りの太さ <input type="range" data-st="outline" min="0" max="10" step="1"><span data-show="outline"></span></label>
             <label data-nobox data-ol="2" title="内側の縁のさらに外に、もう1本の縁を足します（0 で無し）">2本目の縁の色 <input type="color" data-st="outline2Color"></label>
@@ -75,12 +77,14 @@
             <label data-nobox data-ol="3">3本目の縁の太さ <input type="range" data-st="outline3" min="0" max="10" step="1"><span data-show="outline3"></span></label>
             <div class="te-olbtns" data-nobox><button class="ghost small" id="teOlAdd" type="button">＋ 縁を足す</button>
               <button class="ghost small" id="teOlDel" type="button">− いちばん外の縁を消す</button></div>
+            <h5 class="te-sec">影</h5>
             <label class="ck"><input type="checkbox" data-st="shadow"> 影（ドロップシャドウ）を付ける</label>
             <label data-shadow>影の色 <input type="color" data-st="shadowColor"></label>
             <label data-shadow>影の濃さ <input type="range" data-st="shadowOpacity" min="0" max="100" step="5"><span data-show="shadowOpacity"></span></label>
             <label data-shadow title="右がプラス、左がマイナス">影の横のずれ <input type="range" data-st="shadowX" min="-12" max="12" step="1"><span data-show="shadowX"></span></label>
             <label data-shadow title="下がプラス、上がマイナス">影の縦のずれ <input type="range" data-st="shadowY" min="-12" max="12" step="1"><span data-show="shadowY"></span></label>
             <label data-nobox data-shadow>影のぼかし <input type="range" data-st="shadowBlur" min="0" max="12" step="1"><span data-show="shadowBlur"></span></label>
+            <h5 class="te-sec">位置・帯</h5>
             <label>下からの位置 <input type="range" data-st="marginV" min="10" max="300" step="5"><span data-show="marginV"></span></label>
             <label class="ck"><input type="checkbox" data-st="box"> 文字の後ろに帯を敷く</label>
             <label data-boxonly>帯の色 <input type="color" data-st="boxColor"></label>

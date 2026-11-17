@@ -733,3 +733,17 @@ details.side-more h4{margin:12px 0 4px}
 .fn-step.cur{background:var(--accent);border-color:var(--accent);color:#fff}
 .fn-now b{font-size:15px}
 .fn-now p{margin:4px 0 10px;font-size:14px;line-height:1.6}
+
+/* 見直し3（2026-11-17） */
+/* 画像の置き方の小さな絵 */
+.layout-pic{flex:none;display:inline-flex;align-items:center}
+.layout-pic .lp-bg{fill:#fff;stroke:var(--line-strong)}
+.layout-pic .lp-im{fill:#9cc7ef}
+.layout-pic .lp-tx{fill:var(--ink)}
+.layout-pic .lp-panel{fill:#fff;stroke:var(--accent)}
+/* できたスライドの表紙の縮小画像 */
+.item.slide-item{flex-wrap:wrap}
+.sthumb{flex:none;position:relative;width:160px;height:90px;border-radius:6px;overflow:hidden;border:1px solid var(--line);
+  background:var(--bg);cursor:pointer;margin-right:4px}
+.sthumb iframe{position:absolute;left:0;top:0;width:1920px;height:1080px;border:0;transform:scale(.0833333);transform-origin:0 0;pointer-events:none}
+.sthumb:hover{outline:2px solid var(--accent)}

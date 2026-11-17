@@ -158,3 +158,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* 縁を足す・消す */
 #teStyle .te-olbtns{display:flex;gap:8px;flex-wrap:wrap}
 #teStyle .te-olbtns[hidden],#teStyle .te-olbtns button[hidden]{display:none}
+
+/* 見た目の欄の見出し（文字・縁・影・位置・帯） */
+#teStyle h5.te-sec{margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted);letter-spacing:.06em}
+#teStyle h5.te-sec:first-of-type{border-top:0;padding-top:0;margin-top:2px}

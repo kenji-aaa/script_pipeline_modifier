@@ -161,9 +161,25 @@ function fillSlideOptions() {
   $("chkReview").checked = ST.reviewImages;
   $("chkCredit").checked = ST.titleCredit !== false;
   opt($("selLayout"), Object.entries(ST.imageLayouts || { theme: "テーマに合わせる" }), true);
+  setTimeout(() => layoutPic(), 0);
   $("selLayout").value = ST.imageLayout || "theme";
   if (typeof smSummary === "function") smSummary();
 }
+// 画像の置き方の小さな絵（文字＝線、画像＝塗り）
+const LAYOUT_SVG = {
+  side: '<rect x="1" y="1" width="46" height="26" rx="3" class="lp-bg"/><rect x="6" y="8" width="18" height="3" class="lp-tx"/><rect x="6" y="14" width="14" height="3" class="lp-tx"/><rect x="28" y="7" width="15" height="14" rx="2" class="lp-im"/>',
+  bleed: '<rect x="1" y="1" width="46" height="26" rx="3" class="lp-bg"/><rect x="6" y="8" width="16" height="3" class="lp-tx"/><rect x="6" y="14" width="12" height="3" class="lp-tx"/><rect x="26" y="1" width="21" height="26" class="lp-im"/>',
+  full: '<rect x="1" y="1" width="46" height="26" rx="3" class="lp-im"/><rect x="5" y="6" width="22" height="15" rx="2" class="lp-panel"/><rect x="8" y="10" width="14" height="3" class="lp-tx"/><rect x="8" y="15" width="10" height="2" class="lp-tx"/>',
+};
+function layoutPic() {
+  const el = $("layoutPic"), v = $("selLayout").value;
+  if (!el) return;
+  const k = v === "theme" ? (((ST.themeStyles || {})[$("selTheme").value] === "dynamic") ? "bleed" : "side") : v;
+  el.innerHTML = LAYOUT_SVG[k] ? `<svg viewBox="0 0 48 28" width="48" height="28">${LAYOUT_SVG[k]}</svg>` : "";
+  el.title = ($("selLayout").selectedOptions[0] || {}).textContent || "";
+}
+$("selLayout").addEventListener("change", layoutPic);
+$("selTheme").addEventListener("change", layoutPic);
 // スライドの設定は変えたらすぐ保存（次回も同じ設定で始まる）
 for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"], ["numMax", "maxImages", Number], ["selLayout", "imageLayout"],
                                ["chkTelop", "telopSafe", "checked"], ["chkReview", "reviewImages", "checked"],
@@ -439,7 +455,7 @@ function renderDone() {
   const mine = st.editor === me;
   let acts = "", more = "";
   const mi = (flow, label, title) => `<button class="menu-item" data-flow="${flow}"${title ? ` title="${title}"` : ""}>${label}</button>`;
-  if (st.stage === "making") acts = `<button class="small" data-flow="startEdit">編集を始める（担当になる）</button>`;
+  if (st.stage === "making") acts = `<button class="ghost small" data-flow="startEdit" title="この動画の編集の担当になり、段階を「編集中」にします">編集を始める（担当になる）</button>`;
   if (st.stage === "editing") {
     acts = mine || admin ? `<button class="small" data-flow="submit">納品する…</button>` : "";
     if (mine || admin) more += mi("release", "編集の担当を外す");
@@ -928,6 +944,7 @@ function renderSide() {
   const go = () => (n.act ? n.act() : showTab(n.tab));
   $("nextCard").innerHTML = `<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
   if ($("nextGo")) $("nextGo").onclick = go;
+  $("nextCard").hidden = TAB === "5";
   $("toolNext").innerHTML = `<b>次にやること</b>${esc(n.text)}${n.label ? `<button class="small" id="toolNextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
   if ($("toolNextGo")) $("toolNextGo").onclick = go;
   const st = PROJ.status || {}, P = PROJ.parts || {};
@@ -1033,7 +1050,8 @@ function renderProject() {
       : ch.changed && ch.changed.length
         ? `<span class="issue">台本が変わったスライド：${ch.changed.join("・")}</span>
            <button class="small" data-act="applyScript" data-path="${esc(d.path)}">台本の変更を反映</button>` : "";
-    return `<div class="item ${d.path === CARRY.slideDir ? "cur" : ""}"><span class="name">${esc(d.name)}</span>${chg}
+    const thumb = d.html ? `<span class="sthumb" data-thumb="${esc(d.html)}" title="押すとスライドを見ます"><iframe src="${fileUrl(d.html, d.mtime || "")}" loading="lazy" tabindex="-1" title="表紙"></iframe></span>` : "";
+    return `<div class="item slide-item ${d.path === CARRY.slideDir ? "cur" : ""}">${thumb}<span class="name">${esc(d.name)}</span>${chg}
       <span class="meta">${d.count}枚${d.theme ? "・" + esc(themeLabel(d.theme)) : ""}${d.telopSafe ? "・テロップ空きあり" : ""}　${src}</span>${audio}${old}
       <span class="acts">
         <button class="text-btn" data-act="open" data-path="${esc(d.path)}">フォルダ</button>
@@ -1184,8 +1202,13 @@ function renderFinish() {
   const slidesV = PROJ.materials.find((m) => m.path === $("finSlides").value);
   const stale = telopStale || (slidesV && staleSlidesVideo(null, CARRY.timeline, slidesV))
     || document.querySelector("#finDialogues .issue")
-    || (PROJ.deliverSets || []).some((s) => s.warn.some((w) => w.includes("素材が変わっています")));
-  mark("m5", stale ? "warn" : PROJ.finished.length ? "ok" : "", stale ? "要作り直し" : PROJ.finished.length ? "✓" : "");
+    || (((PROJ.deliverSets || []).find((s) => s.name === ($("finName").value.trim() || PROJ.name)) || { warn: [] })
+        .warn.some((w) => w.includes("素材が変わっています")));   // いま書き出す名前の一式だけを見る（前の名前の古い一式は見ない）
+  const fsName = $("finName").value.trim() || PROJ.name;
+  const fds = (PROJ.deliverSets || []).find((s) => s.name === fsName);
+  const waiting = !stale && fds && fds.clean && (!fds.burned || fds.warn.some((w) => w.includes("書き出し直していません")));
+  mark("m5", stale ? "warn" : waiting ? "" : PROJ.finished.length ? "ok" : "",
+       stale ? "要作り直し" : waiting ? "書き出し待ち" : PROJ.finished.length ? "✓" : "");
   renderReady();
   $("finBgm").checked = !!fin.bgmOn;
   if (!$("finBgmGain").value || Number($("finBgmGain").value) < 0) $("finBgmGain").value = ST.bgmBelow;   // 前の「−20dB」の欄の値は使わない
@@ -1632,6 +1655,8 @@ $("selTimeline").onchange = () => goTab("3", { timeline: $("selTimeline").value,
 $("selDialogue").onchange = () => goTab("4", { dialogue: $("selDialogue").value });
 
 document.addEventListener("click", async (e) => {
+  const th = e.target.closest("[data-thumb]");
+  if (th) return previewSlides(th.dataset.thumb);
   const b = e.target.closest("button[data-act]");
   if (!b) return;
   const path = b.dataset.path;
@@ -3213,6 +3238,11 @@ function loadH2V(force) {
   const sd = slideOf(CARRY.slideDir), tl = CARRY.timeline;
   const tlm = ((tl && PROJ.tts.find((x) => x.timeline === tl)) || {}).timelineMtime || "";
   loadTool("frH2V", "h2vStatus", "html2video", sd ? `${sd.html}|${tl || ""}#${sd.mtime || ""}|${tlm}` : "", "h2v", force, async (win, doc) => {
+    const hide = doc.createElement("style");
+    hide.textContent = "body > header, #fileInput, #fileInput + .hint { display: none !important; }";
+    doc.head.appendChild(hide);
+    const h2 = doc.querySelector("main .panel h2");
+    if (h2 && /HTMLファイルを選ぶ/.test(h2.textContent)) h2.textContent = "① プレビューで編集（スライドは上の欄で選びます）";
     const f = await fetchFile(sd.html, "text/html");
     if (typeof win.setupFromHtml !== "function") throw new Error("html2video の読み込み口が見つかりません");
     await win.setupFromHtml(await f.text(), f.name);
