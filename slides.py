@@ -682,12 +682,11 @@ def browser_available():
 def apply_style_aspects(data, theme_name):
     """画像を画面に敷く置き方のとき、画像の形を合わせる。
     画面の端まで（ダイナミック）：本文は縦長、タイトルは横長。画面全体：どれも横長。"""
-    lay = render.image_layout(data, render.load_theme(theme_name))
-    if lay not in ("bleed", "full"):
-        return
+    deck = render.image_layout(data, render.load_theme(theme_name))
     for sl in data["slides"]:
         img = sl.get("image") if isinstance(sl.get("image"), dict) else None
-        if img and not img.get("file"):
+        lay = render.slide_layout(sl, deck)
+        if img and not img.get("file") and lay in ("bleed", "full"):
             img["aspect"] = "wide" if lay == "full" or sl.get("type") == "title" else "tall"
 
 
@@ -885,7 +884,7 @@ def make_image(out, data, sl, image_conn, taste, palette, log, use_cache=True):
     失敗したらアイコン表示に切り替えて警告する。"""
     img = sl["image"]
     scene = img["scene"]
-    if data.get("imageLayout") == "full":      # 画面全体に敷く：左に文字のパネルを重ねるので、主な物は右に寄せる
+    if (img.get("layout") or data.get("imageLayout")) == "full":      # 画面全体に敷く：左に文字のパネルを重ねるので、主な物は右に寄せる
         scene += "（構図：主な人物や物は画面の右寄りに置き、左側は文字を重ねるので、すっきりした背景にする）"
     prompt = images.build_prompt(taste, scene, data.get("cast"), palette)
     dst = out / "images" / f"slide{sl['n']:02d}.jpg"
@@ -1417,6 +1416,7 @@ def image_slots(slides_json):
                     "aspect": (img or {}).get("aspect"), "own": bool(img and img.get("source") == "own"),
                     "aiFile": str(ai) if ai and ai.exists() else None,
                     "hasVideo": isinstance(sl.get("video"), dict),
+                    "layout": (img or {}).get("layout") or "",
                     "canAdd": bool(img) or can_add,
                     "why": "" if (img or can_add) else f"部品が{blocks}つあり、画像を入れると収まらないため（{B.MAX_BLOCKS_WITH_IMAGE}つまで）"})
     return out
@@ -1489,6 +1489,12 @@ def set_slide_image(slides_json, n, action, src=None):
     elif action == "icon":
         img["mode"] = "icon"
         sl.pop("video", None)
+    elif action.startswith("layout:"):              # このスライドだけ画像の置き方を変える（空なら全体の設定に合わせる）
+        v = action[7:]
+        if v in render.IMAGE_LAYOUTS:
+            img["layout"] = v
+        else:
+            img.pop("layout", None)
     elif action == "image":
         if not img.get("file") or not (out / img["file"]).exists():
             raise SlideError("戻せる画像がありません（画像を選んでください）。")

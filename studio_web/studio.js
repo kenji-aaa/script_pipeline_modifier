@@ -2451,11 +2451,17 @@ async function imagesDialog(sd) {
       s.mode === "icon" && s.file ? `<button class="ghost small" data-im="image" data-n="${s.n}">画像に戻す</button>` : "",
       s.own && !s.aiFile ? `<button class="ghost small" data-im="remove" data-n="${s.n}">外す</button>` : "",
     ].join("");
+    // 画像の置き方（このスライドだけ）。画像があるときだけ選べる
+    const lays = { "": "全体の設定に合わせる", ...(ST.imageLayouts || {}) };
+    delete lays.theme;
+    const lay = s.file || s.mode ? `<div class="row im-lay" style="margin:6px 0 0"><label>置き方</label><select data-imlayout="${s.n}">${
+      Object.entries(lays).map(([k, v]) => `<option value="${k}" ${k === (s.layout || "") ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>` : "";
     return `<div class="review-item im-card${String(s.n) === String(PV.n) ? " cur" : ""}" data-imcard="${s.n}" title="押すと、左にこのスライドを表示します"><div class="scene"><b>スライド${s.n}</b>　${esc(s.heading)} ${tags}</div>
-      ${pic}<div class="row" style="margin:8px 0 0;flex-wrap:wrap;gap:6px">${btns}</div></div>`;
+      ${pic}<div class="row" style="margin:8px 0 0;flex-wrap:wrap;gap:6px">${btns}</div>${lay}</div>`;
   };
   modal(`画像を差し替える：${sd.name}`, `
     <p class="note">自分で用意した画像や、別の AI で作った画像（png・jpg）を入れられます。<b>画像をカードに引っ張って入れる</b>こともできます。
+      カードの「置き方」で、そのスライドだけ画像の置き方（文字の横・画面の端まで・画面全体）を変えられます。
       画像は枠に合わせて真ん中を切り取って表示します。差し替えたら、最後に「スライドに反映する」を押してください（AI は使わないので費用はかかりません）。</p>
     <input type="file" id="imFile" accept="image/png,image/jpeg,image/webp" hidden>
     <div class="im-wrap">
@@ -2544,6 +2550,10 @@ async function imagesDialog(sd) {
     act(b.dataset.n, b.dataset.im);
   };
   const grid = $("imGrid");
+  grid.addEventListener("change", (e) => {
+    const sel = e.target.closest("select[data-imlayout]");
+    if (sel) act(sel.dataset.imlayout, "layout:" + sel.value);
+  });
   grid.addEventListener("dragover", (e) => { const c = e.target.closest("[data-imcard]"); if (c) { e.preventDefault(); c.classList.add("drop"); } });
   grid.addEventListener("dragleave", (e) => { const c = e.target.closest("[data-imcard]"); if (c) c.classList.remove("drop"); });
   grid.addEventListener("drop", (e) => {

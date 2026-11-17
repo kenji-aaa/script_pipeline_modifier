@@ -432,29 +432,35 @@ def image_layout(data, theme):
     return "bleed" if theme.get("style") == "dynamic" else "side"
 
 
+def slide_layout(sl, deck_layout):
+    """スライド1枚の画像の置き方：画像の情報に layout（個別の設定）があればそれ、無ければ全体の置き方。"""
+    img = sl.get("image") if isinstance(sl.get("image"), dict) else {}
+    return img.get("layout") if img.get("layout") in IMAGE_LAYOUTS else deck_layout
+
+
 LAYOUT_CSS = """
-/* 画面の端まで・画面全体：画像は枠・影なしで画面に敷く（テーマの画像の飾りは外す） */
+/* 画面の端まで・画面全体（印 lay-bleed／lay-full はスライド1枚ずつに付く）：画像は枠・影なしで画面に敷く */
 .lay-bleed .bleed,.lay-full .bleed{position:absolute;top:0;bottom:0;width:740px!important;height:auto!important;margin:0;align-self:auto;
   border:0!important;border-radius:0!important;box-shadow:none!important}
 .lay-bleed .bleed.right{right:0}.lay-bleed .bleed.left{left:0}
 .lay-bleed .bleed.full,.lay-full .bleed.full{left:0;right:0;width:auto!important}
 .lay-bleed .bleed img,.lay-full .bleed img{width:100%;height:100%;object-fit:cover}
-.lay-bleed .split.img-right .frame{left:110px;right:820px}
-.lay-bleed .split.img-left .frame{left:830px;right:100px}
-.lay-bleed .split .slide-title{font-size:48px}.lay-bleed .split .slide-title.tight{font-size:44px}
-.lay-bleed .page::before,.lay-bleed .page::after,.lay-full .page::before,.lay-full .page::after{z-index:3}
-/* タイトル：画像を全面に、文字は白いパネルに */
-.lay-bleed .title-page .panel,.lay-full .title-page .panel{position:relative;z-index:1;align-self:flex-end;background:rgba(255,255,255,.94);
-  border-radius:32px;padding:52px 60px;max-width:980px;box-shadow:0 18px 40px rgba(0,0,0,.18)}
-.lay-bleed .title-page .panel h1,.lay-full .title-page .panel h1{color:var(--ink);font-size:76px}
-.lay-bleed .title-page .panel h1.tight,.lay-full .title-page .panel h1.tight{font-size:66px}
-.lay-bleed .title-page .panel .subtitle,.lay-full .title-page .panel .subtitle{color:var(--muted)}
+.lay-bleed.split.img-right .frame{left:110px;right:820px}
+.lay-bleed.split.img-left .frame{left:830px;right:100px}
+.lay-bleed.split .slide-title{font-size:48px}.lay-bleed.split .slide-title.tight{font-size:44px}
+.page.lay-bleed::before,.page.lay-bleed::after,.page.lay-full::before,.page.lay-full::after{z-index:3}
+/* タイトル：画像を全面に、文字は左下の白いパネルに（ダイナミックのテーマは、そのテーマのパネルのまま） */
+body:not(.dyn) .lay-bleed .panel,body:not(.dyn) .lay-full .panel,.dyn .lay-full .panel{position:relative;z-index:1;align-self:flex-end;
+  background:rgba(255,255,255,.94);border-radius:32px;padding:52px 60px;max-width:980px;box-shadow:0 18px 40px rgba(0,0,0,.18)}
+body:not(.dyn) .lay-bleed .panel h1,body:not(.dyn) .lay-full .panel h1{color:var(--ink);font-size:76px}
+body:not(.dyn) .lay-bleed .panel h1.tight,body:not(.dyn) .lay-full .panel h1.tight{font-size:66px}
+body:not(.dyn) .lay-bleed .panel .subtitle,body:not(.dyn) .lay-full .panel .subtitle{color:var(--muted)}
 /* 画面全体：本文はイラストの上の白いパネルに（左に寄せ、右はイラストを見せる） */
-.lay-full .full-bg .frame{left:72px;right:auto;width:1040px;top:52px;z-index:1;padding:34px 46px;
+.full-bg .frame{left:72px;right:auto;width:1040px;top:52px;z-index:1;padding:34px 46px;
   background:rgba(255,255,255,.94);border-radius:36px;box-shadow:0 18px 40px rgba(0,0,0,.16)}
-.pop.lay-full .full-bg .frame,.pop.lay-bleed .title-page .panel,.pop.lay-full .title-page .panel{border:5px solid var(--accent2)}
-.pop.lay-bleed .title-page .panel .subtitle,.pop.lay-full .title-page .panel .subtitle{color:#fff}
-.pop.lay-full .full-bg .frame{top:64px}
+.pop .full-bg .frame,.pop .lay-bleed .panel,.pop .lay-full .panel{border:5px solid var(--accent2)}
+.pop .lay-bleed .panel .subtitle,.pop .lay-full .panel .subtitle{color:#fff}
+.pop .full-bg .frame{top:64px}
 """
 
 
@@ -865,6 +871,8 @@ def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side=
             page_cls += f" split img-{side}"
         if full and t == "content":
             page_cls += " full-bg"
+    if on_bg and _img(sl) and t in ("title", "content"):
+        page_cls += f" lay-{layout}"
     out = [f'<section class="page {page_cls}" data-document-role="page" data-label="スライド{sl["n"]}">']
     # 画面の端まで：タイトルは全面、本文は左右どちらか半分。画面全体：どちらも全面。アニメーションはしない
     if on_bg and _img(sl) and t in ("title", "content"):
@@ -961,23 +969,25 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
     telop = bool(data.get("telopSafe", False)) if telop is None else telop
     style = theme.get("style", "calm")
     layout = image_layout(data, theme)
-    parts, k = [], 0
+    parts, k, lays = [], 0, set()
     for i, sl in enumerate(data["slides"], 1):
         side = "right"
         if sl.get("type") == "content" and _img(sl):
             side = ("right", "left")[k % 2]     # 写真の左右を交互にする
             k += 1
-        parts.append(render_slide(sl, icons, i, base_dir, telop, style, side, layout))
+        lay = slide_layout(sl, layout)
+        lays.add(lay if _img(sl) else "side")
+        parts.append(render_slide(sl, icons, i, base_dir, telop, style, side, lay))
     pages = "\n".join(parts)
     has_video = "data-slide-video" in pages
-    body_cls = f' class="{ {"dynamic": "dyn", "pop": "pop"}.get(style, "") } lay-{layout}"'
+    body_cls = {"dynamic": ' class="dyn"', "pop": ' class="pop"'}.get(style, "")
     font_css = pop_font_css(pages) if style == "pop" else ""
     return (
         '<!doctype html>\n<html lang="ja"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
         f'<title>{esc(data.get("title", ""))}</title><style>\n{BASE_CSS}\n\n'
         f'{font_css}\n{theme_css(theme)}\n{DESIGN_CSS}\n{SEATING_CSS}\n{DYNAMIC_CSS if style == "dynamic" else ""}'
-        f'{POP_CSS if style == "pop" else ""}{LAYOUT_CSS if layout != "side" else ""}'
+        f'{POP_CSS if style == "pop" else ""}{LAYOUT_CSS if lays - {"side"} else ""}'
         f'{TELOP_CSS if telop else ""}{VIDEO_CSS if has_video else ""}</style></head>'
         f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
         f'{VIDEO_JS if has_video else ""}</body></html>\n'
