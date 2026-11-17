@@ -122,3 +122,11 @@ html.ui-pop .tab .ticon{grid-row:1 / span 3}
 html.ui-pop .tab .tmark,html.ui-pop .tab .tbusy,html.ui-pop .tab .tpart{grid-column:2;padding-left:0;font-size:11.5px}
 html.ui-pop .tab .tmark:empty,html.ui-pop .tab .tpart:empty{display:none}
 html.ui-pop .tab .fold-name{display:none}
+
+/* 最初の画面（動画を選ぶ前）：背景に絵、案内は白いカードに（試し 2026-11-18） */
+html.ui-pop #empty{margin-top:0;height:100%;display:grid;place-items:center;padding:24px;
+  background:url("/static/img/bg_fantasy.webp") center/cover no-repeat}
+html.ui-pop #empty .empty-card{background:rgba(255,255,255,.95);border:3px solid #ffd43b;border-radius:28px;padding:34px 44px;
+  max-width:640px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+html.ui-pop #empty .empty-card h2{margin-top:0;font-size:24px}
+html.ui-pop #empty .empty-card p{color:var(--ink)}
