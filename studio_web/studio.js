@@ -1215,7 +1215,50 @@ function renderReady() {
     const dv = PROJ.materials.find((m) => m.path === sel.value);
     set(rowOf(sel), !dv ? "none" : d && staleSkitVideo(d, dv) ? "warn" : "ok");
   });
+  renderFinNow();
 }
+// 仕上げ：いまどの段階で、どれを押せばいいか（素材をそろえる → 動画を組み立てる → 字幕を確かめて書き出す）
+function renderFinNow() {
+  const box = $("finNow");
+  if (!box || !PROJ) return;
+  const name = $("finName").value.trim() || PROJ.name;
+  const ds = (PROJ.deliverSets || []).find((s) => s.name === name);
+  const notReady = [...document.querySelectorAll(".ready .row.r-warn, .ready .row.r-none")]
+    .map((r) => (r.querySelector("label") || {}).textContent || "").filter(Boolean);
+  const n = nextAction();
+  let step, text, btn, act, sub = "";
+  if (notReady.length) {
+    step = 0;
+    const t = ttsOf(CARRY.timeline);
+    if (n.tab && n.tab !== "5") { text = n.text; btn = `${n.label} →`; act = () => showTab(n.tab); }
+    else if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + 2))) {
+      text = t.telop ? "音声が変わったので、テロップを作り直します。" : "テロップを作ります（音声を聞き取って、台本どおりの文字にします）。";
+      btn = $("btnTelop").textContent || "テロップを作る"; act = () => $("btnTelop").click();
+    } else { text = `下の「素材のそろい具合」で ⚠・未の所をそろえてください（${notReady.join("・")}）。`; }
+  } else if (!ds || !ds.clean || ds.warn.some((w) => w.includes("素材が変わっています"))) {
+    step = 1;
+    text = ds && ds.clean ? "スライドや動画を作り直したので、動画を組み立て直します（数分）。終わると字幕の調整画面が開きます。"
+      : "素材がそろいました。動画を組み立てます（数分）。終わると字幕の調整画面が開きます。";
+    btn = "動画を組み立てて、字幕の調整を開く"; act = () => $("btnTelopEdit").click();
+  } else if (!ds.burned || ds.warn.some((w) => w.includes("書き出し直していません"))) {
+    step = 2;
+    text = "字幕の調整画面で字幕を確かめ、右下の「テロップ入りで書き出す」を押すと、できあがりです。";
+    btn = "字幕の調整を開く"; act = () => $("btnTelopEdit").click();
+  } else {
+    step = 3;
+    text = `できあがっています（${ds.burned.name}）。直したいときは、字幕の調整を開いて直し、もう一度「テロップ入りで書き出す」を押します。`;
+    btn = "▶ できた動画を見る"; act = () => playVideo(ds.burned.path, name);
+    sub = `<button class="ghost" id="finNowEdit">字幕の調整を開く</button>`;
+  }
+  const steps = ["素材をそろえる", "動画を組み立てる", "字幕を確かめて書き出す"].map((s, i) =>
+    `<span class="fn-step ${i < step ? "done" : i === step ? "cur" : ""}">${i < step ? "✓" : i + 1}　${s}</span>`).join(`<i>→</i>`);
+  box.innerHTML = `<div class="fn-steps">${steps}</div>
+    <div class="fn-now"><b>${step === 3 ? "✓ できあがり" : "いまやること"}</b><p>${esc(text)}</p>
+      <div class="row act-row" style="margin:0">${btn ? `<button id="finNowGo">${esc(btn)}</button>` : ""}${sub}</div></div>`;
+  if ($("finNowGo")) $("finNowGo").onclick = act;
+  if ($("finNowEdit")) $("finNowEdit").onclick = () => $("btnTelopEdit").click();
+}
+$("finName").addEventListener("input", () => renderFinNow());
 function renderFinSlidesNote() {
   const v = PROJ.materials.find((m) => m.path === $("finSlides").value);
   const t = ttsOf(CARRY.timeline);

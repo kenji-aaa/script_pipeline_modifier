@@ -277,6 +277,7 @@
 
       <!-- 6 仕上げ -->
       <div class="pane" data-pane="5" hidden>
+        <article class="card fin-now" id="finNow"></article>
         <article class="card ready">
           <h3 class="card-title">素材のそろい具合</h3>
           <div class="row"><label>音声（timeline）</label><span id="finTimeline" class="meta"></span></div>
@@ -289,7 +290,7 @@
           <p class="note">html2video・SkitScope で書き出した MP4 は、自動で「動画素材」に保存され、ここで選べます。</p>
         </article>
         <article class="card" style="margin-top:14px">
-          <h3 class="card-title"><span class="fin-step">1</span>BGM とファイル名を決める</h3>
+          <h3 class="card-title">BGM とファイル名を決める</h3>
           <p class="fin-lead">スライド・対話・声・BGM を1本の動画にまとめるときの設定です。ふつうはこのままで大丈夫です。</p>
           <div class="row checks"><label>BGM</label>
             <label class="chk"><input type="checkbox" id="finBgm"> BGM を付ける<span class="note">（章ごとに曲が変わり、最後はエンディングの曲）</span></label></div>
@@ -312,7 +313,7 @@
           </details>
         </article>
         <article class="card" style="margin-top:14px">
-          <h3 class="card-title"><span class="fin-step">2</span>字幕を確かめて、仕上げる</h3>
+          <h3 class="card-title">字幕を確かめて、仕上げる</h3>
           <p class="fin-lead" id="telopEditNote">動画を再生しながら、声とテロップのずれ・文字・見た目・音量を直せます。まだ動画が無いとき・素材が変わったときは、押すと先に動画を組み立ててから（数分）開きます。直したら、調整画面の「テロップ入りで書き出す」でできあがりです。</p>
           <div class="row act-row"><button id="btnTelopEdit">字幕を調整する</button>
             <a class="te-help" href="/static/manual/subtitle.html" target="_blank" rel="noopener">？ 使い方</a></div>
