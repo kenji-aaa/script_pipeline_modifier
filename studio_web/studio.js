@@ -1449,10 +1449,16 @@ function renderImagePick() {
         ${canImg ? `<option value="image" ${mode === "image" ? "selected" : ""}>画像</option>` : ""}
         ${canVideo ? `<option value="video" ${mode === "video" ? "selected" : ""}>動画</option>` : ""}
         ${canDiagram ? `<option value="diagram" ${mode === "diagram" ? "selected" : ""}>図解</option>` : ""}</select>` : `<span class="pm"></span>`;
+    // 画像の置き方（このスライドだけ）：画像のスライドだけ選べる
+    const lays = { "": "置き方：全体の設定", ...(ST.imageLayouts || {}) };
+    delete lays.theme;
+    const curLay = ((CARRY.layoutPick || {})[script] || {})[x.n] || "";
+    const laySel = mode === "image" ? `<select class="play" data-lay="${x.n}" title="このスライドの画像の置き方">${
+      Object.entries(lays).map(([k, v]) => `<option value="${k}" ${k === curLay ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>` : "";
     const a = ai.get(x.n);
     const why = a ? `<span class="pai" title="${esc(a.reason)}">AI：${MODE_JA[a.mode]}${a.reason ? `（${esc(a.reason)}）` : ""}</span>` : "";
     return `<label class="${can ? (mode === "video" ? "on vid" : mode === "diagram" ? "on dg" : mode === "image" ? "on" : "") : "off"}">${sel}
-      <span class="pn">スライド${x.n}</span><span class="pk">${kinds[x.kind] || x.kind}</span>${why}<span>${esc(x.label || "")}</span></label>`;
+      <span class="pn">スライド${x.n}</span><span class="pk">${kinds[x.kind] || x.kind}</span>${laySel}${why}<span>${esc(x.label || "")}</span></label>`;
   }).join("") || `<p class="note" style="padding:8px 12px">台本のスライド構成を読めませんでした。</p>`;
   const nImg = none ? 0 : [...chosen].filter((n) => !vids.has(n)).length, nVid = none ? 0 : vids.size, nDg = dgs.size;
   const usd = nImg * ST.imageCost + nVid * (ST.imageCost + ST.videoCost);
@@ -1461,6 +1467,14 @@ function renderImagePick() {
 }
 $("numMax").addEventListener("input", () => renderImagePick());     // 推奨と違うときだけ「推奨にする」を出す
 $("imgPick").addEventListener("change", (e) => {
+  const ly = e.target.closest("select[data-lay]");
+  if (ly) {             // このスライドの画像の置き方（空なら全体の設定）
+    const script = $("selScript").value, m = { ...((CARRY.layoutPick || {})[script] || {}) };
+    if (ly.value) m[ly.dataset.lay] = ly.value; else delete m[ly.dataset.lay];
+    CARRY.layoutPick = { ...(CARRY.layoutPick || {}), [script]: m };
+    saveCarry();
+    return;
+  }
   const sel = e.target.closest("select[data-media]");
   if (!sel) return;
   const script = $("selScript").value, n = Number(sel.dataset.media);
@@ -2685,6 +2699,7 @@ $("btnSlides").onclick = async () => {
   if (imgMode() === "pick") o.diagramSlides = diagramFor(o.script);
   if (imgMode() === "pick" && $("selTaste").value !== "none") {
     o.imageSlides = pickedFor(o.script);
+    o.slideLayouts = (CARRY.layoutPick || {})[o.script] || {};
     o.videoSlides = videoFor(o.script);
     if (!o.imageSlides.length && !confirm("画像を入れるスライドが選ばれていません。画像なしで作りますか？")) return;
     if (o.videoSlides.length && !await ask({ service: "Google Veo", title: `動画を ${o.videoSlides.length}本 作ります`,

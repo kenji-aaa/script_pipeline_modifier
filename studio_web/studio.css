@@ -720,3 +720,6 @@ details.side-more h4{margin:12px 0 4px}
 /* 左の一覧：段階の札は切らずに出す（名前の方を詰める） */
 #folders li .who{flex:none;max-width:none}
 #folders li .nm{min-width:0}
+
+/* 画像を入れるスライドを選ぶ一覧：スライドごとの置き方 */
+#imgPick select.play{max-width:210px;font-size:12.5px;height:28px;margin-left:4px}

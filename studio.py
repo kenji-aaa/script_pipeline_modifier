@@ -1536,7 +1536,8 @@ def run_slides(job, body):
                       max_images=max_images, review=review, telop=bool(body.get("telop", st["telopSafe"])),
                       out_dir=out_dir, image_slides=image_slides, video_slides=video_slides,
                       diagram_slides=_ints(body.get("diagramSlides")),
-                      layout=body.get("imageLayout", st["imageLayout"]))
+                      layout=body.get("imageLayout", st["imageLayout"]),
+                      slide_layouts=body.get("slideLayouts"))
     return {"outDir": str(out), "html": str(out / "training_animated.html")}
 
 

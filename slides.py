@@ -679,12 +679,15 @@ def browser_available():
         return False
 
 
-def apply_style_aspects(data, theme_name):
+def apply_style_aspects(data, theme_name, slide_layouts=None):
     """画像を画面に敷く置き方のとき、画像の形を合わせる。
     画面の端まで（ダイナミック）：本文は縦長、タイトルは横長。画面全体：どれも横長。"""
     deck = render.image_layout(data, render.load_theme(theme_name))
     for sl in data["slides"]:
         img = sl.get("image") if isinstance(sl.get("image"), dict) else None
+        want = (slide_layouts or {}).get(str(sl.get("n")))     # 人がスライドごとに選んだ置き方
+        if img and want in render.IMAGE_LAYOUTS:
+            img["layout"] = want
         lay = render.slide_layout(sl, deck)
         if img and not img.get("file") and lay in ("bleed", "full"):
             img["aspect"] = "wide" if lay == "full" or sl.get("type") == "title" else "tall"
@@ -905,9 +908,10 @@ def telop_setting():
 
 def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=None,
              max_images=None, review=None, telop=None, out_dir=None, image_slides=None, video_slides=None,
-             base=None, targets=None, diagram_slides=None, layout=None):
+             base=None, targets=None, diagram_slides=None, layout=None, slide_layouts=None):
     """完成台本からスライド一式を作る。出力フォルダのパスを返す。
     layout：画像の置き方（side／bleed／full。None・"theme" ならテーマに合わせる）。
+    slide_layouts：スライドごとの置き方 {"スライド番号": "full" など}（全体の置き方より優先）。
 
     base：できたスライドの slides.json。渡すと、それを元に targets（スライド番号）だけを AI に組み直させ、
     画像・動画は image_slides / video_slides（作り直したあとの全体の希望）に合わせて足す・外す。
@@ -1026,7 +1030,7 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
             data = normalize(data, parsed, icons, rep, use_images, max_images, estimate_errors=not measured,
                              image_slides=image_slides, diagram_slides=diagram_slides)
             if measured and not rep.errors:
-                apply_style_aspects(data, theme_name)
+                apply_style_aspects(data, theme_name, slide_layouts)
                 measure_layout(data, rep, theme=theme_name)
             if not rep.errors:
                 break
@@ -1061,7 +1065,7 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
                              image_slides=image_slides, diagram_slides=diagram_slides,
                              quality_targets=(targets if base_data is not None else {p['n'] for p in parsed}))
             if measured and not rep.errors:
-                apply_style_aspects(data, theme_name)
+                apply_style_aspects(data, theme_name, slide_layouts)
                 measure_layout(data, rep, theme=theme_name)
         if not rep.errors:
             break
@@ -1106,7 +1110,7 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
     for sl, p in zip(data["slides"], parsed):
         sl["sentences"] = p["sentences"]
 
-    apply_style_aspects(data, theme_name)
+    apply_style_aspects(data, theme_name, slide_layouts)
     # 4. 画像の生成 → 5. 確認（人）
     out = Path(out_dir) if out_dir else out_dir_for(script_path)
     retarget = set(targets or []) if base_data is not None else None
