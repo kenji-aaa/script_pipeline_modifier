@@ -66,7 +66,7 @@ BYE_GRACE = 90                # 窓を閉じた合図（/api/bye）のあと、�
 SERVER_MODE = "--server" in sys.argv       # みんなで使う（トンネル越し）。窓を開かず、閉じても止まらない
 TUNNEL = {"url": None, "proc": None}       # クイックトンネル（cloudflared）の共有用アドレス
 UPLOAD_EXTS = {".prproj", ".mp4", ".docx", ".txt", ".md", ".mp3", ".wav", ".m4a", ".srt", ".json", ".png", ".jpg", ".jpeg", ".webp"}
-MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "reviewImages",
+MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "reviewImages", "imageLayout",
                    "videoModel", "videoResolution", "videoEnd"}    # メンバーが変えてよい設定（キー・場所は不可）
 ROLES = {"admin": "管理者（確認・承認）", "member": "メンバー"}
 OWNER_NAME = "管理者"                         # サーバーの PC で開いた画面（起動時のトークン）の名前
@@ -930,6 +930,8 @@ def state():
         "imageTaste": st.get("image_taste", "theme"),
         "maxImages": int(st.get("max_images", SL.DEFAULT_MAX_IMAGES)),
         "telopSafe": bool(st.get("telop_safe", True)),
+        "imageLayout": st.get("image_layout", "theme"),
+        "imageLayouts": {"theme": "テーマに合わせる", **render.IMAGE_LAYOUTS},
         "reviewImages": bool(st.get("review_images", True)),
         "videoModels": {k: v["label"] for k, v in VD.MODELS.items()},
         "videoModel": VD.settings()[0], "videoResolution": VD.settings()[1],
@@ -948,6 +950,7 @@ def save_settings(body):
     data = llm.load_settings()
     for key, skey in (("theme", "theme"), ("imageTaste", "image_taste"), ("maxImages", "max_images"),
                       ("telopSafe", "telop_safe"), ("reviewImages", "review_images"), ("root", "studio_root"),
+                      ("imageLayout", "image_layout"),
                       ("videoModel", "video_model"), ("videoResolution", "video_resolution"),
                       ("videoEnd", "video_end"), ("bgmDir", "bgm_dir"), ("ttsKeyFile", "tts_key_file"),
                       ("premiereTemplate", "premiere_template"),
@@ -1135,6 +1138,7 @@ def project(d):
             "html": str(sj.parent / "training_animated.html") if (sj.parent / "training_animated.html").exists() else None,
             "slidesJson": str(sj), "source": SL.source_script(sj, data), "version": data.get("version", 1),
             "theme": data.get("theme"), "count": len(data.get("slides", [])), "telopSafe": data.get("telopSafe", False),
+            "imageLayout": data.get("imageLayout") or "theme",
             "mtime": sj.stat().st_mtime,
             # スライドそのもの（slides.json）と各 timeline.json の食い違い。元の台本が無くても確かめられる
             # スライドを作ったあとに台本が変わったか（変わったスライドの番号）
@@ -1531,7 +1535,8 @@ def run_slides(job, body):
     out = SL.generate(body["script"], conn, theme=theme, log=job.log, image_conn=img_conn, taste=taste,
                       max_images=max_images, review=review, telop=bool(body.get("telop", st["telopSafe"])),
                       out_dir=out_dir, image_slides=image_slides, video_slides=video_slides,
-                      diagram_slides=_ints(body.get("diagramSlides")))
+                      diagram_slides=_ints(body.get("diagramSlides")),
+                      layout=body.get("imageLayout", st["imageLayout"]))
     return {"outDir": str(out), "html": str(out / "training_animated.html")}
 
 
@@ -1588,7 +1593,7 @@ def run_add_videos(job, body):
 
 def run_rebuild(job, body):
     out = SL.rebuild_html(body["slidesJson"], theme=body.get("theme"), log=job.log,
-                          telop=body.get("telop"))
+                          telop=body.get("telop"), layout=body.get("imageLayout"))
     return {"outDir": str(out), "html": str(Path(out) / "training_animated.html")}
 
 

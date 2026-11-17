@@ -680,13 +680,15 @@ def browser_available():
 
 
 def apply_style_aspects(data, theme_name):
-    """ダイナミック（写真を画面の端まで使う）のときは、本文の画像を縦長、タイトルの画像を横長にする。"""
-    if render.load_theme(theme_name).get("style") != "dynamic":
+    """画像を画面に敷く置き方のとき、画像の形を合わせる。
+    画面の端まで（ダイナミック）：本文は縦長、タイトルは横長。画面全体：どれも横長。"""
+    lay = render.image_layout(data, render.load_theme(theme_name))
+    if lay not in ("bleed", "full"):
         return
     for sl in data["slides"]:
         img = sl.get("image") if isinstance(sl.get("image"), dict) else None
         if img and not img.get("file"):
-            img["aspect"] = "wide" if sl.get("type") == "title" else "tall"
+            img["aspect"] = "wide" if lay == "full" or sl.get("type") == "title" else "tall"
 
 
 def measure_layout(data, rep, as_error=True, theme=None):
@@ -882,7 +884,10 @@ def make_image(out, data, sl, image_conn, taste, palette, log, use_cache=True):
     """スライド1枚分の画像を作り、slides.json 用の情報（file/prompt/model）を書き込む。
     失敗したらアイコン表示に切り替えて警告する。"""
     img = sl["image"]
-    prompt = images.build_prompt(taste, img["scene"], data.get("cast"), palette)
+    scene = img["scene"]
+    if data.get("imageLayout") == "full":      # 画面全体に敷く：左に文字のパネルを重ねるので、主な物は右に寄せる
+        scene += "（構図：主な人物や物は画面の右寄りに置き、左側は文字を重ねるので、すっきりした背景にする）"
+    prompt = images.build_prompt(taste, scene, data.get("cast"), palette)
     dst = out / "images" / f"slide{sl['n']:02d}.jpg"
     try:
         _, cached = images.generate(image_conn, prompt, img["aspect"], dst, log=log, use_cache=use_cache)
@@ -901,8 +906,9 @@ def telop_setting():
 
 def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=None,
              max_images=None, review=None, telop=None, out_dir=None, image_slides=None, video_slides=None,
-             base=None, targets=None, diagram_slides=None):
+             base=None, targets=None, diagram_slides=None, layout=None):
     """完成台本からスライド一式を作る。出力フォルダのパスを返す。
+    layout：画像の置き方（side／bleed／full。None・"theme" ならテーマに合わせる）。
 
     base：できたスライドの slides.json。渡すと、それを元に targets（スライド番号）だけを AI に組み直させ、
     画像・動画は image_slides / video_slides（作り直したあとの全体の希望）に合わせて足す・外す。
@@ -981,6 +987,8 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
         L(f"    図解: スライド{'・'.join(map(str, diagram_slides))}")
     telop = telop_setting() if telop is None else telop
     L(f"    テロップ用に下を空ける：{'あり（本文の下端 Y=850px）' if telop else 'なし'}")
+    if layout in render.IMAGE_LAYOUTS:
+        L(f"    画像の置き方：{render.IMAGE_LAYOUTS[layout]}")
     icons = load_icons()
     system = build_system_prompt(icons)
     user = build_user_prompt(parsed, title, taste, max_images if use_images else 0, telop,
@@ -1036,6 +1044,8 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
         new, raw = request_slides(conn, system, prompt, L)
         if isinstance(new, dict):
             new["telopSafe"] = telop
+            if layout in render.IMAGE_LAYOUTS:
+                new["imageLayout"] = layout
         rep = Report()
         if new is None or not isinstance(new.get("slides"), list):
             rep.err(0, "全体", "JSONとして読めない")
@@ -1265,7 +1275,7 @@ def _write_log(out, lines):
         f.write(f"==== {stamp} ====\n" + "\n".join(lines) + "\n\n")
 
 
-def rebuild_html(slides_json, theme=None, log=print, telop=None):
+def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None):
     """slides.json を手で直したあと、AIを呼ばずにHTMLだけ作り直す（仕様書 7.1）。
     画像は images フォルダの既存ファイルをそのまま使う（作り直さない）。"""
     slides_json = Path(slides_json)
@@ -1299,6 +1309,20 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None):
         raw_json["telopSafe"] = telop
         slides_json.write_text(json.dumps(raw_json, ensure_ascii=False, indent=2), encoding="utf-8")
     data["telopSafe"] = telop
+    # 画像の置き方：指定があれば記録を変える（"theme" はテーマに合わせる＝記録を消す）。画像はそのまま使う
+    if layout is not None:
+        want = layout if layout in render.IMAGE_LAYOUTS else None
+        if data.get("imageLayout") != want:
+            raw_json = json.loads(slides_json.read_text(encoding="utf-8"))
+            if want:
+                raw_json["imageLayout"] = want
+            else:
+                raw_json.pop("imageLayout", None)
+            slides_json.write_text(json.dumps(raw_json, ensure_ascii=False, indent=2), encoding="utf-8")
+        if want:
+            data["imageLayout"] = want
+        else:
+            data.pop("imageLayout", None)
     measured = browser_available()
     data = normalize(data, parsed, load_icons(), rep, image_enabled=True, max_images=n_img,
                      estimate_errors=False)

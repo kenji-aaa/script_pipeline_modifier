@@ -159,10 +159,12 @@ function fillSlideOptions() {
   $("numMax").value = ST.maxImages;
   $("chkTelop").checked = ST.telopSafe;
   $("chkReview").checked = ST.reviewImages;
+  opt($("selLayout"), Object.entries(ST.imageLayouts || { theme: "テーマに合わせる" }), true);
+  $("selLayout").value = ST.imageLayout || "theme";
   if (typeof smSummary === "function") smSummary();
 }
 // スライドの設定は変えたらすぐ保存（次回も同じ設定で始まる）
-for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"], ["numMax", "maxImages", Number],
+for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"], ["numMax", "maxImages", Number], ["selLayout", "imageLayout"],
                                ["chkTelop", "telopSafe", "checked"], ["chkReview", "reviewImages", "checked"]]) {
   $(id).addEventListener("change", async () => {
     const el = $(id);
@@ -685,7 +687,9 @@ function smSummary() {
   set("smScript", $("chkFaithful").checked ? "忠実モード" : "");
   const eng = document.querySelector('input[name="ttsEngine"]:checked')?.value;
   set("smTts", eng === "voicevox" ? "VOICEVOX" : eng === "minimax" ? "MiniMax" : "");
-  set("smSlides", [$("selTaste").value === "none" ? "画像なし" : "画像あり", $("chkTelop").checked && "テロップ用に空ける",
+  set("smSlides", [$("selTaste").value === "none" ? "画像なし" : "画像あり",
+                   $("selLayout").value && $("selLayout").value !== "theme" && $("selLayout").selectedOptions[0]?.textContent,
+                   $("chkTelop").checked && "テロップ用に空ける",
                    $("chkReview").checked && "画像を確認", $("outName").value.trim() && "出力名あり"].filter(Boolean).join("・"));
 }
 function applySimple() {
@@ -1580,7 +1584,8 @@ document.addEventListener("click", async (e) => {
   }
   if (b.dataset.act === "preview") return previewSlides(path);
   if (b.dataset.act === "rebuild") {
-    return runJob({ kind: "rebuild", slidesJson: path, theme: b.dataset.theme || $("selTheme").value, telop: $("chkTelop").checked },
+    return runJob({ kind: "rebuild", slidesJson: path, theme: b.dataset.theme || $("selTheme").value, telop: $("chkTelop").checked,
+                    imageLayout: $("selLayout").value },
                   "HTMLの作り直し");
   }
   if (b.dataset.act === "addVideos") return addVideosDialog(slideOf(path));
@@ -2681,7 +2686,8 @@ $("btnSlides").onclick = async () => {
 };
 function slideOpts() {
   return { theme: $("selTheme").value, imageTaste: $("selTaste").value, maxImages: Number($("numMax").value),
-           telop: $("chkTelop").checked, review: $("chkReview").checked, outName: $("outName").value.trim() };
+           telop: $("chkTelop").checked, review: $("chkReview").checked, outName: $("outName").value.trim(),
+           imageLayout: $("selLayout").value };
 }
 
 let RUN_PENDING = false;  // 作業を頼んでいる途中（返事が来る前に、もう一度押されても2つ頼まない）

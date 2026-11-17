@@ -420,6 +420,44 @@ def pop_font_css(html):
     return "\n".join(out)
 
 
+# ---- 画像の置き方（テーマとは別に選べる）：side＝文字の横、bleed＝画面の端まで（左右半分）、full＝画面全体を画像に ----
+IMAGE_LAYOUTS = {"side": "文字の横に置く", "bleed": "画面の端まで（ダイナミック）", "full": "画面全体をイラストに"}
+
+
+def image_layout(data, theme):
+    """スライドの画像の置き方。slides.json の imageLayout があればそれ、無ければテーマ（ダイナミックは bleed）。"""
+    v = (data or {}).get("imageLayout")
+    if v in IMAGE_LAYOUTS:
+        return v
+    return "bleed" if theme.get("style") == "dynamic" else "side"
+
+
+LAYOUT_CSS = """
+/* 画面の端まで・画面全体：画像は枠・影なしで画面に敷く（テーマの画像の飾りは外す） */
+.lay-bleed .bleed,.lay-full .bleed{position:absolute;top:0;bottom:0;width:740px!important;height:auto!important;margin:0;align-self:auto;
+  border:0!important;border-radius:0!important;box-shadow:none!important}
+.lay-bleed .bleed.right{right:0}.lay-bleed .bleed.left{left:0}
+.lay-bleed .bleed.full,.lay-full .bleed.full{left:0;right:0;width:auto!important}
+.lay-bleed .bleed img,.lay-full .bleed img{width:100%;height:100%;object-fit:cover}
+.lay-bleed .split.img-right .frame{left:110px;right:820px}
+.lay-bleed .split.img-left .frame{left:830px;right:100px}
+.lay-bleed .split .slide-title{font-size:48px}.lay-bleed .split .slide-title.tight{font-size:44px}
+.lay-bleed .page::before,.lay-bleed .page::after,.lay-full .page::before,.lay-full .page::after{z-index:3}
+/* タイトル：画像を全面に、文字は白いパネルに */
+.lay-bleed .title-page .panel,.lay-full .title-page .panel{position:relative;z-index:1;align-self:flex-end;background:rgba(255,255,255,.94);
+  border-radius:32px;padding:52px 60px;max-width:980px;box-shadow:0 18px 40px rgba(0,0,0,.18)}
+.lay-bleed .title-page .panel h1,.lay-full .title-page .panel h1{color:var(--ink);font-size:76px}
+.lay-bleed .title-page .panel h1.tight,.lay-full .title-page .panel h1.tight{font-size:66px}
+.lay-bleed .title-page .panel .subtitle,.lay-full .title-page .panel .subtitle{color:var(--muted)}
+/* 画面全体：本文はイラストの上の白いパネルに（左に寄せ、右はイラストを見せる） */
+.lay-full .full-bg .frame{left:72px;right:auto;width:1040px;top:52px;z-index:1;padding:34px 46px;
+  background:rgba(255,255,255,.94);border-radius:36px;box-shadow:0 18px 40px rgba(0,0,0,.16)}
+.pop.lay-full .full-bg .frame,.pop.lay-bleed .title-page .panel,.pop.lay-full .title-page .panel{border:5px solid var(--accent2)}
+.pop.lay-bleed .title-page .panel .subtitle,.pop.lay-full .title-page .panel .subtitle{color:#fff}
+.pop.lay-full .full-bg .frame{top:64px}
+"""
+
+
 # テロップ用セーフエリア：画面の下 230px を空け、本文の下端を Y=850px までにする（以前の telop_safe 版と同じ値）
 TELOP_CSS = """
 /* テロップ用セーフエリア：画面下部を空ける（本文の下端 Y=850px） */
@@ -801,7 +839,7 @@ ARROW_RIGHT = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
                'stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>')
 
 
-def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side="right"):
+def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side="right", layout=None):
     t = sl["type"]
     plan = plan_slide(sl)
     delays = assign_delays(plan)
@@ -818,15 +856,19 @@ def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side=
         t, "content-page")
     if t == "chapter":            # 章ごとに色を変えるテーマ（ポップ）のための印
         page_cls += f" ch{int(sl.get('chapterNo') or 0) % 4}"
-    dyn = style == "dynamic"
+    layout = layout or ("bleed" if style == "dynamic" else "side")
+    bleed, full = layout == "bleed", layout == "full"
+    on_bg = bleed or full           # 画像を画面に敷く（文字の横には置かない）
     if _img(sl):
         page_cls += " has-image"
-        if dyn and t == "content":
+        if bleed and t == "content":
             page_cls += f" split img-{side}"
+        if full and t == "content":
+            page_cls += " full-bg"
     out = [f'<section class="page {page_cls}" data-document-role="page" data-label="スライド{sl["n"]}">']
-    # ダイナミック：写真は画面の端まで（タイトルは全面、本文は左右どちらか半分）。アニメーションはしない
-    if dyn and _img(sl) and t in ("title", "content"):
-        out.append(image_html(sl, icons, "", base_dir, " bleed " + ("full" if t == "title" else side)))
+    # 画面の端まで：タイトルは全面、本文は左右どちらか半分。画面全体：どちらも全面。アニメーションはしない
+    if on_bg and _img(sl) and t in ("title", "content"):
+        out.append(image_html(sl, icons, "", base_dir, " bleed " + ("full" if t == "title" or full else side)))
     kicker = sl.get("kicker")
 
     if t == "title":
@@ -834,7 +876,7 @@ def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side=
             out.append(f'<div class="title-mark"{A("mark")}></div>')
         out.append('<div class="frame">')
         if _img(sl):
-            out.append('<div class="title-text panel">' if dyn else '<div class="title-text">')
+            out.append('<div class="title-text panel">' if on_bg else '<div class="title-text">')
         if kicker:
             out.append(f'<p class="kicker"{A("kicker")}>{esc(kicker)}</p>')
         out.append(f'<h1{tight(sl["title"], 26)}{A("title")}>{title_lines(sl["title"])}</h1>')
@@ -843,7 +885,7 @@ def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side=
         out.append(f'<div class="accent-bar"{A("bar")}></div>')
         if _img(sl):
             out.append('</div>')
-            if not dyn:
+            if not on_bg:
                 out.append(image_html(sl, icons, "", base_dir))
     elif t == "chapter":
         out.append('<div class="frame">')
@@ -872,7 +914,7 @@ def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side=
         out.append(f'<h2{tight_cls(sl["title"], B.TITLE_LIMIT, "slide-title")}{A("title")}>{rich(sl["title"])}</h2>')
         bl = sl.get("blocks") or []
         img = _img(sl)
-        width = (1000 if dyn and img else B.content_width(img.get("aspect") if img else None))
+        width = (1000 if bleed and img else 940 if full and img else B.content_width(img.get("aspect") if img else None))
         out.append('<div class="content">')
         total, budget = B.estimate(sl, telop)
         roomy = " roomy" if len(bl) > 1 and total < budget * 0.75 else ""
@@ -881,7 +923,7 @@ def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side=
         out.append(f'<div class="blocks b{len(bl)}{roomy}"{fit_attr}>')
         out += [render_block(b, bi, icons, A, width) for bi, b in enumerate(bl)]
         out.append('</div>')
-        if img and not dyn:
+        if img and not on_bg:
             out.append(image_html(sl, icons, "", base_dir))   # 画像はアニメーションせず最初から出す
         out.append('</div>')
 
@@ -918,23 +960,24 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
     theme = load_theme(theme_name)
     telop = bool(data.get("telopSafe", False)) if telop is None else telop
     style = theme.get("style", "calm")
+    layout = image_layout(data, theme)
     parts, k = [], 0
     for i, sl in enumerate(data["slides"], 1):
         side = "right"
         if sl.get("type") == "content" and _img(sl):
             side = ("right", "left")[k % 2]     # 写真の左右を交互にする
             k += 1
-        parts.append(render_slide(sl, icons, i, base_dir, telop, style, side))
+        parts.append(render_slide(sl, icons, i, base_dir, telop, style, side, layout))
     pages = "\n".join(parts)
     has_video = "data-slide-video" in pages
-    body_cls = {"dynamic": ' class="dyn"', "pop": ' class="pop"'}.get(style, "")
+    body_cls = f' class="{ {"dynamic": "dyn", "pop": "pop"}.get(style, "") } lay-{layout}"'
     font_css = pop_font_css(pages) if style == "pop" else ""
     return (
         '<!doctype html>\n<html lang="ja"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
         f'<title>{esc(data.get("title", ""))}</title><style>\n{BASE_CSS}\n\n'
         f'{font_css}\n{theme_css(theme)}\n{DESIGN_CSS}\n{SEATING_CSS}\n{DYNAMIC_CSS if style == "dynamic" else ""}'
-        f'{POP_CSS if style == "pop" else ""}'
+        f'{POP_CSS if style == "pop" else ""}{LAYOUT_CSS if layout != "side" else ""}'
         f'{TELOP_CSS if telop else ""}{VIDEO_CSS if has_video else ""}</style></head>'
         f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
         f'{VIDEO_JS if has_video else ""}</body></html>\n'
