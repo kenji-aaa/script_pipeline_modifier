@@ -75,11 +75,12 @@
             <label data-nobox data-ol="3">3本目の縁の太さ <input type="range" data-st="outline3" min="0" max="10" step="1"><span data-show="outline3"></span></label>
             <div class="te-olbtns" data-nobox><button class="ghost small" id="teOlAdd" type="button">＋ 縁を足す</button>
               <button class="ghost small" id="teOlDel" type="button">− いちばん外の縁を消す</button></div>
-            <label>影の色 <input type="color" data-st="shadowColor"></label>
-            <label>影の濃さ <input type="range" data-st="shadowOpacity" min="0" max="100" step="5"><span data-show="shadowOpacity"></span></label>
-            <label title="右がプラス、左がマイナス">影の横のずれ <input type="range" data-st="shadowX" min="-12" max="12" step="1"><span data-show="shadowX"></span></label>
-            <label title="下がプラス、上がマイナス">影の縦のずれ <input type="range" data-st="shadowY" min="-12" max="12" step="1"><span data-show="shadowY"></span></label>
-            <label data-nobox>影のぼかし <input type="range" data-st="shadowBlur" min="0" max="12" step="1"><span data-show="shadowBlur"></span></label>
+            <label class="ck"><input type="checkbox" data-st="shadow"> 影（ドロップシャドウ）を付ける</label>
+            <label data-shadow>影の色 <input type="color" data-st="shadowColor"></label>
+            <label data-shadow>影の濃さ <input type="range" data-st="shadowOpacity" min="0" max="100" step="5"><span data-show="shadowOpacity"></span></label>
+            <label data-shadow title="右がプラス、左がマイナス">影の横のずれ <input type="range" data-st="shadowX" min="-12" max="12" step="1"><span data-show="shadowX"></span></label>
+            <label data-shadow title="下がプラス、上がマイナス">影の縦のずれ <input type="range" data-st="shadowY" min="-12" max="12" step="1"><span data-show="shadowY"></span></label>
+            <label data-nobox data-shadow>影のぼかし <input type="range" data-st="shadowBlur" min="0" max="12" step="1"><span data-show="shadowBlur"></span></label>
             <label>下からの位置 <input type="range" data-st="marginV" min="10" max="300" step="5"><span data-show="marginV"></span></label>
             <label class="ck"><input type="checkbox" data-st="box"> 文字の後ろに帯を敷く</label>
             <label data-boxonly>帯の色 <input type="color" data-st="boxColor"></label>
@@ -330,7 +331,7 @@
     const base = document.createElement("span");
     base.textContent = now.t;
     const pad = s.box ? Math.max(s.outline, 8) * k : 0;
-    const shadowOn = (s.shadowOpacity || 0) > 0 && (s.shadowX || s.shadowY || s.shadowBlur);
+    const shadowOn = !!s.shadow && (s.shadowOpacity || 0) > 0 && (s.shadowX || s.shadowY || s.shadowBlur);
     wrap.style.isolation = "isolate";
     base.style.position = "relative";
     base.style.zIndex = "5";
@@ -790,6 +791,7 @@
     TE.olShown = Math.max(TE.olShown || 1, used);
     el.querySelectorAll("[data-ol]").forEach((x) => { x.hidden = !!s.box || Number(x.dataset.ol) > TE.olShown; });
     q("teOlAdd").hidden = !!s.box || TE.olShown >= 3;
+    el.querySelectorAll("[data-shadow]").forEach((x) => { x.hidden = !s.shadow || (x.hasAttribute("data-nobox") && !!s.box); });
     q("teOlDel").hidden = !!s.box || TE.olShown <= 1;
     const ol = el.querySelector('[data-st="outlineColor"]');
     if (ol) ol.closest("label").hidden = !!s.box;
