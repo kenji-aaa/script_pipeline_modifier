@@ -729,6 +729,11 @@ $("btnSimple").onclick = () => {
 document.addEventListener("change", (e) => { if (e.target.closest(".pane")) smSummary(); });
 applySimple();
 
+// 工程ごとのアイコン（Lucide。assets/icons.json と同じ絵）。タブ・次にやること・いまやることに付ける（ポップの見た目のときだけ見える）
+const STEP_ICONS = {"1": "<path d=\"M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4\" /><path d=\"M2 6h4\" /><path d=\"M2 10h4\" /><path d=\"M2 14h4\" /><path d=\"M2 18h4\" /><path d=\"M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z\" />", "v": "<path d=\"M12 19v3\" /><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\" /><rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\" />", "2": "<path d=\"M2 3h20\" /><path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" /><path d=\"m7 21 5-5 5 5\" />", "3": "<path d=\"M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z\" /><circle cx=\"12\" cy=\"12\" r=\"10\" />", "4": "<path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\" /><path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\" />", "5": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" /><path d=\"M20 2v4\" /><path d=\"M22 4h-4\" /><circle cx=\"4\" cy=\"20\" r=\"2\" />"};
+STEP_ICONS.mat = "<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" /><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" /><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" />";      // 素材をそろえる
+const stepIcon = (tab, cls = "sicon") => STEP_ICONS[tab] ? `<span class="${cls}" data-st="${tab}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${STEP_ICONS[tab]}</svg></span>` : "";
+document.querySelectorAll("#tabs .tab").forEach((t) => t.insertAdjacentHTML("afterbegin", stepIcon(t.dataset.tab, "ticon")));
 // 見た目：ポップ（既定）／落ち着いた見た目。<html> の ui-pop で切り替える（読み込みの最初に index.html でも付ける）
 function applyUi() {
   $("btnUi").textContent = document.documentElement.classList.contains("ui-pop") ? "見た目を落ち着いた色にする" : "見た目をポップにする";
@@ -954,7 +959,7 @@ function renderSide() {
   if (!PROJ) return;
   const n = hereAction(nextAction());
   const go = () => (n.act ? n.act() : showTab(n.tab));
-  $("nextCard").innerHTML = `<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
+  $("nextCard").innerHTML = `${stepIcon(n.tab || (n.act ? "5" : ""), "sicon big")}<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
   if ($("nextGo")) $("nextGo").onclick = go;
   $("nextCard").hidden = TAB === "5";
   $("toolNext").innerHTML = `<b>次にやること</b>${esc(n.text)}${n.label ? `<button class="small" id="toolNextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
@@ -1286,7 +1291,7 @@ function renderFinNow() {
     sub = `<button class="ghost" id="finNowEdit">字幕の調整を開く</button>`;
   }
   const steps = ["素材をそろえる", "動画を組み立てる", "字幕を確かめて書き出す"].map((s, i) =>
-    `<span class="fn-step ${i < step ? "done" : i === step ? "cur" : ""}">${i < step ? "✓" : i + 1}　${s}</span>`).join(`<i>→</i>`);
+    `<span class="fn-step ${i < step ? "done" : i === step ? "cur" : ""}">${stepIcon(["mat", "3", "5"][i], "sicon sm")}${i < step ? "✓" : i + 1}　${s}</span>`).join(`<i>→</i>`);
   box.innerHTML = `<div class="fn-steps">${steps}</div>
     <div class="fn-now"><b>${step === 3 ? "✓ できあがり" : "いまやること"}</b><p>${esc(text)}</p>
       <div class="row act-row" style="margin:0">${btn ? `<button id="finNowGo">${esc(btn)}</button>` : ""}${sub}</div></div>`;

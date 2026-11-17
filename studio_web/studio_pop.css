@@ -94,3 +94,31 @@ html.ui-pop .who{border-radius:999px}
 html.ui-pop details.simple-more > summary,html.ui-pop details.more > summary{font-weight:700;color:var(--accent)}
 html.ui-pop .modal-box,html.ui-pop .ask-box{border-radius:24px}
 html.ui-pop .issue{border-radius:12px}
+
+/* 工程のアイコン（絵）：工程の色の丸に白い絵。番号は小さな札にして絵の左上に */
+.ticon,.sicon{display:none}
+html.ui-pop .tab{position:relative;column-gap:10px}
+html.ui-pop .ticon{display:inline-grid;place-items:center;flex:none;width:40px;height:40px;border-radius:14px;background:var(--tc);color:#fff;
+  box-shadow:0 3px 0 color-mix(in srgb,var(--tc) 70%,#000);transform:rotate(-4deg)}
+html.ui-pop .tab[data-tab="5"] .ticon{color:var(--ink)}
+html.ui-pop .ticon svg{width:22px;height:22px}
+html.ui-pop .tab .num{position:absolute;left:2px;top:2px;width:20px;height:20px;font-size:11.5px;border:2px solid #fff;z-index:1}
+html.ui-pop .tab.active .ticon{transform:rotate(0) scale(1.06)}
+html.ui-pop .tab .tpart{padding-left:50px}
+/* 次にやること・いまやること の絵 */
+html.ui-pop .sicon{display:inline-grid;place-items:center;flex:none;border-radius:12px;color:#fff;vertical-align:middle}
+html.ui-pop .sicon[data-st="1"]{background:var(--c1)} html.ui-pop .sicon[data-st="v"]{background:var(--c2)}
+html.ui-pop .sicon[data-st="2"]{background:var(--c3)} html.ui-pop .sicon[data-st="3"]{background:var(--c4)}
+html.ui-pop .sicon[data-st="4"]{background:var(--c5)} html.ui-pop .sicon[data-st="5"]{background:var(--c6);color:var(--ink)}
+html.ui-pop .sicon[data-st="mat"]{background:var(--c3)}
+html.ui-pop .sicon.big{width:44px;height:44px;float:right;margin:0 0 6px 8px;transform:rotate(4deg);box-shadow:0 3px 0 rgba(0,0,0,.18)}
+html.ui-pop .sicon.big svg{width:24px;height:24px}
+html.ui-pop .sicon.sm{width:22px;height:22px;border-radius:7px;margin-right:6px}
+html.ui-pop .sicon.sm svg{width:14px;height:14px}
+html.ui-pop .fn-step{display:inline-flex;align-items:center}
+/* タブの中の並び：左に絵、右に 名前・印・担当 を縦に */
+html.ui-pop .tab{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:1px;align-items:center;justify-items:start;text-align:left}
+html.ui-pop .tab .ticon{grid-row:1 / span 3}
+html.ui-pop .tab .tmark,html.ui-pop .tab .tbusy,html.ui-pop .tab .tpart{grid-column:2;padding-left:0;font-size:11.5px}
+html.ui-pop .tab .tmark:empty,html.ui-pop .tab .tpart:empty{display:none}
+html.ui-pop .tab .fold-name{display:none}
