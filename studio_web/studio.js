@@ -429,23 +429,28 @@ function renderDone() {
   const p = PROJ, st = p.status, me = ST.user, admin = IS_ADMIN();
   $("projectView").classList.toggle("is-done", !!p.done);
   const mine = st.editor === me;
-  let acts = "";
+  let acts = "", more = "";
+  const mi = (flow, label, title) => `<button class="menu-item" data-flow="${flow}"${title ? ` title="${title}"` : ""}>${label}</button>`;
   if (st.stage === "making") acts = `<button class="small" data-flow="startEdit">編集を始める（担当になる）</button>`;
   if (st.stage === "editing") {
-    acts = mine || admin ? `<button class="small" data-flow="submit">納品する…</button>
-        <button class="ghost small" data-flow="release">担当を外す</button>` : "";
+    acts = mine || admin ? `<button class="small" data-flow="submit">納品する…</button>` : "";
+    if (mine || admin) more += mi("release", "編集の担当を外す");
     if (!mine) acts = `<span>${esc(st.editor)}さんが編集中</span>` + (admin ? acts : "");
   }
   if (st.stage === "review") acts = admin ? `<button class="small" data-flow="approve">承認して完成にする</button>
       <button class="ghost small" data-flow="reject">差し戻す…</button>` : `<span>管理者の確認待ち</span>`;
-  if (st.stage === "done") acts = `<span>🔒 ${esc(st.approved?.by || p.done?.by || "")}さんが承認（${esc(st.approved?.at || p.done?.at || "")}）。変更はできません</span>` +
-      (admin ? `<button class="ghost small" data-flow="reopen">完成を取り消す</button>` : "");
+  if (st.stage === "done") {
+    acts = `<span>🔒 ${esc(st.approved?.by || p.done?.by || "")}さんが承認（${esc(st.approved?.at || p.done?.at || "")}）。変更はできません</span>`;
+    if (admin) more += mi("reopen", "完成を取り消す");
+  }
   if (p.skip) {
-    acts = `<span>対応不要${p.skip.reason ? `（${esc(p.skip.reason)}）` : ""}・${esc(p.skip.by)}さん${p.skip.dir !== p.dir ? `・講座「${esc(baseName(p.skip.dir))}」ごと` : ""}</span>` +
-      (admin ? `<button class="ghost small" data-flow="unskip">対応不要を外す</button>` : "");
-  } else if (admin && st.stage !== "done") acts += `<button class="ghost small" data-flow="skip" title="進行状況・一覧の数に入れない">対応不要にする</button>`;
-  const kit = p.hasPrproj ? `<button class="ghost small" data-flow="kit" title="最新の納品の編集ファイル（.prproj）と、それが使っている素材の zip。展開して .prproj を開くだけ">素材一式（編集ファイルつき）</button>`
-    : p.hasXml ? `<button class="ghost small" data-flow="kit" title="映像・音声・BGM・テロップをフォルダ分けしてまとめた zip（Premiere の XML と並べ方の表つき）">素材一式（Premiere 用）</button>` : "";
+    acts = `<span>対応不要${p.skip.reason ? `（${esc(p.skip.reason)}）` : ""}・${esc(p.skip.by)}さん${p.skip.dir !== p.dir ? `・講座「${esc(baseName(p.skip.dir))}」ごと` : ""}</span>`;
+    if (admin) more += mi("unskip", "対応不要を外す");
+  } else if (admin && st.stage !== "done") more += mi("skip", "対応不要にする…", "進行状況・一覧の数に入れない");
+  const kit = "";
+  more += p.hasPrproj ? mi("kit", "素材一式をダウンロード（編集ファイルつき）", "最新の納品の編集ファイル（.prproj）と、それが使っている素材の zip。展開して .prproj を開くだけ")
+    : p.hasXml ? mi("kit", "素材一式をダウンロード（Premiere 用）", "映像・音声・BGM・テロップをフォルダ分けしてまとめた zip（Premiere の XML と並べ方の表つき）") : "";
+  $("flowMenu").innerHTML = more ? `<hr>${more}` : "";
   const vers = st.versions.map((v) => `<li>v${v.v}（${esc(v.by)}・${esc(v.at)}）${v.files.map((f) =>
       (/\.mp4$/i.test(f) ? `<button class="ghost small" data-play="${esc(f)}" data-vlabel="v${v.v}">▶</button>` : "") +
       `<a href="${fileUrl(f)}&dl=1">${esc(baseName(f))}</a>`).join("・")}${v.comment ? `　「${esc(v.comment)}」` : ""}</li>`).join("");
@@ -483,7 +488,7 @@ document.addEventListener("click", (e) => {
   const name = b.closest("tr[data-dir]")?.dataset.name || PROJ?.name || "";
   playVideo(b.dataset.play, `${name}　${b.dataset.vlabel || ""}`);
 }, true);
-$("flowBar").addEventListener("click", async (e) => {
+async function onFlow(e) {
   const b = e.target.closest("button[data-flow]");
   if (!b) return;
   const act = b.dataset.flow;
@@ -499,7 +504,9 @@ $("flowBar").addEventListener("click", async (e) => {
   if (act === "reopen" && !confirm("完成を取り消して、編集中に戻しますか？")) return;
   if (act === "release" && !confirm("担当を外して、素材作成中に戻しますか？")) return;
   flowAction(act);
-});
+}
+$("flowBar").addEventListener("click", onFlow);
+$("flowMenu").addEventListener("click", onFlow);
 // 納品：「完成」フォルダの一式（テロップ入り MP4・テロップなし MP4・字幕 SRT）を 納品\v番号\ に写して、確認待ちにする。
 // 一式が無いとき（ほかで作った動画など）だけ、PC の MP4 を選んで送れる
 function submitDialog() {
@@ -770,6 +777,9 @@ function showTab(t) {
   TAB = String(t);
   document.querySelectorAll("#tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === TAB));
   document.querySelectorAll("#projectView .pane").forEach((p) => { p.hidden = p.dataset.pane !== TAB; });
+  const toolTab = TAB === "3" || TAB === "4";
+  $("projectView").classList.toggle("no-side", toolTab);
+  (toolTab ? $("toolLine") : $("partCard")).appendChild($("partBar"));
   // html2video・SkitScope でも、ほかの工程と同じ並び（広く使いたいときは「⛶ 広げる」）
   setFull(null);
   renderCarry();
@@ -897,8 +907,11 @@ function hereAction(n) {
 function renderSide() {
   if (!PROJ) return;
   const n = hereAction(nextAction());
+  const go = () => (n.act ? n.act() : showTab(n.tab));
   $("nextCard").innerHTML = `<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
-  if ($("nextGo")) $("nextGo").onclick = () => (n.act ? n.act() : showTab(n.tab));
+  if ($("nextGo")) $("nextGo").onclick = go;
+  $("toolNext").innerHTML = `<b>次にやること</b>${esc(n.text)}${n.label ? `<button class="small" id="toolNextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
+  if ($("toolNextGo")) $("toolNextGo").onclick = go;
   const st = PROJ.status || {}, P = PROJ.parts || {};
   const confirmed = Object.values(P).filter((x) => x && x.confirmed).map((x) => x.label);
   $("stateBox").innerHTML = `<div class="kv"><span>段階</span><b>${PROJ.skip ? "対応不要" : esc((PROJ.stages || {})[st.stage] || st.stage || "—")}</b></div>
@@ -928,7 +941,11 @@ function renderSide() {
   if (t) rows.push(!t.telop ? row("none", "テロップ", "まだ作っていません")
     : t.telopMtime && t.timelineMtime > t.telopMtime + 2 ? row("warn", "テロップ", "前の音声で作ったもの") : row("ok", "テロップ", `${when(t.telopMtime)}`));
   $("freshBox").innerHTML = rows.join("");
+  const warns = rows.filter((r) => r.includes('<i class="warn">')).length;
+  $("sideMoreSum").textContent = warns ? `⚠ ${warns}` : "";
 }
+try { $("sideMore").open = localStorage.getItem("studio.sideMore") === "1"; } catch (e) {}
+$("sideMore").addEventListener("toggle", () => { try { localStorage.setItem("studio.sideMore", $("sideMore").open ? "1" : "0"); } catch (e) {} });
 
 function goTab(t, patch) { Object.assign(CARRY, patch || {}); fixCarry(); renderProject(); showTab(t); }
 
@@ -1009,7 +1026,6 @@ function renderProject() {
           <button class="menu-item" data-act="rebuild" data-path="${esc(d.slidesJson)}" data-theme="${esc(d.theme || "")}">HTML だけ作り直す（AI なし）</button>
         </span></span>
         ${d.html ? `<button class="ghost small" data-act="preview" data-path="${esc(d.html)}">見る</button>` : ""}
-        ${d.html ? `<button class="small" data-act="toVideo" data-path="${esc(d.path)}">このスライドで動画へ →</button>` : ""}
       </span></div>`;
   }).join("") || `<p class="note">まだスライドがありません。</p>`;
   document.querySelector('[data-pane="2"]').classList.toggle("has-out", p.slideDirs.length > 0);   // できたものを上に

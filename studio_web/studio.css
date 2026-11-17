@@ -673,3 +673,27 @@ details.simple-more .sm-body{padding:6px 0 2px}
 .script-outline .sn{flex:none;width:22px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 .script-outline li.k-title,.script-outline li.k-chapter{font-weight:700}
 .script-outline li.k-dialogue{color:#7a4d00}
+
+/* 画面を軽くする（2026-11-17） */
+.menu-list > div:empty{display:none}
+/* 右の欄：状態・素材・引き継ぎはたたむ */
+details.side-more > summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--muted)}
+details.side-more[open] > summary{margin-bottom:6px}
+details.side-more h4{margin:12px 0 4px}
+.side-more-sum{margin-left:8px;color:var(--warn)}
+/* html2video・SkitScope：右の欄の代わりに、次にやること・担当の細い1行 */
+.tool-line{display:none}
+#projectView.no-side .work-side{display:none}
+#projectView.no-side .tool-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:10px 26px 0;padding:6px 12px;
+  border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:13px}
+.tool-next{flex:1;min-width:280px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tool-next b{color:var(--accent);flex:none}
+.tool-line .part-bar{margin:0;padding:0;border:0;background:none;flex-wrap:nowrap;white-space:nowrap}
+.tool-line .part-bar .spacer{display:none}
+/* スライド作成も、作る欄を上・できたスライドを下に（台本作成とそろえる） */
+.pane[data-pane="2"].has-out .redo-head{display:none}
+.pane[data-pane="2"].has-out .make-card{order:1}
+.pane[data-pane="2"].has-out .next{order:2}
+.pane[data-pane="2"].has-out .out-head{order:3;margin-top:22px}
+.pane[data-pane="2"].has-out .out-list{order:4}
+.pane[data-pane="2"].has-out #btnSlides{background:var(--accent);color:#fff;border-color:var(--accent)}

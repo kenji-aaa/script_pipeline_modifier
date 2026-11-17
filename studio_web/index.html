@@ -73,13 +73,15 @@
         <div class="proj-title"><div class="top-crumb" id="topCrumb"></div><h1 id="projName"></h1></div>
         <div class="proj-acts">
           <a class="te-help" href="/static/manual/index.html" target="_blank" rel="noopener" title="スタジオ全体の使い方（別のタブで開きます）">？ 使い方</a>
-          <button class="text-btn" id="btnOpenFolder">フォルダを開く</button>
-          <button class="text-btn" id="btnAddFiles" title="docx・台本・音声などをこの動画フォルダに入れる">ファイルを入れる</button>
           <input type="file" id="addFilesInput" multiple hidden accept=".docx,.txt,.md,.mp4,.mp3,.wav,.m4a,.srt,.json,.png,.jpg,.jpeg">
           <div class="menu" id="projMenu">
             <button class="ghost small menu-btn" title="ほかの操作">…</button>
             <div class="menu-list" role="menu">
+              <button class="menu-item" id="btnAddFiles" title="docx・台本・音声などをこの動画フォルダに入れる">ファイルを入れる…</button>
+              <button class="menu-item" id="btnOpenFolder">フォルダを開く</button>
               <button class="menu-item" id="btnRefresh">再読み込み</button>
+              <div id="flowMenu"></div>
+              <hr>
               <button class="menu-item" id="btnSimple" title="よく使う欄とボタンだけ出す／全部の設定を出す（このパソコンに覚えます）">元の表示に戻す</button>
               <button class="menu-item cost" id="btnCostProj" title="この動画にかかった API の費用">この動画 —</button>
             </div>
@@ -98,6 +100,7 @@
         <span class="fold-name" id="foldName"></span>
         <button class="ghost small fold-btn" id="btnFold" title="上の欄（動画名・段階・担当・引き継ぎ・ツールの設定）をたたんで、作業の画面を広くする">▲ たたむ</button>
       </nav>
+      <div class="tool-line" id="toolLine"><span class="tool-next" id="toolNext"></span></div>
       <div class="work-body">
       <div class="work-main">
 
@@ -326,10 +329,13 @@
       </div>
       <aside class="work-side" id="workSide">
         <div class="side-card next-card" id="nextCard"></div>
-        <div class="side-card"><h4>この工程の担当</h4><div class="part-bar" id="partBar"></div></div>
-        <div class="side-card"><h4>この動画の状態</h4><div id="stateBox"></div></div>
-        <div class="side-card"><h4>素材の新しさ</h4><div id="freshBox"></div></div>
-        <div class="side-card"><h4>引き継ぎ</h4><div class="carry" id="carry"></div></div>
+        <div class="side-card" id="partCard"><h4>この工程の担当</h4><div class="part-bar" id="partBar"></div></div>
+        <details class="side-card side-more" id="sideMore">
+          <summary>この動画の状態・素材・引き継ぎ<span class="side-more-sum" id="sideMoreSum"></span></summary>
+          <h4>この動画の状態</h4><div id="stateBox"></div>
+          <h4>素材の新しさ</h4><div id="freshBox"></div>
+          <h4>引き継ぎ</h4><div class="carry" id="carry"></div>
+        </details>
       </aside>
       </div>
     </section>
