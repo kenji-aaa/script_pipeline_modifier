@@ -130,3 +130,6 @@ html.ui-pop #empty .empty-card{background:rgba(255,255,255,.95);border:3px solid
   max-width:640px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 html.ui-pop #empty .empty-card h2{margin-top:0;font-size:24px}
 html.ui-pop #empty .empty-card p{color:var(--ink)}
+/* 作業画面：同じ絵を薄く（クリーム色を重ねて、カードの外にだけほんのり見える） */
+html.ui-pop .main{background:linear-gradient(rgba(255,248,236,.82),rgba(255,248,236,.82)),url("/static/img/bg_fantasy.webp") center/cover no-repeat}
+html.ui-pop .work-side,html.ui-pop .work-main,html.ui-pop .pane:not(.tool-pane){background:transparent}
