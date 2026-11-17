@@ -936,10 +936,12 @@ function renderProject() {
   $("scriptList").innerHTML = p.scripts.map((s) => {
     const sm = p.scriptSummaries[s] || {};
     const n = (sm.slides || []).length, d = (sm.slides || []).filter((x) => x.kind === "dialogue").length;
-    return `<div class="item ${s === CARRY.script ? "cur" : ""}"><span class="name">${esc(relName(s))}</span>
+    // スライドの並び（番号と見出し）も見せる。台本を開かなくても中身の流れが分かるように
+    const outline = (sm.slides || []).map((x) => `<li class="k-${esc(x.kind)}"><span class="sn">${x.n}</span>${esc(x.label || "")}</li>`).join("");
+    return `<div class="item script-item ${s === CARRY.script ? "cur" : ""}"><span class="name">${esc(relName(s))}</span>
       <span class="meta">${sm.error ? esc(sm.error) : `${n}枚（対話 ${d}枚）`}</span>
-      <span class="acts"><button class="ghost small" data-act="editScript" data-path="${esc(s)}">確認・修正</button>
-        <button class="small" data-act="toSlides" data-path="${esc(s)}">この台本でスライドへ →</button></span></div>`;
+      <span class="acts"><button class="ghost small" data-act="editScript" data-path="${esc(s)}">確認・修正</button></span>
+      ${outline ? `<ol class="script-outline">${outline}</ol>` : ""}</div>`;
   }).join("") || `<p class="note">まだ完成台本がありません。</p>`;
   document.querySelector('[data-pane="1"]').classList.toggle("has-out", p.scripts.length > 0);   // できたものを上に
   mark("m1", p.scripts.length ? "ok" : "", p.scripts.length ? "✓" : "");

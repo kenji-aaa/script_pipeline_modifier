@@ -657,3 +657,19 @@ details.simple-more .sm-sum{margin-left:8px;color:var(--accent);font-weight:600}
 details.simple-more .sm-body{padding:6px 0 2px}
 .sm-body > button{margin:8px 8px 0 0}
 .sm-body > .note{display:block;margin-top:6px}
+
+/* 台本作成：作る欄を上に、完成台本は下に大きく（スライドの並びも見せる）（2026-11-17） */
+.pane[data-pane="1"].has-out .redo-head{display:none}
+.pane[data-pane="1"].has-out .make-card{order:1}
+.pane[data-pane="1"].has-out .next{order:2}
+.pane[data-pane="1"].has-out .out-head{order:3;margin-top:22px}
+.pane[data-pane="1"].has-out .out-list{order:4}
+.pane[data-pane="1"].has-out .editor{order:5}
+.pane[data-pane="1"].has-out #btnScript{background:var(--accent);color:#fff;border-color:var(--accent)}
+.item.script-item{flex-wrap:wrap;padding:12px 16px}
+.script-outline{flex:1 0 100%;list-style:none;margin:8px 0 0;padding:8px 0 0;border-top:1px solid var(--line);
+  max-height:380px;overflow:auto;columns:2 320px;column-gap:28px;font-size:13px;line-height:1.5}
+.script-outline li{display:flex;gap:8px;padding:3px 0;break-inside:avoid;color:var(--ink)}
+.script-outline .sn{flex:none;width:22px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.script-outline li.k-title,.script-outline li.k-chapter{font-weight:700}
+.script-outline li.k-dialogue{color:#7a4d00}
