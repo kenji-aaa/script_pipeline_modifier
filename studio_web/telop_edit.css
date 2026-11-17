@@ -154,3 +154,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .te-vol input[type=range]{width:100%;min-width:0;margin:0}
 .te-vol b{text-align:right;font-variant-numeric:tabular-nums}
 .te-vol .row{margin:0}
+
+/* 縁を足す・消す */
+#teStyle .te-olbtns{display:flex;gap:8px;flex-wrap:wrap}
+#teStyle .te-olbtns[hidden],#teStyle .te-olbtns button[hidden]{display:none}

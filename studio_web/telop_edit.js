@@ -69,10 +69,12 @@
             <label>文字の色 <input type="color" data-st="color"></label>
             <label>縁取りの色 <input type="color" data-st="outlineColor"></label>
             <label>縁取りの太さ <input type="range" data-st="outline" min="0" max="10" step="1"><span data-show="outline"></span></label>
-            <label data-nobox title="内側の縁のさらに外に、もう1本の縁を足します（0 で無し）">2本目の縁の色 <input type="color" data-st="outline2Color"></label>
-            <label data-nobox>2本目の縁の太さ <input type="range" data-st="outline2" min="0" max="10" step="1"><span data-show="outline2"></span></label>
-            <label data-nobox title="2本目の縁のさらに外に、もう1本の縁を足します（0 で無し）">3本目の縁の色 <input type="color" data-st="outline3Color"></label>
-            <label data-nobox>3本目の縁の太さ <input type="range" data-st="outline3" min="0" max="10" step="1"><span data-show="outline3"></span></label>
+            <label data-nobox data-ol="2" title="内側の縁のさらに外に、もう1本の縁を足します（0 で無し）">2本目の縁の色 <input type="color" data-st="outline2Color"></label>
+            <label data-nobox data-ol="2">2本目の縁の太さ <input type="range" data-st="outline2" min="0" max="10" step="1"><span data-show="outline2"></span></label>
+            <label data-nobox data-ol="3" title="2本目の縁のさらに外に、もう1本の縁を足します（0 で無し）">3本目の縁の色 <input type="color" data-st="outline3Color"></label>
+            <label data-nobox data-ol="3">3本目の縁の太さ <input type="range" data-st="outline3" min="0" max="10" step="1"><span data-show="outline3"></span></label>
+            <div class="te-olbtns" data-nobox><button class="ghost small" id="teOlAdd" type="button">＋ 縁を足す</button>
+              <button class="ghost small" id="teOlDel" type="button">− いちばん外の縁を消す</button></div>
             <label>影の色 <input type="color" data-st="shadowColor"></label>
             <label>影の濃さ <input type="range" data-st="shadowOpacity" min="0" max="100" step="5"><span data-show="shadowOpacity"></span></label>
             <label title="右がプラス、左がマイナス">影の横のずれ <input type="range" data-st="shadowX" min="-12" max="12" step="1"><span data-show="shadowX"></span></label>
@@ -159,6 +161,7 @@
     if (!d.items.length) return toast("字幕の調整に使う動画がまだありません。仕上げの「字幕を調整する」を押すと、組み立ててから開きます（テロップがまだ無いときは、先に「テロップを作る」を押します）。");
     TE.data = d;
     TE.style = { ...d.style };
+    TE.olShown = 1;          // 縁の欄は、太さが入っている本数まで出す（syncStyleInputs が決める）
     q("teFile").innerHTML = d.items.map((it, i) => `<option value="${i}">${esc(it.name)}</option>`).join("");
     q("teFile").hidden = d.items.length < 2;
     const fontSel = el.querySelector('[data-st="font"]');
@@ -782,6 +785,12 @@
     });
     el.querySelectorAll("[data-boxonly]").forEach((x) => { x.hidden = !s.box; });
     el.querySelectorAll("[data-nobox]").forEach((x) => { x.hidden = !!s.box; });   // 帯のときは縁を重ねられない
+    // 2本目・3本目の縁は「＋ 縁を足す」で出す（太さが入っていれば最初から出す）
+    const used = (s.outline3 || 0) > 0 ? 3 : (s.outline2 || 0) > 0 ? 2 : 1;
+    TE.olShown = Math.max(TE.olShown || 1, used);
+    el.querySelectorAll("[data-ol]").forEach((x) => { x.hidden = !!s.box || Number(x.dataset.ol) > TE.olShown; });
+    q("teOlAdd").hidden = !!s.box || TE.olShown >= 3;
+    q("teOlDel").hidden = !!s.box || TE.olShown <= 1;
     const ol = el.querySelector('[data-st="outlineColor"]');
     if (ol) ol.closest("label").hidden = !!s.box;
   }
@@ -796,7 +805,19 @@
     TE.listTimer = setTimeout(renderList, 400);     // 大きさ・フォントを変えると「はみ出す」の知らせが変わる
     saveStyleSoon();
   });
+  q("teOlAdd").onclick = () => {          // 縁を1本足す（太さ 4 から始める）
+    TE.olShown = Math.min(3, (TE.olShown || 1) + 1);
+    const k = `outline${TE.olShown}`;
+    if (!(TE.style[k] > 0)) TE.style[k] = 4;
+    syncStyleInputs(); renderCap(); saveStyleSoon();
+  };
+  q("teOlDel").onclick = () => {          // いちばん外の縁を消す
+    TE.style[`outline${TE.olShown}`] = 0;
+    TE.olShown = Math.max(1, TE.olShown - 1);
+    syncStyleInputs(); renderCap(); saveStyleSoon();
+  };
   q("teStyleReset").onclick = () => {
+    TE.olShown = 1;
     TE.style = { ...TE.data.defaultStyle };
     syncStyleInputs();
     renderCap();
