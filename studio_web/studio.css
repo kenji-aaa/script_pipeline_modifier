@@ -434,7 +434,13 @@ select,input[type=text],input:not([type]),input[type=number]{height:32px;padding
 .item.cur{background:var(--accent-soft)}
 .list{gap:6px}
 /* 折りたたみの設定：縦に並んだ灰色の行 → 横に並ぶ小さなボタン */
-.card > details:not(.more){display:inline-block;margin:6px 6px 0 0;vertical-align:top}
+.card > details:not(.more),.sm-body > details:not(.more){display:inline-block;margin:6px 6px 0 0;vertical-align:top}
+.sm-body > details:not(.more) > summary{list-style:none;cursor:pointer;font-size:12.5px;color:var(--ink);border:1px solid var(--line-strong);
+  border-radius:999px;padding:3px 12px;background:var(--panel);white-space:nowrap;box-shadow:var(--shadow-sm)}
+.sm-body > details:not(.more) > summary::-webkit-details-marker{display:none}
+.sm-body > details:not(.more) > summary::after{content:" ▾";color:var(--muted)}
+.sm-body > details:not(.more)[open]{display:block;margin:10px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fbfcfd}
+.sm-body > details:not(.more)[open] > summary{display:inline-block;margin-bottom:8px;background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .card > details:not(.more) > summary{list-style:none;cursor:pointer;font-size:12.5px;color:var(--ink);border:1px solid var(--line);
   border-radius:999px;padding:3px 12px;background:var(--panel);white-space:nowrap;max-width:none}
 .card > details:not(.more) > summary::-webkit-details-marker{display:none}
@@ -643,3 +649,11 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 .deliver-files .note{margin-left:6px}
 .deliver-files a.small{display:inline-block;padding:2px 10px;border:1px solid var(--line);border-radius:8px;text-decoration:none;margin-left:6px}
 .deliver-warn{background:#fff6d6;border:1px solid #f0d37a;border-radius:8px;padding:8px 12px;color:#7a5a00;font-size:13px;margin-bottom:10px;line-height:1.7}
+
+/* シンプル表示（2026-11-17）：よく使う欄とボタンだけ出し、ほかは「詳しい設定」にしまう。… メニューで元の表示に戻せる */
+details.simple-more{margin:12px 0 0;border-top:1px dashed var(--line);padding-top:8px}
+details.simple-more > summary{cursor:pointer;font-size:12.5px}
+details.simple-more .sm-sum{margin-left:8px;color:var(--accent);font-weight:600}
+details.simple-more .sm-body{padding:6px 0 2px}
+.sm-body > button{margin:8px 8px 0 0}
+.sm-body > .note{display:block;margin-top:6px}

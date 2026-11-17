@@ -80,6 +80,7 @@
             <button class="ghost small menu-btn" title="ほかの操作">…</button>
             <div class="menu-list" role="menu">
               <button class="menu-item" id="btnRefresh">再読み込み</button>
+              <button class="menu-item" id="btnSimple" title="よく使う欄とボタンだけ出す／全部の設定を出す（このパソコンに覚えます）">元の表示に戻す</button>
               <button class="menu-item cost" id="btnCostProj" title="この動画にかかった API の費用">この動画 —</button>
             </div>
           </div>
@@ -109,17 +110,18 @@
             <select id="selTranscript"></select>
           </div>
           <div class="tinfo" id="tInfo"></div>
-          <div class="row">
+          <div class="row" data-sm="smScript">
             <label class="chk" style="color:var(--ink)" title="原稿がもう書き上がったナレーション台本のとき"><input type="checkbox" id="chkFaithful">
               原稿の言葉をそのまま使う（忠実モード）</label>
             <span class="note" id="faithfulNote">AI は台本を書き直さず、スライドに区切るだけにします（章・対話・締めのあいさつも足しません）</span>
           </div>
           <div class="row">
             <button id="btnScript">台本を作る</button>
-            <button class="ghost" id="btnAll">台本からスライドまで続けて作る</button>
-            <button class="ghost" id="btnMerge" title="同じ講座の複数のトランスクリプトを、1本の台本にまとめる">まとめて1本に…</button>
-            <span class="note">スライドの設定は「2 スライド作成」のものを使います</span>
+            <button class="ghost" id="btnAll" data-sm="smScript">台本からスライドまで続けて作る</button>
+            <button class="ghost" id="btnMerge" data-sm="smScript" title="同じ講座の複数のトランスクリプトを、1本の台本にまとめる">まとめて1本に…</button>
+            <span class="note" data-sm="smScript">スライドの設定は「3 スライド作成」のものを使います</span>
           </div>
+          <details class="more simple-more" id="smScript" hidden><summary class="note">詳しい設定・ほかの作り方<span class="sm-sum"></span></summary><div class="sm-body"></div></details>
         </article>
         <div class="next" id="next1" hidden></div>
         <h4 class="list-head out-head">完成台本</h4>
@@ -131,8 +133,8 @@
       <div class="pane" data-pane="v" hidden>
         <article class="card">
           <div class="row"><label>完成台本</label><select id="ttsScript"></select></div>
-          <div class="row"><label>音声のフォルダ名</label><input id="ttsName" style="flex:1;max-width:360px"></div>
-          <details id="ttsSetBox">
+          <div class="row" data-sm="smTts"><label>音声のフォルダ名</label><input id="ttsName" style="flex:1;max-width:360px"></div>
+          <details id="ttsSetBox" data-sm="smTts">
             <summary class="note">声と間の設定</summary>
             <p class="note" id="ttsWhere"></p>
             <div class="form-grid" style="margin-top:10px">
@@ -177,14 +179,14 @@
               <span class="note">TTS UI のプロジェクトから読み込む：</span><select id="ttsMmxp" style="max-width:360px"></select>
               <button class="ghost small" id="ttsImport">読み込む</button></div>
           </details>
-          <details id="ttsDictBox">
+          <details id="ttsDictBox" data-sm="smTts">
             <summary class="note" title="音声を作るときだけ置き換える。台本・スライドの文字は変わりません。全部の動画で共通">読み替え辞書</summary>
             <p class="note">音声を作るときだけ置き換えます。台本・スライド・テロップの文字は変わりません。全部の動画で共通です。</p>
             <div id="ttsDict" style="margin-top:8px"></div>
             <div class="row"><button class="ghost small" id="ttsDictAdd">行を足す</button><button class="small" id="ttsDictSave">辞書を保存</button>
               <span class="note">例：報連相 → ほうれんそう、1on1 → ワンオンワン。「。」は使えません</span></div>
           </details>
-          <details id="ttsPauseBox">
+          <details id="ttsPauseBox" data-sm="smTts">
             <summary class="note" title="この言葉の前・後に間を入れる。音声を作るときだけ。全部の動画で共通">間の登録</summary>
             <p class="note">この言葉の前・後に間を入れます。音声を作るときだけ。全部の動画で共通です。</p>
             <div id="ttsPauses" style="margin-top:8px"></div>
@@ -194,10 +196,11 @@
           <p class="status-line" id="ttsCost"></p>
           <div class="row act-row">
             <button id="btnTts">音声を作る（まだの分・台本が変わった分）</button>
-            <button class="ghost small" id="btnReadCheck" title="できた音声を Gemini に聞かせて、読み間違い（一日＝いちにち／ついたち など）を探す">読みをチェック…</button>
-            <button class="ghost small" id="btnTtsSel">チェックした音声を作り直す</button>
-            <button class="text-btn" id="btnTtsExport" title="音声は作らず、動画用の timeline.json とつなげた音声だけ作り直す">動画用に書き出し直す</button>
+            <button class="ghost small" id="btnReadCheck" data-sm="smTts" title="できた音声を Gemini に聞かせて、読み間違い（一日＝いちにち／ついたち など）を探す">読みをチェック…</button>
+            <button class="ghost small" id="btnTtsSel" data-sm="smTts">チェックした音声を作り直す</button>
+            <button class="text-btn" id="btnTtsExport" data-sm="smTts" title="音声は作らず、動画用の timeline.json とつなげた音声だけ作り直す">動画用に書き出し直す</button>
           </div>
+          <details class="more simple-more" id="smTts" hidden><summary class="note">声・辞書・読みのチェックなど<span class="sm-sum"></span></summary><div class="sm-body"></div></details>
           <div class="rc-next" id="rcNext" hidden></div>
         </article>
         <h4 class="list-head">スライドごとの音声</h4>
@@ -213,10 +216,10 @@
             <div class="row"><label>テーマ</label><select id="selTheme"></select>
               <button class="ghost small" id="btnThemeSample" title="このテーマで作ったときの見本">見本</button>
               <button class="ghost small" id="btnThemeGallery" title="全部のテーマの見本を並べて見る">テーマを見比べる</button></div>
-            <div class="row"><label>画像</label><select id="selTaste"></select></div>
-            <div class="row"><label>出力フォルダ名</label><input id="outName" placeholder="空欄なら「〇〇_スライド」"></div>
+            <div class="row" data-sm="smSlides"><label>画像</label><select id="selTaste"></select></div>
+            <div class="row" data-sm="smSlides"><label>出力フォルダ名</label><input id="outName" placeholder="空欄なら「〇〇_スライド」"></div>
           </div>
-          <div id="imgBox">
+          <div id="imgBox" data-sm="smSlides">
             <div class="row checks">
               <label>画像を入れる</label>
               <label class="chk"><input type="radio" name="imgMode" value="auto" id="imgAuto"> AIにおまかせ（上限
@@ -227,11 +230,12 @@
             </div>
             <div class="pick-list" id="imgPick" hidden></div>
           </div>
-          <div class="row checks">
+          <div class="row checks" data-sm="smSlides">
             <label class="chk"><input type="checkbox" id="chkTelop"> テロップ用に下を空ける</label>
             <label class="chk"><input type="checkbox" id="chkReview"> 生成後に画像を確認する</label>
           </div>
           <div class="row"><button id="btnSlides">スライドを作る</button></div>
+          <details class="more simple-more" id="smSlides" hidden><summary class="note">詳しい設定（画像・出力フォルダ名など）<span class="sm-sum"></span></summary><div class="sm-body"></div></details>
         </article>
         <div class="next" id="next2" hidden></div>
         <h4 class="list-head out-head">できたスライド</h4>

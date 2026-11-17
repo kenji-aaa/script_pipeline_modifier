@@ -156,6 +156,7 @@ function fillSlideOptions() {
   $("numMax").value = ST.maxImages;
   $("chkTelop").checked = ST.telopSafe;
   $("chkReview").checked = ST.reviewImages;
+  if (typeof smSummary === "function") smSummary();
 }
 // スライドの設定は変えたらすぐ保存（次回も同じ設定で始まる）
 for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"], ["numMax", "maxImages", Number],
@@ -659,6 +660,41 @@ $("btnNewFolder").onclick = async () => {
   toast(`「${baseName(r.path)}」を作りました。中を開いて「ファイルを入れる」で docx などを入れてください。`);
   await browse(r.path);
 };
+
+// シンプル表示：data-sm の付いた欄・ボタンを、そのタブの「詳しい設定」にしまう。
+// 「元の表示に戻す」で元の位置に戻す（印のコメントを置いておき、その後ろに戻す）。ブラウザに覚える
+let SIMPLE = true;
+try { SIMPLE = localStorage.getItem("studio.simple") !== "0"; } catch (e) {}
+const SM_PLACE = new Map();
+document.querySelectorAll("[data-sm]").forEach((el) => { const ph = document.createComment("sm"); el.before(ph); SM_PLACE.set(el, ph); });
+// しまった設定のうち、ふだんと違うものを見出しの横に出す（しまったまま変わっていることに気づけるように）
+function smSummary() {
+  const set = (id, t) => { const s = document.querySelector(`#${id} .sm-sum`); if (s) s.textContent = t ? `（${t}）` : ""; };
+  set("smScript", $("chkFaithful").checked ? "忠実モード" : "");
+  const eng = document.querySelector('input[name="ttsEngine"]:checked')?.value;
+  set("smTts", eng === "voicevox" ? "VOICEVOX" : eng === "minimax" ? "MiniMax" : "");
+  const taste = $("selTaste").selectedOptions[0]?.textContent || "";
+  set("smSlides", [taste && `画像：${taste}`, $("chkTelop").checked && "テロップ用に下を空ける",
+                   $("chkReview").checked && "画像を確認", $("outName").value.trim() && `出力：${$("outName").value.trim()}`].filter(Boolean).join("・"));
+}
+function applySimple() {
+  for (const [el, ph] of SM_PLACE) {
+    if (SIMPLE) document.querySelector(`#${el.dataset.sm} .sm-body`).appendChild(el); else ph.after(el);
+  }
+  document.querySelectorAll(".simple-more").forEach((d) => { d.hidden = !SIMPLE; });
+  $("btnSimple").textContent = SIMPLE ? "元の表示に戻す（全部の設定を出す）" : "シンプルな表示にする";
+  smSummary();
+}
+// しまってある欄を見せるときは、外側の「詳しい設定」も開く
+function revealSm(el) { const d = el.closest("details.simple-more"); if (d) d.open = true; }
+$("btnSimple").onclick = () => {
+  SIMPLE = !SIMPLE;
+  try { localStorage.setItem("studio.simple", SIMPLE ? "1" : "0"); } catch (e) {}
+  applySimple();
+  toast(SIMPLE ? "シンプルな表示にしました（ほかの設定は「詳しい設定」の中です）" : "元の表示に戻しました");
+};
+document.addEventListener("change", (e) => { if (e.target.closest(".pane")) smSummary(); });
+applySimple();
 
 // 上の欄をたたむ（作業の画面を広くする）。ブラウザに覚える
 let FOLDED = false;
@@ -1579,6 +1615,7 @@ function showEngine() {
   const e = ttsEngine();
   document.querySelectorAll("#ttsSetBox [data-eng]").forEach((el) => { el.hidden = el.dataset.eng !== e || ("vvlocal" in el.dataset && !ST.remote); });
   ttsWhere(e);
+  smSummary();
   if (e === "voicevox") loadVv();
 }
 async function loadVv(again) {
@@ -2064,6 +2101,7 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   DICT = [...readDict(), { from: b.dataset.rcDict, to: b.dataset.rcTo }];
   renderDict();
+  revealSm($("ttsDictBox"));
   $("ttsDictBox").open = true;
   $("ttsDictBox").scrollIntoView({ behavior: "smooth", block: "center" });
   toast(`読み替え辞書に「${b.dataset.rcDict} → ${b.dataset.rcTo}」を足しました。必要なら直してから「辞書を保存」を押し、そのスライドの音声を作り直してください。`);
