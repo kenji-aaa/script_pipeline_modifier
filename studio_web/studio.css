@@ -705,3 +705,18 @@ details.side-more h4{margin:12px 0 4px}
 .rail-btn{height:auto;min-height:44px;padding:6px 0 5px;display:flex;flex-direction:column;align-items:center;gap:3px}
 .rail-lbl{font-size:10px;line-height:1;font-weight:500;letter-spacing:0;white-space:nowrap}
 .rail-btn::after{display:none}
+
+/* 見直し2（2026-11-17） */
+/* 狭い画面でも「次にやること」をタブの下の1行に出す（右の欄は隠れる） */
+@media (max-width:1180px){#projectView .work-side{display:none}}
+.tab{min-width:112px}
+/* 担当：1行にたたむ */
+.work-side .part-bar{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.work-side .part-bar button{width:auto}
+.work-side .part-bar [data-part="confirm"]{flex-basis:100%}
+.part-bar .menu-list{right:0;left:auto;min-width:180px}
+.part-bar .part-who{margin-right:auto}
+.tool-line .part-bar .part-who{margin-right:0}
+/* 左の一覧：段階の札は切らずに出す（名前の方を詰める） */
+#folders li .who{flex:none;max-width:none}
+#folders li .nm{min-width:0}

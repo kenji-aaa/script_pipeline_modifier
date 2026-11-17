@@ -35,6 +35,8 @@ function toast(msg) { alert(msg); }
 // 費用のかかる作業の確認。ブラウザの confirm の代わりに、何をするか・いくらかかるかを大きく出す。
 // o：{service, title, usd, yen, rows: [[見出し, 中身]], note, ok, safeDefault}。戻り値：やるなら true
 const YEN_PER_USD = 150;
+// 費用は円で出す（ドルは費用の詳しい画面だけ）
+const JPY = (u) => { const y = Number(u || 0) * YEN_PER_USD; return y < 1 ? "1円未満" : `約${Math.round(y).toLocaleString("ja-JP")}円`; };
 function ask(o) {
   return new Promise((resolve) => {
     const yen = !IS_ADMIN() ? null : o.yen ?? (o.usd != null ? o.usd * YEN_PER_USD : null);
@@ -44,20 +46,21 @@ function ask(o) {
     el.className = "ask";
     el.innerHTML = `<div class="ask-box" role="dialog" aria-modal="true">
       <div class="ask-top">${o.service ? `<span class="ask-svc">${esc(o.service)}</span>` : ""}<h3 class="ask-title">${esc(o.title)}</h3></div>
-      ${yen == null ? "" : `<div class="ask-cost ${yen ? "" : "free"}"><b>${yen ? yenText : "費用なし"}</b>${o.usd ? `<span>（$${o.usd < 0.01 ? o.usd.toFixed(3) : o.usd.toFixed(2)}）</span>` : ""}</div>`}
+      ${yen == null ? "" : `<div class="ask-cost ${yen ? "" : "free"}"><b>${yen ? yenText : "費用なし"}</b></div>`}
       ${(o.rows || []).length ? `<dl class="ask-rows">${o.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
       ${o.note ? `<div class="ask-note">${esc(o.note)}</div>` : ""}
-      <div class="ask-btns"><button class="ghost" data-ask="0">やめる</button><button data-ask="1">${esc(o.ok || "実行する")}${yen ? `（${yenText}）` : ""}</button></div>
+      <div class="ask-btns"><button class="ghost" data-ask="0">やめる</button>${o.alt ? `<button class="ghost" data-ask="2">${esc(o.alt)}</button>` : ""}<button data-ask="1">${esc(o.ok || "実行する")}${yen ? `（${yenText}）` : ""}</button></div>
     </div>`;
     const done = (v) => { el.remove(); document.removeEventListener("keydown", key, true); resolve(v); };
+    const val = (d) => (d === "1" ? true : d === "2" ? "alt" : false);   // 3つめのボタン（o.alt）は "alt"
     const key = (e) => {
       if (e.key === "Escape") { e.preventDefault(); done(false); }
       // Enter は、いま選ばれているボタン（Tab で「やめる」に移っていればやめる）
-      if (e.key === "Enter") { e.preventDefault(); const f = document.activeElement; done(f && f.dataset && f.dataset.ask ? f.dataset.ask === "1" : true); }
+      if (e.key === "Enter") { e.preventDefault(); const f = document.activeElement; done(f && f.dataset && f.dataset.ask ? val(f.dataset.ask) : true); }
     };
     el.addEventListener("click", (e) => {
       const b = e.target.closest("[data-ask]");
-      if (b) done(b.dataset.ask === "1");
+      if (b) done(val(b.dataset.ask));
       else if (e.target === el) done(false);
     });
     document.addEventListener("keydown", key, true);
@@ -247,7 +250,8 @@ $("bulkUnskip").onclick = () => bulkApply(false);
 function whoBadge(d) {
   if (d.owners && d.owners.length) {
     const mine = d.owners.includes(ST.user);
-    return `<span class="who ${mine ? "mine" : ""}" title="対応中：${esc(d.owners.join("・"))}">${esc(d.owners.join("・"))}</span>`;
+    const stg = { making: "作成中", editing: "編集中", review: "確認待ち" }[d.progress && d.progress.stage] || "対応中";
+    return `<span class="who ${mine ? "mine" : ""}" title="担当：${esc(d.owners.join("・"))}${mine ? "（自分）" : ""}">${stg}</span>`;
   }
   if (d.workingCount) return `<span class="who" title="担当が付いて対応中の動画">対応中 ${d.workingCount}</span>`;
   return "";
@@ -256,7 +260,7 @@ function whoBadge(d) {
 function progBar(d) {
   if (!d.progress || d.done) return "";
   const s = d.progress.steps, n = s.filter((x) => x[1]).length;
-  return `<span class="prog" title="${s.map(([k, ok]) => `${k}${ok ? "✓" : "—"}`).join("　")}"><i style="width:${n / s.length * 100}%"></i></span>`;
+  return `<span class="prog" title="進み具合 ${n}/${s.length}：${s.map(([k, ok]) => `${k}${ok ? "✓" : "—"}`).join("　")}"><i style="width:${n / s.length * 100}%"></i></span>`;
 }
 function treeRows(dirs, depth) {
   if (HIDE_SKIP) { SKIP_HIDDEN += dirs.filter((d) => d.skip).length; dirs = dirs.filter((d) => !d.skip); }
@@ -466,7 +470,7 @@ function renderDone() {
   $("flowBar").innerHTML = `${p.skip ? `<span class="stage skip">対応不要</span>` : stageChip(st.stage)}${st.editor ? `<span>担当：${esc(st.editor)}</span>` : ""}
     <span class="spacer"></span>${play}${kit}${acts}
     ${lastReject ? `<div class="flow-hist" style="color:#b26a00">差し戻し（${esc(lastReject.by)}さん）：「${esc(lastReject.comment)}」</div>` : ""}
-    ${vers || hist ? `<details class="flow-hist"><summary>納品の版 ${st.versions.length} ・やりとり ${st.history.length}</summary>
+    ${st.versions.length ? `<details class="flow-hist"><summary>納品の版 ${st.versions.length} ・やりとり ${st.history.length}</summary>
       ${vers ? `<ul>${vers}</ul>` : ""}${hist ? `<ul>${hist}</ul>` : ""}</details>` : ""}`;
 }
 async function flowAction(act, extra) {
@@ -572,6 +576,7 @@ $("btnOverview").onclick = async () => {
     const rows = r.rows.filter((x) => OV_FILTER === "skip" ? x.skip : OV_FILTER === "working" ? working(x)
       : OV_FILTER === "mine" ? working(x) && x.owners.includes(ST.user) : (!x.skip && (!OV_FILTER || x.stage === OV_FILTER)));
     const cnt = (st) => r.rows.filter((x) => !x.skip && x.stage === st).length;
+    const hasV = r.rows.some((x) => x.versions);
     $("modalBody").innerHTML = `<div class="ov-filter">
         <button class="ghost small ${OV_FILTER ? "" : "on"}" data-ovf="">すべて ${r.rows.filter((x) => !x.skip).length}</button>
         ${Object.entries(r.stages).map(([k, v]) => `<button class="ghost small ${OV_FILTER === k ? "on" : ""}" data-ovf="${k}">${esc(v)} ${cnt(k)}</button>`).join("")}
@@ -579,12 +584,12 @@ $("btnOverview").onclick = async () => {
         <button class="ghost small ${OV_FILTER === "mine" ? "on" : ""}" data-ovf="mine">自分の担当 ${r.rows.filter((x) => working(x) && x.owners.includes(ST.user)).length}</button>
         <button class="ghost small ${OV_FILTER === "skip" ? "on" : ""}" data-ovf="skip">対応不要 ${r.rows.filter((x) => x.skip).length}</button>
       </div>
-      <table class="ov-table"><thead><tr><th>動画</th><th>段階</th><th>担当</th><th>版</th><th>更新</th>${C("<th>費用</th>")}</tr></thead><tbody>
+      <table class="ov-table"><thead><tr><th>動画</th><th>段階</th><th>担当</th>${hasV ? "<th>版</th>" : ""}<th>更新</th>${C("<th>費用</th>")}</tr></thead><tbody>
       ${rows.map((x) => `<tr data-dir="${esc(x.dir)}" data-name="${esc(x.name)}"><td>${x.latestMp4 ?
           `<button class="ghost small" data-play="${esc(x.latestMp4)}" data-vlabel="v${x.versions}" title="最新の納品を再生" style="float:right">▶</button>` : ""}<b>${esc(x.name)}</b>${x.title ? `<br><span class="note">${esc(x.title)}</span>` : ""}
           ${x.folder ? `<br><span class="note">${esc(x.folder)}</span>` : ""}${x.lastComment ? `<br><span class="note">「${esc(x.lastComment)}」</span>` : ""}</td>
-        <td>${x.skip ? `<span class="stage skip">対応不要</span>` : stageChip(x.stage)}</td><td>${esc((x.owners && x.owners.length ? x.owners : [x.editor].filter(Boolean)).join("・"))}</td><td class="ov-num">${x.versions || ""}</td>
-        <td class="ov-num">${esc(x.updated)}</td>${C(`<td class="ov-num">${x.usd ? "$" + x.usd.toFixed(3) : ""}</td>`)}</tr>`).join("") ||
+        <td>${x.skip ? `<span class="stage skip">対応不要</span>` : stageChip(x.stage)}</td><td>${esc((x.owners && x.owners.length ? x.owners : [x.editor].filter(Boolean)).join("・"))}</td>${hasV ? `<td class="ov-num">${x.versions || ""}</td>` : ""}
+        <td class="ov-num">${esc(x.updated)}</td>${C(`<td class="ov-num">${x.usd ? JPY(x.usd) : ""}</td>`)}</tr>`).join("") ||
         `<tr><td colspan="6" class="note">ありません</td></tr>`}</tbody></table>`;
   };
   modal("動画の一覧", "", true);
@@ -704,10 +709,20 @@ applySimple();
 
 // 上の欄をたたむ（作業の画面を広くする）。ブラウザに覚える
 let FOLDED = false;
+const NARROW = matchMedia("(max-width:1180px)");
+// html2video・SkitScope のタブ、狭い画面、上の欄をたたんだときは、右の欄を出さずにタブの下の1行にする
+function placeSide() {
+  if (!$("projectView") || !$("partBar")) return;
+  const noSide = TAB === "3" || TAB === "4" || FOLDED || NARROW.matches;
+  $("projectView").classList.toggle("no-side", noSide);
+  (noSide ? $("toolLine") : $("partCard")).appendChild($("partBar"));
+}
+NARROW.addEventListener("change", placeSide);
 try { FOLDED = localStorage.getItem("studio.folded") === "1"; } catch (e) {}
 function applyFold() {
   $("projectView").classList.toggle("folded", FOLDED);
-  $("btnFold").textContent = FOLDED ? "▼ ひらく" : "▲ たたむ";
+  $("btnFold").textContent = FOLDED ? "▼ ひらく" : "▲";
+  placeSide();
   $("foldName").textContent = PROJ ? PROJ.name : "";
 }
 $("btnFold").onclick = () => {
@@ -776,9 +791,7 @@ function showTab(t) {
   TAB = String(t);
   document.querySelectorAll("#tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === TAB));
   document.querySelectorAll("#projectView .pane").forEach((p) => { p.hidden = p.dataset.pane !== TAB; });
-  const toolTab = TAB === "3" || TAB === "4";
-  $("projectView").classList.toggle("no-side", toolTab);
-  (toolTab ? $("toolLine") : $("partCard")).appendChild($("partBar"));
+  placeSide();
   // html2video・SkitScope でも、ほかの工程と同じ並び（広く使いたいときは「⛶ 広げる」）
   setFull(null);
   renderCarry();
@@ -799,18 +812,22 @@ function renderParts() {
     const x = P[k], el = $("tp-" + k);
     if (!el || !x) continue;
     el.className = "tpart" + (x.stale ? " stale" : x.confirmed ? " ok" : "");
-    el.textContent = (x.stale ? "⚠ " : x.confirmed ? "✓ " : "") + (x.owner || "");
+    el.textContent = (x.stale ? "⚠ " : x.confirmed ? "✓ " : "") + (x.owner && x.owner !== me ? x.owner : "");
     el.title = x.stale ? "確定のあとに変更あり" : x.confirmed ? `確定：${x.confirmed.by}さん ${x.confirmed.at}` : x.owner ? `担当：${x.owner}さん` : "担当なし";
   }
   const k = TAB_PART[TAB], x = P[k];
   if (!x) { $("partBar").hidden = true; return; }
   $("partBar").hidden = false;
   const mine = x.owner === me, can = admin || !x.owner || mine;
-  const assign = admin && ST.memberNames ? `<select id="partAssign" title="担当を決める（管理者）"><option value="">担当を決める…</option>${
-    ST.memberNames.map((n) => `<option ${n === x.owner ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="__none">（担当なし）</option></select>` : "";
-  const ownerHtml = `<span>${esc(x.label)}の担当：<b>${x.owner ? esc(x.owner) + "さん" : "なし"}</b></span>` +
-    (!x.owner || (admin && !mine) ? `<button class="ghost small" data-part="take">担当になる</button>` : "") +
-    (x.owner && (mine || admin) ? `<button class="ghost small" data-part="release">担当を外す</button>` : "") + assign;
+  // 担当を変える操作は「変える ▾」の中へ。担当がいないときだけ「担当になる」をそのまま出す
+  const items = (x.owner && admin && !mine ? `<button class="menu-item" data-part="take">自分が担当になる</button>` : "") +
+    (x.owner && (mine || admin) ? `<button class="menu-item" data-part="release">担当を外す</button>` : "") +
+    (admin && ST.memberNames ? `<div class="menu-note">担当を決める（管理者）</div>` +
+      ST.memberNames.filter((n) => n !== x.owner).map((n) => `<button class="menu-item" data-part="assign" data-name="${esc(n)}">${esc(n)}さん</button>`).join("") +
+      (x.owner ? `<button class="menu-item" data-part="assign" data-name="">（担当なし）</button>` : "") : "");
+  const ownerHtml = `<span class="part-who">担当：<b>${x.owner ? esc(x.owner) + "さん" : "なし"}</b></span>` +
+    (!x.owner ? `<button class="ghost small" data-part="take">担当になる</button>` : "") +
+    (items ? `<span class="menu"><button class="ghost small menu-btn">変える ▾</button><span class="menu-list" role="menu">${items}</span></span>` : "");
   let conf = "";
   if (x.stale) conf = `<span class="stale">⚠ 確定のあとに変更がありました</span><span class="note">（確定：${esc(x.confirmed.by)}さん ${esc(shortDate(x.confirmed.at))}）</span>` +
     (can ? `<button class="small" data-part="confirm">もう一度確定する</button><button class="ghost small" data-part="unconfirm">確定を取り消す</button>` : "");
@@ -819,10 +836,6 @@ function renderParts() {
   else conf = can ? `<button class="small" data-part="confirm" ${x.hasFiles ? "" : "disabled title='まだファイルがありません'"}>この工程を確定する</button>` :
     `<span class="note">未確定</span>`;
   $("partBar").innerHTML = `${ownerHtml}<span class="spacer"></span>${conf}`;
-  if ($("partAssign")) $("partAssign").onchange = () => {
-    const v = $("partAssign").value;
-    if (v) partAction("assign", { name: v === "__none" ? "" : v });
-  };
 }
 async function partAction(action, extra) {
   try {
@@ -833,7 +846,7 @@ async function partAction(action, extra) {
 }
 $("partBar").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-part]");
-  if (b) partAction(b.dataset.part);
+  if (b) partAction(b.dataset.part, b.dataset.name != null ? { name: b.dataset.name } : undefined);
 });
 
 // ---- 右の欄：次にやること・この動画の状態・素材の新しさ ----
@@ -1130,7 +1143,7 @@ function renderFinish() {
     : t.telop ? `<span class="okline">✓ ${esc(baseName(t.telop))}</span>`
     : `<span class="meta">まだありません</span>`;
   $("btnTelop").hidden = !t;
-  if (t) $("btnTelop").textContent = (t.telop ? "テロップを作り直す" : "テロップを作る") + C(`（Whisper 約$${t.telopCost}）`);
+  if (t) $("btnTelop").textContent = (t.telop ? "テロップを作り直す" : "テロップを作る") + C(`（${JPY(t.telopCost)}）`);
   const mats = [...PROJ.materials].sort((a, b) => b.mtime - a.mtime)       // 新しいものから
     .map((m) => [m.path, `${m.name}（${m.duration ? Math.round(m.duration) + "秒" : "長さ不明"}・${when(m.mtime)} 更新）`]);
   opt($("finSlides"), [["", "（選んでください）"], ...mats]);
@@ -1408,7 +1421,7 @@ function renderImagePick() {
     if (!none && sl.length) {
       const rec = (hasTitle ? 1 : 0) + Math.ceil(content * 0.5);
       const cur = Number($("numMax").value) || 0;
-      $("imgCount").innerHTML = `推奨 <b>${rec}</b>枚（本文 ${content}枚の半分＋タイトル${C(`・約$${(rec * ST.imageCost).toFixed(2)}`)}）
+      $("imgCount").innerHTML = `推奨 <b>${rec}</b>枚（本文 ${content}枚の半分＋タイトル${C(`・${JPY(rec * ST.imageCost)}`)}）
         ${cur !== rec ? `<button class="ghost small" id="btnImgRec">推奨にする</button>` : ""}`;
       if ($("btnImgRec")) $("btnImgRec").onclick = () => { $("numMax").value = rec; $("numMax").dispatchEvent(new Event("change")); renderImagePick(); };
     }
@@ -1439,7 +1452,7 @@ function renderImagePick() {
   }).join("") || `<p class="note" style="padding:8px 12px">台本のスライド構成を読めませんでした。</p>`;
   const nImg = none ? 0 : [...chosen].filter((n) => !vids.has(n)).length, nVid = none ? 0 : vids.size, nDg = dgs.size;
   const usd = nImg * ST.imageCost + nVid * (ST.imageCost + ST.videoCost);
-  $("imgCount").textContent = `画像 ${nImg}枚・動画 ${nVid}本・図解 ${nDg}枚` + C(`（約$${usd.toFixed(2)}${nVid ? `／動画は1本 約$${ST.videoCost.toFixed(2)}` : ""}）`)
+  $("imgCount").textContent = `画像 ${nImg}枚・動画 ${nVid}本・図解 ${nDg}枚` + C(`（${JPY(usd)}${nVid ? `／動画は1本 ${JPY(ST.videoCost)}` : ""}）`)
     + (vp && vp.stale ? "　※AIの判定のあとで台本が変わりました" : "");
 }
 $("numMax").addEventListener("input", () => renderImagePick());     // 推奨と違うときだけ「推奨にする」を出す
@@ -1589,9 +1602,8 @@ async function refreshCosts() {
   if (!IS_ADMIN()) return;
   try {
     COSTS = await api(`/api/costs?dir=${encodeURIComponent(PROJ ? PROJ.dir : "")}`);
-    $("btnCostMonth").textContent = `今月 ${usd(COSTS.month)}` + (COSTS.monthTts ? `＋音声 ${usd(COSTS.monthTts)}` : "");
-    $("btnCostProj").textContent = `この動画 ${usd(COSTS.project ? COSTS.project.total : 0)}` +
-      (COSTS.project && COSTS.project.tts ? `＋音声 ${usd(COSTS.project.tts)}` : "");
+    $("btnCostMonth").textContent = `今月の費用 ${JPY(COSTS.month + (COSTS.monthTts || 0))}`;
+    $("btnCostProj").textContent = `この動画の費用 ${JPY((COSTS.project ? COSTS.project.total : 0) + (COSTS.project && COSTS.project.tts || 0))}`;
   } catch (e) { /* 集計できなくても作業には影響しない */ }
 }
 function showCosts(focusProject) {
@@ -1866,7 +1878,8 @@ async function loadTts() {
   const done = TTS.items.filter((x) => x.done).length, all = TTS.items.filter((x) => x.kind !== "silent").length;
   const rcStale = Object.values(TTS.readCheck || {}).filter((r) => r.stale).length;
   $("ttsCost").innerHTML = (TTS.todoChars
-    ? `<b class="warn">まだ・台本や読みが変わったスライド ${TTS.items.filter((x) => x.kind !== "silent" && !x.done).length}枚</b>（${TTS.todoChars}文字${ST.tts.engine === "voicevox" ? "・VOICEVOX なので無料" : C(`・約$${TTS.todoCost}`)}）`
+    ? `<b class="warn">${[TTS.items.filter((x) => x.changed).length && `作り直すスライド ${TTS.items.filter((x) => x.changed).length}枚`,
+                          TTS.items.filter((x) => x.kind !== "silent" && !x.audio).length && `まだ無いスライド ${TTS.items.filter((x) => x.kind !== "silent" && !x.audio).length}枚`].filter(Boolean).join("・")}</b>（${TTS.todoChars}文字${ST.tts.engine === "voicevox" ? "・無料" : C(`・${JPY(TTS.todoCost)}`)}）`
     : `<b class="ok">✓ 全部の音声ができています</b>（${done}/${all}枚）`)
     + (rcStale ? `<span class="sep">／</span>読みのチェックが前の音声のもの：${rcStale}枚` : "");
   mark("mv", done === all && all ? "ok" : done ? "warn" : "", done === all && all ? "✓" : done ? `${done}/${all}` : "");
@@ -2074,7 +2087,26 @@ $("ttsImport").onclick = async () => {
 };
 async function runTts(only) {
   await saveTtsSettings(true);
-  const pick = only || null;
+  let pick = only || null;
+  // 1本の動画の中で声が混ざらないように：ほかのスライドが別の音声エンジンの声なら、作る前に聞く
+  const speak = TTS.items.filter((x) => x.kind !== "silent");
+  const target = new Set(pick || speak.filter((x) => !x.done).map((x) => x.n));
+  const others = speak.filter((x) => x.audio && x.engineChanged && !target.has(x.n));
+  if (target.size && others.length) {
+    const nm = (e) => (e === "voicevox" ? "VOICEVOX" : "MiniMax");
+    const cur = nm(ST.tts.engine), old = nm(others[0].engine);
+    const r = await ask({ title: "1本の動画の中で声が混ざります", safeDefault: true,
+      note: `スライド${others.map((x) => x.n).join("・")}は ${old} の声です。このまま作ると、スライド${[...target].join("・")}だけ ${cur} の声になり、動画の途中で声が変わります。`,
+      ok: `全部 ${cur} で作り直す`, alt: `${old} の声で作る` });
+    if (!r) return;
+    if (r === "alt") {
+      const radio = document.querySelector(`input[name="ttsEngine"][value="${others[0].engine}"]`);
+      radio.checked = true;
+      radio.dispatchEvent(new Event("change", { bubbles: true }));
+      await saveTtsSettings(true);
+      toast(`声の設定を ${old} に戻しました。`);
+    } else pick = speak.map((x) => x.n);
+  }
   const chars = pick ? TTS.items.filter((x) => pick.includes(x.n)).reduce((t, x) => t + x.chars, 0) : TTS.todoChars;
   if (!chars) return toast("作る音声はありません（全部できています）。動画用の書き出しだけなら「動画用に書き出し直す」を押してください。");
   const vv = ST.tts.engine === "voicevox";
@@ -2083,7 +2115,7 @@ async function runTts(only) {
   const usd = vv ? 0 : chars * (ST.ttsPrice[ST.tts.model] || 100) / 1e6;
   const n = pick ? pick.length : TTS.items.filter((x) => x.kind !== "silent" && !x.done).length;
   if (!await ask({ service: vv ? "VOICEVOX" : "MiniMax", title: "ナレーションの音声を作ります", usd,
-                   rows: [["作るスライド", pick ? `スライド${pick.join("・")}` : `まだ・台本が変わったスライド ${n}枚`],
+                   rows: [["作るスライド", pick ? (pick.length === speak.length ? `全部（${pick.length}枚）` : `スライド${pick.join("・")}`) : `作り直す・まだ無いスライド ${n}枚`],
                           ["文字数", `${chars.toLocaleString("ja-JP")}文字`], ["声", vv ? `VOICEVOX：${vvLabel(ST.tts.vvVoice)}${local ? "（このPCの VOICEVOX で作ります）" : ""}` : `${ST.tts.model}`]],
                    note: ST.tts.autoReadCheck !== false ? `生成後に、作った音声の読みも自動で確認します（Gemini${C("・確認にも少額の費用がかかります")}）。` : "",
                    ok: "音声を作る" })) return;
@@ -2372,7 +2404,7 @@ function partialDialog(sd) {
     const p = plan();
     const reimg = p.recompose.filter((n) => p.imgs.includes(n)).length;      // 組み直したスライドの画像は作り直す
     const usd = reimg * ST.imageCost + p.newVid.length * ST.videoCost;
-    $("pmCost").textContent = p.changed ? `組み直し ${p.recompose.length}枚・新しい画像 ${reimg}枚・新しい動画 ${p.newVid.length}本${C(`（約$${usd.toFixed(2)}）`)}` : "変更はありません";
+    $("pmCost").textContent = p.changed ? `組み直し ${p.recompose.length}枚・新しい画像 ${reimg}枚・新しい動画 ${p.newVid.length}本${C(`（${JPY(usd)}）`)}` : "変更はありません";
   };
   document.querySelectorAll("select[data-pm], input[data-pr]").forEach((el) => el.addEventListener("change", update));
   update();
@@ -2530,7 +2562,7 @@ async function applyImages() {      // 差し替えた画像でスライドの H
 }
 function addVideosDialog(sd) {
   modal(`動画を足す：${sd.name}`, `
-    <p class="note">画像のある本文スライドに、その画像を1コマ目にした8秒の動画を足します（Google Veo${C(`・1本 約$${ST.videoCost.toFixed(2)}`)}・数分）。
+    <p class="note">画像のある本文スライドに、その画像を1コマ目にした8秒の動画を足します（Google Veo${C(`・1本 ${JPY(ST.videoCost)}`)}・数分）。
       台本と画像は作り直しません。「動画あり」のスライドを選ぶと、画像はそのままで動画だけ作り直します。<br>
       動きの欄を空にすると、そのスライドの台本（前後も参考に）から動きを書き直します。</p>
     <div class="row" style="margin:6px 0"><button class="ghost small" id="avClear">選んだスライドの動きを空にする（台本から書き直す）</button></div>
@@ -2543,7 +2575,7 @@ function addVideosDialog(sd) {
     <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="note" id="avCost"></span><button id="avRun">動画を作る</button></div>`, true);
   const update = () => {
     const n = document.querySelectorAll("input[data-av]:checked").length;
-    $("avCost").textContent = `${n}本` + C(`・約$${(n * ST.videoCost).toFixed(2)}`);
+    $("avCost").textContent = `${n}本` + C(`・${JPY(n * ST.videoCost)}`);
   };
   document.querySelectorAll("input[data-av]").forEach((cb) => cb.addEventListener("change", update));
   update();
@@ -2807,7 +2839,7 @@ function showReview(j) {
 }
 function showVideoReview(j) {
   const items = j.review.items;
-  const html = `<p class="note">動画を再生して確かめてください。気になる動画は、動きの説明を書き換えて「作り直す」（${C(`1本 約$${ST.videoCost.toFixed(2)}・`)}数分）、
+  const html = `<p class="note">動画を再生して確かめてください。気になる動画は、動きの説明を書き換えて「作り直す」（${C(`1本 ${JPY(ST.videoCost)}・`)}数分）、
     または「画像のままにする」を選び、最後に「この内容で続ける」を押してください。</p>
     <div class="review-grid">${items.map((it) => `
       <div class="review-item">
