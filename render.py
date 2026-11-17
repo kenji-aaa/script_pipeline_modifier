@@ -455,6 +455,10 @@ body:not(.dyn) .lay-bleed .panel,body:not(.dyn) .lay-full .panel,.dyn .lay-full 
 body:not(.dyn) .lay-bleed .panel h1,body:not(.dyn) .lay-full .panel h1{color:var(--ink);font-size:76px}
 body:not(.dyn) .lay-bleed .panel h1.tight,body:not(.dyn) .lay-full .panel h1.tight{font-size:66px}
 body:not(.dyn) .lay-bleed .panel .subtitle,body:not(.dyn) .lay-full .panel .subtitle{color:var(--muted)}
+/* タイトルのパネルは画面の真ん中に、文字も真ん中ぞろえ */
+.lay-bleed.title-page .frame,.lay-full.title-page .frame{justify-content:center;top:0;bottom:0;left:120px;right:120px}   /* 画面のちょうど真ん中（テロップの空きに関係なく） */
+body:not(.dyn) .lay-bleed .panel,body:not(.dyn) .lay-full .panel,.dyn .lay-full .panel{align-self:center;text-align:center}
+.lay-bleed .panel .accent-bar,.lay-full .panel .accent-bar{margin-left:auto;margin-right:auto}
 /* 画面全体：本文はイラストの上の白いパネルに（左に寄せ、右はイラストを見せる） */
 .full-bg .frame{left:72px;right:auto;width:1040px;top:52px;z-index:1;padding:34px 46px;
   background:#fff;border-radius:36px;box-shadow:0 18px 40px rgba(0,0,0,.16)}
@@ -465,7 +469,7 @@ body.pop .lay-bleed .panel .subtitle,body.pop .lay-full .panel .subtitle{color:#
 
 
 CREDIT_CSS = """
-.slide-credit{position:absolute;right:64px;top:58px;z-index:4;margin:0;font-size:24px;font-weight:600;line-height:1.4;
+.slide-credit{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);z-index:4;margin:0;font-size:24px;font-weight:600;line-height:1.4;
   color:var(--ink);background:rgba(255,255,255,.96);padding:5px 20px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.18)}
 .pop .slide-credit{font-weight:500}
 """
@@ -475,6 +479,7 @@ TELOP_CSS = """
 /* テロップ用セーフエリア：画面下部を空ける（本文の下端 Y=850px） */
 .frame{bottom:230px}
 .page-no{bottom:206px}
+.slide-credit{bottom:244px}    /* 表紙のクレジットもテロップに重ならない高さに */
 """
 
 ARROW_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" '
