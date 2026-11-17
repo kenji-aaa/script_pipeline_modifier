@@ -348,6 +348,39 @@ POP_CSS = """
 .pop .chapter-no.word{font-size:52px}
 /* 対話 */
 .pop .speaker{border:4px solid var(--accent2);box-shadow:none}
+/* 多色：カード・番号・数字・章扉を、青・ピンク・緑・オレンジで順に塗り分ける（黄色は面だけ。文字には使わない） */
+.pop .cards .card:nth-child(4n+2),.pop .flow .card:nth-child(8n+3),.pop .points .card:nth-child(4n+2){border-color:var(--pop4)}
+.pop .cards .card:nth-child(4n+3),.pop .flow .card:nth-child(8n+5),.pop .points .card:nth-child(4n+3){border-color:var(--pop5)}
+.pop .cards .card:nth-child(4n+4),.pop .flow .card:nth-child(8n+7),.pop .points .card:nth-child(4n+4){border-color:var(--accent)}
+.pop .cards .card:nth-child(4n+2) h3,.pop .flow .card:nth-child(8n+3) h3,.pop .points .card:nth-child(4n+2) h3{color:var(--pop4)}
+.pop .cards .card:nth-child(4n+3) h3,.pop .flow .card:nth-child(8n+5) h3,.pop .points .card:nth-child(4n+3) h3{color:var(--pop5)}
+.pop .cards .card:nth-child(4n+4) h3,.pop .flow .card:nth-child(8n+7) h3,.pop .points .card:nth-child(4n+4) h3{color:var(--accent)}
+.pop .cards .card:nth-child(4n+2) .icon,.pop .flow .card:nth-child(8n+3) .icon{background:var(--pop4)}
+.pop .cards .card:nth-child(4n+3) .icon,.pop .flow .card:nth-child(8n+5) .icon{background:var(--pop5)}
+.pop .cards .card:nth-child(4n+4) .icon,.pop .flow .card:nth-child(8n+7) .icon{background:var(--accent)}
+.pop .flow .card:nth-child(8n+3) .step-no{background:var(--pop4)}
+.pop .flow .card:nth-child(8n+5) .step-no{background:var(--pop5)}
+.pop .flow .card:nth-child(8n+1) .step-no{background:var(--accent2)}
+.pop .points .card:nth-child(4n+1) .point-no{background:var(--pop3);color:var(--ink)}
+.pop .points .card:nth-child(4n+2) .point-no{background:var(--pop4)}
+.pop .points .card:nth-child(4n+3) .point-no{background:var(--pop5)}
+.pop .stat:nth-child(3){background:var(--pop5);border-color:var(--pop5)}
+.pop .stat:nth-child(4){background:var(--pop4);border-color:var(--pop4)}
+.pop .connector.vs{background:var(--pop3);color:var(--ink)}
+.pop .pair .card:last-child{border-color:var(--pop4)}.pop .pair .card:last-child h3{color:var(--pop4)}
+.pop .speaker:nth-child(2n) .icon{background:var(--pop4)}
+.pop .slide-img{box-shadow:18px 18px 0 var(--pop3)}
+.pop .title-page .slide-img{box-shadow:18px 18px 0 var(--pop3)}
+/* 章扉：章ごとに地の色を変え、番号は黄色のギザギザ */
+.pop .section-page.ch2{background:var(--pop5)}
+.pop .section-page.ch3{background:var(--pop4)}
+.pop .section-page.ch0{background:var(--accent)}
+.pop .chapter-no{background:var(--pop3);color:var(--ink)}
+.pop .section-page .page-no,.pop .title-page .page-no{color:#fff}
+.pop .section-page.ch0 .chapter-label{color:var(--accent)}
+/* タイトル：黄色とピンクの丸の飾り */
+.pop .title-page:not(.has-image) .page-no::before{content:"";position:absolute;right:-30px;bottom:430px;width:120px;height:120px;border-radius:50%;background:var(--pop3)}
+.pop .title-page:not(.has-image) .page-no::after{content:"";position:absolute;right:120px;bottom:520px;width:56px;height:56px;border-radius:50%;background:var(--pop4)}
 /* 動き：ポンと弾んで出る */
 .pop .page.active [data-anim="scale-in"],.pop .page.active [data-anim="emphasize"]{animation-name:popIn;animation-duration:.6s;animation-timing-function:ease-out}
 @keyframes popIn{0%{opacity:0;transform:scale(.6)}65%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
@@ -783,6 +816,8 @@ def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side=
 
     page_cls = {"title": "title-page", "chapter": "section-page", "dialogue": "dialogue-page"}.get(
         t, "content-page")
+    if t == "chapter":            # 章ごとに色を変えるテーマ（ポップ）のための印
+        page_cls += f" ch{int(sl.get('chapterNo') or 0) % 4}"
     dyn = style == "dynamic"
     if _img(sl):
         page_cls += " has-image"
