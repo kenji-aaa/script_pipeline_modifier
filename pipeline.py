@@ -523,6 +523,140 @@ def run_pipeline_faithful(infile, conn, log=print):
     return final
 
 
+# ---- 拡張モード：原稿の中身（意味と話の組み立て）は変えずに、説明を足して膨らませる ----------------
+# 10 で膨らませ、11 で原稿の要点と照合（抜け・順番・意味の違い・新しい主張。あれば1回だけやり直させる）。
+# そのあと 07（対話化）に、要るときだけ対話の場面を「足させる」（ナレーションのスライドは置き換えない）。
+# 対話の場面は、あとから「対話を外す」で取り除ける（外すと、膨らませたナレーションだけの台本に戻る）。
+
+EXPAND_PROMPT = "10_expand.txt"
+EXPAND_CHECK_PROMPT = "11_expand_check.txt"
+
+
+def _parse_json(text):
+    import json
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(0))
+    except ValueError:
+        return None
+
+
+def expand_check(conn, source, script, log=print):
+    """原稿と膨らませた台本を照合する。戻り値：{"missing": [...], "order": [...], "changed": [...], "added": [...]}（問題なしなら全部空）"""
+    user = f"【原稿】\n{source}\n\n━━━━━━━━━━━━━━━━━━\n【台本】\n{_body_text(script)}"
+    r = _parse_json(call_llm(conn_for("06", conn), load_prompt(EXPAND_CHECK_PROMPT), user, temperature=0.1, log=log))
+    if r is None:
+        log("    ⚠ 原稿との照合の返事が読めませんでした（照合はとばします）")
+        return {"missing": [], "order": [], "changed": [], "added": [], "unchecked": True}
+    return {k: [str(x) for x in (r.get(k) or []) if str(x).strip()] for k in ("points", "missing", "order", "changed", "added")}
+
+
+EXPAND_ISSUE_LABELS = (("missing", "原稿の要点が抜けている"), ("order", "順番が原稿と違う"),
+                       ("changed", "意味が原稿と違う"), ("added", "原稿に無い主張を足している"))
+
+
+def expand_issues(chk):
+    return [f"{label}：{x}" for key, label in EXPAND_ISSUE_LABELS for x in chk.get(key, [])]
+
+
+def add_dialogue_slide(before, after, log=print):
+    """07 の結果で [対話] に置き換わったスライドを、置き換えずに「そのスライドのすぐ後ろに足す」形にする。
+    戻り値：(台本, 足した対話のスライド番号 or None)"""
+    kept = keep_dialogue_only(before, after, log)
+    order_b, blocks_b = split_slides(before)
+    order_k, blocks_k = split_slides(kept)
+    dlg = [n for n in order_k if "[対話]" in blocks_k[n] and "[対話]" not in blocks_b.get(n, "")]
+    if not dlg:
+        return before, None
+    n = dlg[0]
+    body = blocks_k[n].split("\n", 1)[1] if "\n" in blocks_k[n] else ""
+    out = []
+    for m in order_b:
+        out.append(blocks_b[m])
+        if m == n:
+            out.append(f"スライド{m}\n{body.strip()}")       # 番号はあとで振り直す
+    text, _ = renumber_slides("\n\n".join(out))
+    return text + "\n", order_b.index(n) + 2
+
+
+def drop_dialogue(script):
+    """台本から対話の場面（[対話] のスライド）を取り除き、番号を振り直す。戻り値：(台本, 外した枚数)"""
+    order, blocks = split_slides(script.replace("\r\n", "\n"))
+    keep = [blocks[n] for n in order if "[対話]" not in [l.strip() for l in blocks[n].split("\n")[1:3]]]
+    dropped = len(order) - len(keep)
+    if not dropped:
+        return script, 0
+    text, _ = renumber_slides("\n\n".join(keep))
+    return text + "\n", dropped
+
+
+def run_pipeline_expand(infile, conn, log=print):
+    """拡張モード：原稿の中身（意味と話の組み立て）を変えずに膨らませ、要るときだけ対話の場面を足して完成台本にする。"""
+    infile = resolve_input(infile)
+    import costs
+    costs.set_project_if_empty(infile)
+    workdir = infile.parent / f"{infile.stem}_途中経過"
+    workdir.mkdir(parents=True, exist_ok=True)
+    source = read_input(infile)
+    log(f"入力: {infile.name}  ({len(source)}文字)  接続: {conn.describe()}")
+    log("[拡張モード] 原稿の意味と話の組み立てはそのままに、説明を足して膨らませます")
+    system = load_prompt(EXPAND_PROMPT)
+    user = source
+    issues = []
+    for attempt in (1, 2):
+        c = conn_for("01", conn)
+        log(f"[10] {EXPAND_PROMPT} 実行中 …（{c.model}）" + ("・やり直し" if attempt == 2 else ""))
+        text = sanitize(call_llm(c, system, user, log=log))
+        (workdir / f"10_拡張{'' if attempt == 1 else '_2回目'}.txt").write_text(text, encoding="utf-8")
+        if not split_slides(text)[0]:
+            raise PipelineError("スライドに区切れませんでした（AI の返事に「スライドN」がありません）。もう一度やってください。")
+        n_src, n_out = len(_plain(source)), len(_plain(_body_text(text)))
+        log(f"    本文 {n_out}文字（原稿 {n_src}文字の {n_out / max(1, n_src):.1f}倍）")
+        log("[11] 原稿と照合しています …（要点の抜け・順番・意味の違い・新しい主張）")
+        chk = expand_check(conn, source, text, log)
+        issues = expand_issues(chk)
+        short = n_src < 2000 and n_out < n_src * 1.35        # 膨らみが足りない（言い直しだけになっている）
+        if short and attempt == 1:
+            issues.append(f"膨らみが足りない：本文が原稿の {n_out / max(1, n_src):.1f}倍。各スライドに「なぜそうなのか」の説明や、"
+                          "自分に置き換えられる一言を2〜3文ずつ足して、1.5倍以上にする")
+        if not issues:
+            log(f"    ✓ 原稿の要点（{len(chk.get('points', []))}個）が、同じ順番・同じ意味で入っています")
+            break
+        if attempt == 1:
+            log(f"    直すところが {len(issues)}か所あるので、やり直させます")
+            for x in issues[:6]:
+                log(f"      ・{x[:70]}")
+            user = (source + "\n\n━━━━━━━━━━━━━━━━━━\n【前回の台本で、原稿の中身と違ったところ（直すこと）】\n"
+                    + "".join(f"・{x}\n" for x in issues[:12])
+                    + "原稿の意味と話の順番・組み立てを守って、膨らませ直してください。")
+    (workdir / "11_拡張_原稿との照合.txt").write_text("\n".join(issues) or "違いなし", encoding="utf-8")
+    if issues:
+        log("    ⚠ 原稿の中身と違うところが残っています（台本の確認・修正で直してください）：")
+        for x in issues[:10]:
+            log(f"      ・{x[:80]}")
+    text = _tidy_title(text)
+    (workdir / "10_拡張_対話なし.txt").write_text(text, encoding="utf-8")
+
+    log("[07] 07_dialogue.txt 実行中 …（対話の場面が要るかを決め、要るときだけ足す）")
+    dial = sanitize(call_llm(conn_for("07", conn), dialogue_prompt(infile.parent, log),
+                             with_source_reference(text, f"資料名：{infile.stem}\n{source}"), log=log))
+    (workdir / "07_対話化.txt").write_text(dial, encoding="utf-8")
+    text, at = add_dialogue_slide(text, dial, log)
+    if at:
+        log(f"    → 対話の場面をスライド{at}に足しました（要らないときは、完成台本の「対話を外す」で外せます）")
+    else:
+        log("    → 対話の場面は足しませんでした（対人のやりとりの場面が無いため）")
+
+    check_stray(text, log)
+    final = infile.parent / f"{infile.stem}_{FINAL_DIR}.txt"
+    final.write_text(enforce_closing(text.strip(), log=log) + "\n", encoding="utf-8")
+    order, blocks = split_slides(text)
+    log(f"✅ 完成台本（拡張モード・{len(order)}枚）: {final}")
+    return final
+
+
 def renumber_slides(script, start=1):
     """「スライドN」の番号を start から順に振り直す。戻り値：(台本, 次の番号)"""
     n = start - 1

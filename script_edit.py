@@ -121,9 +121,24 @@ def save(path, slides):
     hist = path.parent / HISTORY_DIR
     hist.mkdir(exist_ok=True)
     backup = hist / f"{path.stem}_{datetime.datetime.now():%Y%m%d-%H%M%S}.txt"
-    backup.write_text(before, encoding="utf-8")
+    backup.write_bytes(path.read_bytes())   # そのままの形で残す（改行を変えない）
     path.write_text(text, encoding="utf-8")
     return {"saved": True, "backup": str(backup), "warnings": warnings}
+
+
+def drop_dialogue(path):
+    """完成台本から対話の場面を外す（番号は振り直す）。前の版は「台本の履歴」に残す。戻り値：{dropped, backup}"""
+    path = Path(path)
+    before = P.read_input(path)
+    text, dropped = P.drop_dialogue(before)
+    if not dropped:
+        return {"dropped": 0, "backup": None}
+    hist = path.parent / HISTORY_DIR
+    hist.mkdir(exist_ok=True)
+    backup = hist / f"{path.stem}_{datetime.datetime.now():%Y%m%d-%H%M%S}_対話を外す前.txt"
+    backup.write_bytes(path.read_bytes())   # そのままの形で残す（改行を変えない）
+    path.write_text(text, encoding="utf-8")
+    return {"dropped": dropped, "backup": str(backup)}
 
 
 def revise(slides, instruction, targets, conn, log=print):

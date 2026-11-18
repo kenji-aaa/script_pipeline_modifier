@@ -701,7 +701,7 @@ document.querySelectorAll("[data-sm]").forEach((el) => { const ph = document.cre
 // しまった設定のうち、ふだんと違うものを見出しの横に出す（しまったまま変わっていることに気づけるように）
 function smSummary() {
   const set = (id, t) => { const s = document.querySelector(`#${id} .sm-sum`); if (s) s.textContent = t ? `（${t}）` : ""; };
-  set("smScript", $("chkFaithful").checked ? "忠実モード" : "");
+  set("smScript", { faithful: "忠実モード", expand: "拡張モード" }[$("selScriptMode").value] || "");
   const eng = document.querySelector('input[name="ttsEngine"]:checked')?.value;
   set("smTts", eng === "voicevox" ? "VOICEVOX" : eng === "minimax" ? "MiniMax" : "");
   set("smSlides", [$("selTaste").value === "none" ? "画像なし" : "画像あり",
@@ -797,6 +797,19 @@ function staleAudio() {
   return { changed: au.changed, missing: au.missing,
            text: au.changed.length ? `スライド${au.changed.join("・")}の音声が、台本・読みの変更より前のままです`
                                    : `スライド${au.missing.join("・")}の音声がまだありません` };
+}
+// 完成台本から対話の場面を外す（拡張モードで足した対話が要らないとき）
+async function dropDialogue(path) {
+  const sm = (PROJ.scriptSummaries || {})[path] || {};
+  const dl = (sm.slides || []).filter((x) => x.kind === "dialogue").map((x) => `スライド${x.n}`);
+  if (!await ask({ title: "対話の場面を台本から外します", rows: [["外すスライド", dl.join("・") || "対話の場面"]],
+      note: "ナレーションのスライドはそのままです。スライドの番号は振り直します。前の台本は「台本の履歴」に残ります。音声・スライドをもう作っていたら、作り直しが要ります（右の「次にやること」が案内します）。",
+      ok: "外す" })) return;
+  try {
+    const r = await api("/api/scriptDropDialogue", { path });
+    toast(r.dropped ? `対話の場面を ${r.dropped}枚 外しました。` : "外す対話の場面はありませんでした。");
+    await openProject(PROJ.dir);
+  } catch (e) { toast(e.message); }
 }
 // 古い音声のまま動画を組み立てようとしたら、一度止めて聞く
 async function okWithStaleAudio() {
@@ -1041,7 +1054,7 @@ function renderProject() {
     const outline = (sm.slides || []).map((x) => `<li class="k-${esc(x.kind)}"><span class="sn">${x.n}</span>${esc(x.label || "")}</li>`).join("");
     return `<div class="item script-item ${s === CARRY.script ? "cur" : ""}"><span class="name">${esc(relName(s))}</span>
       <span class="meta">${sm.error ? esc(sm.error) : `${n}枚（対話 ${d}枚）`}</span>
-      <span class="acts"><button class="ghost small" data-act="editScript" data-path="${esc(s)}">確認・修正</button></span>
+      <span class="acts">${d ? `<button class="ghost small" data-act="dropDialogue" data-path="${esc(s)}" title="対話の場面のスライドを台本から外します（前の版は「台本の履歴」に残ります）">対話を外す</button>` : ""}<button class="ghost small" data-act="editScript" data-path="${esc(s)}">確認・修正</button></span>
       ${outline ? `<ol class="script-outline">${outline}</ol>` : ""}</div>`;
   }).join("") || `<p class="note">まだ完成台本がありません。</p>`;
   document.querySelector('[data-pane="1"]').classList.toggle("has-out", p.scripts.length > 0);   // できたものを上に
@@ -1703,6 +1716,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.act === "images") return imagesDialog(slideOf(path));
   if (b.dataset.act === "applyScript") return applyScriptChanges(slideOf(path));
   if (b.dataset.act === "editScript") return openScriptEditor(path);
+  if (b.dataset.act === "dropDialogue") return dropDialogue(path);
   if (b.dataset.act === "toSlides") return goTab("2", { script: path });
   if (b.dataset.act === "toVideo") return goTab("3", { slideDir: path, timeline: matchTimeline(slideOf(path)) || CARRY.timeline });
 });
@@ -2808,12 +2822,23 @@ function previewSlides(html) {
 
 // ---- 作業 ----
 // 忠実モード（原稿の言葉のまま区切るだけ）。選んだかどうかはこのパソコンで覚えておく
-try { $("chkFaithful").checked = localStorage.getItem("studio.faithful") === "1"; } catch (e) { /* 覚えられなくても動く */ }
-$("chkFaithful").onchange = () => { try { localStorage.setItem("studio.faithful", $("chkFaithful").checked ? "1" : "0"); } catch (e) { /* 同上 */ } };
-const faithful = () => ($("chkFaithful").checked ? { faithful: true } : {});
-$("btnScript").onclick = () => runJob({ kind: "script", input: $("selTranscript").value, ...faithful() },
-                                      $("chkFaithful").checked ? "台本を作る（忠実モード）" : "台本を作る");
-$("btnAll").onclick = () => runJob({ kind: "all", input: $("selTranscript").value, ...faithful(), ...slideOpts() }, "台本からスライドまで");
+// 台本の作り方（ふつう／拡張／忠実）。このパソコンに覚える（前の「忠実モード」のチェックも引き継ぐ）
+const SCRIPT_MODE_NOTE = {
+  normal: "",
+  expand: "原稿の意味と話の順番はそのままに、説明・例・つなぎの言葉を足して 1.5倍くらいに膨らませます。対話の場面は、要るときだけ足します（あとで「対話を外す」で外せます）。",
+  faithful: "AI は台本を書き直さず、スライドに区切るだけにします（章・対話・締めのあいさつも足しません）。" };
+const MODE_TITLE = { faithful: "（忠実モード）", expand: "（拡張モード）" };
+function showScriptMode() { $("faithfulNote").textContent = SCRIPT_MODE_NOTE[$("selScriptMode").value] || ""; smSummary(); }
+try {
+  const m = localStorage.getItem("studio.scriptMode") || (localStorage.getItem("studio.faithful") === "1" ? "faithful" : "normal");
+  if (SCRIPT_MODE_NOTE[m] !== undefined) $("selScriptMode").value = m;
+} catch (e) { /* 覚えられなくても動く */ }
+$("selScriptMode").onchange = () => { try { localStorage.setItem("studio.scriptMode", $("selScriptMode").value); } catch (e) { /* 同上 */ } showScriptMode(); };
+showScriptMode();
+const scriptMode = () => ({ mode: $("selScriptMode").value });
+$("btnScript").onclick = () => runJob({ kind: "script", input: $("selTranscript").value, ...scriptMode() },
+                                      `台本を作る${MODE_TITLE[$("selScriptMode").value] || ""}`);
+$("btnAll").onclick = () => runJob({ kind: "all", input: $("selTranscript").value, ...scriptMode(), ...slideOpts() }, "台本からスライドまで");
 $("btnSlides").onclick = async () => {
   const o = { kind: "slides", script: $("selScript").value, ...slideOpts() };
   // 同じ出力フォルダにスライドがもうあるときは、上書きしてよいか先に聞く（直した画像・置き方も消える）

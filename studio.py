@@ -1480,7 +1480,9 @@ def video_review_action(job, out, data, regenerate, action, n, motion=None):
 
 def run_script(job, body):
     conn = llm.Connection(llm.current_connection_name("text"))
-    run = P.run_pipeline_faithful if body.get("faithful") else P.run_pipeline   # 忠実モード：言葉を変えずに区切るだけ
+    # 作り方：忠実（言葉を変えずに区切るだけ）／拡張（中身は変えずに膨らませる）／ふつう
+    mode = body.get("mode") or ("faithful" if body.get("faithful") else "normal")
+    run = {"faithful": P.run_pipeline_faithful, "expand": P.run_pipeline_expand}.get(mode, P.run_pipeline)
     final = run(body["input"], conn, log=job.log)
     return {"script": str(final)}
 
@@ -2410,6 +2412,10 @@ class Handler(BaseHTTPRequestHandler):
                        "tts": run_tts, "ttsExport": run_tts_export, "slidesPartial": run_slides_partial,
                        "mergeScript": run_merge_script, "readCheck": run_read_check,
                        "regenImage": run_regen_image}
+            if path == "/api/scriptDropDialogue":      # 完成台本から対話の場面を外す（前の版は「台本の履歴」へ）
+                if not self._ok_path(q, body.get("path", "")):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, SE.drop_dialogue(body["path"]))
             if path == "/api/scriptSave":              # 手で直した台本を保存（前の版は「台本の履歴」へ）
                 if not self._ok_path(q, body.get("path", "")):
                     return self._send(403, {"error": "forbidden"})

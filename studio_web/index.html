@@ -120,9 +120,13 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
           </div>
           <div class="tinfo" id="tInfo"></div>
           <div class="row" data-sm="smScript">
-            <label class="chk" style="color:var(--ink)" title="原稿がもう書き上がったナレーション台本のとき"><input type="checkbox" id="chkFaithful">
-              原稿の言葉をそのまま使う（忠実モード）</label>
-            <span class="note" id="faithfulNote">AI は台本を書き直さず、スライドに区切るだけにします（章・対話・締めのあいさつも足しません）</span>
+            <label style="color:var(--ink)">台本の作り方</label>
+            <select id="selScriptMode" style="width:auto">
+              <option value="normal">ふつう（AI が台本に書き直す）</option>
+              <option value="expand">拡張（中身はそのまま、説明を足して膨らませる）</option>
+              <option value="faithful">忠実（原稿の言葉のまま、区切るだけ）</option>
+            </select>
+            <span class="note" id="faithfulNote"></span>
           </div>
           <div class="row">
             <button id="btnScript">台本を作る</button>
