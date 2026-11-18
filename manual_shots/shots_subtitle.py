@@ -10,6 +10,11 @@ OUT = Path(r"C:\Users\user\Desktop\ClaudeCode\script_pipeline_modifier\studio_we
 OUT.mkdir(parents=True, exist_ok=True)
 
 MARK_JS = """
+// マニュアルの絵では、フォルダ一覧にデモ用の動画フォルダだけを出す（ほかのテスト用フォルダを隠す）
+(() => { const hide = () => document.querySelectorAll('#folders > li').forEach((el) => {
+    const t = el.textContent || ''; if (t.trim() && !t.includes('（デモ用）')) el.style.display = 'none'; });
+  const f = document.getElementById('folders');
+  if (f && !window.__hideObs) { hide(); window.__hideObs = new MutationObserver(hide); window.__hideObs.observe(f, { childList: true }); } })();
 window.__marks = window.__marks || [];
 window.__mark = (sel, n, pad) => {
   const el = typeof sel === 'string' ? document.querySelector(sel) : sel;
@@ -66,6 +71,11 @@ with sync_playwright() as p:
     page.evaluate("p => openProject(p)", PROJ)
     page.wait_for_timeout(1500)
     page.add_script_tag(content=MARK_JS)
+    # 撮るだけ：保存・作業の呼び出しは止める（デモ用のフォルダや設定を変えない）。古い音声の確認は飛ばす
+    page.evaluate("""() => { const real = api;
+      window.api = async (u, b) => { if (b && /telopStyle|telopSave|\/api\/(stage|run|settings|ttsSettings|skip|part|review|scriptSave|slideImage|ttsDict|ttsPauses|ttsReading)/.test(u)) {
+        console.log('blocked', u); return u.includes('telopStyle') ? { style: b.style } : {}; } return real(u, b); };
+      window.runJob = async () => null; window.okWithStaleAudio = async () => true; }""")
 
     # 1. 仕上げのタブ
     page.click('[data-tab="5"]')
@@ -159,10 +169,27 @@ with sync_playwright() as p:
     mark(page, "#teCap span", None, 6)
     shot(page, "08b_style_tab")
     page.wait_for_timeout(200)
+    # 見た目の欄は中だけ動く（長い）ので、上半分（文字・縁・影）と下半分（影の設定・位置・帯）に分けて撮る
+    SCROLLER = """() => { let e = document.getElementById('teStyle');
+      while (e && e !== document.body) { const o = getComputedStyle(e).overflowY; if ((o === 'auto' || o === 'scroll') && e.scrollHeight > e.clientHeight) return e; e = e.parentElement; }
+      return document.getElementById('teStyle'); }"""
+    def style_shot(name):
+        box = page.evaluate("() => { const r = (" + SCROLLER + ")().getBoundingClientRect(); return {x: r.left, y: r.top, width: r.width, height: r.height}; }")
+        page.screenshot(path=str(OUT / f"{name}.png"), clip={"x": box["x"] - 8, "y": box["y"] - 8, "width": box["width"] + 16, "height": box["height"] + 16})
+        page.evaluate("__clear()")
+        print("shot", name)
+    page.evaluate("() => { (" + SCROLLER + ")().scrollTop = 0; }")
+    page.wait_for_timeout(300)
     page.evaluate("""() => { const q = s => document.querySelector(s).closest('label');
-      __mark(q('[data-st="font"]'), '1', 2); __mark(q('[data-st="size"]'), '2', 2); __mark(q('[data-st="weight"]'), '3', 2);
-      __mark(q('[data-st="marginV"]'), '4', 2); __mark(document.getElementById('teStyleReset'), '5', 2); }""")
-    shot(page, "08_style", "#teStyle", 20)
+      __mark(q('[data-st="font"]'), '1', 2); __mark(q('[data-st="size"]'), '2', 2); __mark(q('[data-st="outline"]'), '3', 2);
+      __mark(document.getElementById('teOlAdd'), '4', 2); __mark(q('[data-st="shadow"]'), '5', 2); }""")
+    style_shot("08_style")
+    page.evaluate("() => { const e = (" + SCROLLER + ")(); e.scrollTop = e.scrollHeight; }")
+    page.wait_for_timeout(300)
+    page.evaluate("""() => { const q = s => document.querySelector(s).closest('label');
+      __mark(q('[data-st="shadowColor"]'), '1', 2); __mark(q('[data-st="marginV"]'), '2', 2);
+      __mark(document.getElementById('teStyleReset'), '3', 2); }""")
+    style_shot("08c_style2")
 
     # 9. 音量と BGM（右上のタブ「音・BGM」）※ 新しい版で書き出した動画で撮るなら shots_volume.py
     page.click('[data-tetab="bgm"]')

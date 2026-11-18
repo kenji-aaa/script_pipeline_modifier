@@ -6,6 +6,9 @@ from playwright.sync_api import sync_playwright
 URL = "http://127.0.0.1:8786/?t=devpreview"
 PROJ = r"C:\Users\user\Desktop\紙芝居テスト\000_インバスケット_ケーキ屋_後編（デモ用）"
 OUT = Path(r"C:\Users\user\Desktop\ClaudeCode\script_pipeline_modifier\studio_web\manual\img")
+HIDE_OTHERS = """() => { document.querySelectorAll('#folders > li').forEach((el) => {
+  const t = el.textContent || ''; if (t.trim() && !t.includes('（デモ用）') && !t.includes('(デモ用)') && !el.querySelector('input')) {
+    if (!el.closest('select') && el.offsetParent) el.style.display = 'none'; } }); }"""
 MARK_JS = (Path(__file__).parent / "shots_subtitle.py").read_text(encoding="utf-8").split('MARK_JS = """')[1].split('"""')[0]
 
 
@@ -48,6 +51,7 @@ with sync_playwright() as p:
     page.evaluate("() => { ST.serverMode = true; ST.role = 'member'; ST.user = 'メンバー'; document.getElementById('btnBulk').hidden = true; renderServer(); document.getElementById('railCost').hidden = true; }")
     page.add_script_tag(content=MARK_JS)
 
+    page.evaluate(HIDE_OTHERS)
     # 0. 起動した直後（動画フォルダを選ぶ前）
     marks(page, [("#sidebar", "1", 0), ("#main", "2", -6)])
     shot(page, "g00_start")
@@ -55,6 +59,7 @@ with sync_playwright() as p:
     page.evaluate("p => openProject(p)", PROJ)
     page.wait_for_timeout(2000)
     page.add_script_tag(content=MARK_JS)
+    page.evaluate(HIDE_OTHERS)
 
     # 1. 全体の画面
     tab(page, "1")
@@ -69,6 +74,13 @@ with sync_playwright() as p:
     # 3. 台本作成
     marks(page, [("#selTranscript", "1", 2), ("#btnScript", "2", 2), ("#smScript > summary", "3", 7), ("#scriptList", "4", 2)])
     shot(page, "g03_script")
+
+    # 9. 右の欄（台本作成のタブで）（次にやること・状態）
+    marks(page, [("#nextCard", "1", 2), ("#partCard", "2", 2), ("#sideMore > summary", "3", 7)])
+    page.evaluate("() => { const w = document.getElementById('workSide'); w.style.height = 'auto'; w.style.alignSelf = 'flex-start'; w.style.paddingBottom = '12px'; }")
+    shot(page, "g09_side", "#workSide", 10)
+
+    page.evaluate("() => { const w = document.getElementById('workSide'); w.style.height = ''; w.style.alignSelf = ''; w.style.paddingBottom = ''; }")
 
     # 4. 音声
     tab(page, "v")
@@ -101,10 +113,8 @@ with sync_playwright() as p:
     marks(page, [("#finTimeline", "1", 4), ("#finTelop", "2", 4), ("#finSlides", "3", 2), ("#finDialogues", "4", 2)])
     shot(page, "g08_ready", "article.card.ready", 14)
 
-    # 9. 右の欄（次にやること・状態）
-    marks(page, [("#nextCard", "1", 2), ("#partCard", "2", 2), ("#sideMore > summary", "3", 7)])
-    page.evaluate("() => { const w = document.getElementById('workSide'); w.style.height = 'auto'; w.style.alignSelf = 'flex-start'; w.style.paddingBottom = '12px'; }")
-    shot(page, "g09_side", "#workSide", 10)
+    # 8b. 仕上げの「いまやること」
+    shot(page, "g08b_now", "#finNow", 14)
 
     # 10. 動画の一覧
     page.click("#btnOverview")

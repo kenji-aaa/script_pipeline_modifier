@@ -22,9 +22,10 @@ with sync_playwright() as p:
     page.evaluate("document.querySelector('button[data-act=\"images\"]').click()")
     page.wait_for_selector("[data-imcard]")
     page.wait_for_function("document.getElementById('imLoading').hidden", timeout=20000)
+    page.evaluate("""() => { const d = document.querySelector('[data-imcard="1"] .im-regen'); if (d) d.open = true; }""")
     page.wait_for_timeout(1500)
     for sel, n in [("#imStage", "1"), ('[data-imcard="1"] [data-im="pick"]', "2"), ('[data-imcard="1"] [data-im="icon"]', "3"),
-                   ("#imApply", "4")]:
+                   ("#imApply", "4"), ('[data-imcard="1"] .im-regen > summary', "5"), ('[data-imcard="1"] select[data-imlayout]', "6")]:
         if not page.evaluate("([s, n]) => __mark(s, n, 2)", [sel, n]):
             print("  ! no element", sel)
     box = page.locator("#modalBox").bounding_box()
