@@ -581,7 +581,7 @@ def normalize(data, parsed, icons, rep, image_enabled=False, max_images=0, estim
             for field, key in keys.items():
                 v = d.get(field) or ""
                 lim = _limit(key, t)
-                size = len(v) if key == "kicker" else zen_len(v)
+                size = zen_len(v)      # kicker も全角換算（英字の見出しは半角で0.5字）
                 if size > lim:
                     where = name if name in (field, "kicker") else f"{name}.{field}"
                     if t in FIXED_TYPES and name in ("title", "subtitle"):

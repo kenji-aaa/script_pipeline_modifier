@@ -54,7 +54,7 @@ LIFELINE_LEVELS = (-2, 2)
 LIFELINE_H = 500          # 気持ちの線の図の高さ（render.py の CSS と合わせる）
 TITLE_LIMIT = 30          # 本文スライドの見出し（言いたいことを一文で）
 SUBTITLE_LIMIT = 40
-KICKER_LIMIT = 30         # 半角
+KICKER_LIMIT = 15         # 全角換算（日本語は12字までと AI に頼む。前の英字の見出し 半角30字 もこの中に収まる）
 
 # ---- 画面の寸法（render.py の CSS と合わせる） ------------------------------------
 PAGE_W, PAGE_H = 1920, 1080
