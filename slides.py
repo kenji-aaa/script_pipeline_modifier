@@ -1017,6 +1017,7 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
                       + f"\n\n# 作り直すスライド\nslides にはスライド{'・'.join(map(str, sorted(failing)))}だけを入れる"
                         "（他のスライドはそのまま使う）。cast は前回と同じなら null でよい。\n"
                       + "画像の有無が変わったスライドは、画像に合わせて部品を組み直す。文字の内容は前回を元にする。\n"
+                      + "kicker は日本語の短い言葉にする（前回が英語なら日本語に直す）。\n"
                       + f"# 前回の登場人物\n{data.get('cast') or 'なし'}\n"
                       + "# 前回の内容（これを元に組み直す）\n"
                       + json.dumps([prev_slide(x) for x in data["slides"] if x["n"] in failing],
