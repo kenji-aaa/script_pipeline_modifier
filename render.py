@@ -386,6 +386,97 @@ POP_CSS = """
 @keyframes popIn{0%{opacity:0;transform:scale(.6)}65%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
 """.replace("POPSTAR", POP_STAR)
 
+# ---- やわらかポップ（テーマの style が "soft"）：ポップの作りの上に、クリーム色の紙・パステルの面・丸い形・やさしい影 ----
+# 体の印は "pop soft"（ポップの書体・部品をそのまま使い、色と形だけ柔らかくする）。文字はすべて濃い茶色（パステルの上でも 4.5:1 以上）
+SOFT_CSS = """
+/* 地：クリーム色の紙に、うすい水玉。上の帯はオレンジとクリームの市松模様 */
+.soft .page{background:var(--bg1) radial-gradient(circle,rgba(246,169,74,.13) 2.5px,transparent 3px) 0 0/44px 44px}
+.soft .page::before,.soft .title-page::after,.soft .section-page::after{background:repeating-conic-gradient(var(--band) 0 25%,#fffdf8 0 50%) 0 0/36px 36px;height:36px}
+.soft .page-no{color:var(--muted)}
+/* 小見出し：オレンジの淡い丸いラベル（傾けない） */
+.soft .kicker{background:var(--softO);color:var(--accent);border-radius:999px;transform:none;padding:4px 24px}
+.soft .em{color:var(--accent)}
+/* カード：白い紙に、淡い色の太めの線。角は丸く、影はやさしく */
+.soft .card,.soft .stat,.soft .lifeline{border:3px solid var(--line);border-radius:30px;box-shadow:var(--shadow);background:#fff}
+.soft .card h3{color:var(--accent2)}
+.soft .card.tone-warn{background:var(--softO);border-color:var(--warnLine)}.soft .card.tone-warn h3{color:var(--accent)}
+.soft .card.tone-good{background:var(--softG);border-color:var(--goodLine)}.soft .card.tone-good h3{color:var(--good)}
+.soft .icon{background:var(--softB);color:var(--accent2)}
+.soft .chip,.soft .tone-warn .chip,.soft .tone-good .chip{background:var(--softY);color:var(--ink);border-radius:999px;transform:none}
+/* 番号：パステルの丸 */
+.soft .point-no{width:84px;height:84px;border-radius:50%;clip-path:none;background:var(--softO);color:var(--accent);font-size:36px;box-shadow:inset 0 0 0 4px #fff}
+.soft .flow .step-no{background:var(--softO);color:var(--accent);border-radius:999px;transform:none}
+.soft .flow .arrow,.soft .connector{color:var(--band)}
+.soft .connector.vs{width:104px;height:104px;border-radius:50%;clip-path:none;background:var(--softY);color:var(--ink);box-shadow:var(--shadow)}
+/* 変化・比較：左は淡い青、右は淡いピンク */
+.soft .pair .card:first-child{background:var(--softB);border-color:var(--softB)}
+.soft .pair .card:first-child h3{color:var(--accent2)}.soft .pair .card:first-child p{color:var(--ink)}
+.soft .pair .card:last-child{background:var(--softP);border-color:var(--softP)}.soft .pair .card:last-child h3{color:var(--pop4)}
+.soft .pair .card:first-child .chip{background:#fff;color:var(--ink)}
+/* 色の面の上の強調語：オレンジの文字に、黄色のマーカー */
+.soft .strip .em,.soft .action .em,.soft .stat .em,.soft .pair .card:first-child .em,.soft .title-page .em,.soft .section-page .em{
+  color:var(--accent);text-decoration:none;background:linear-gradient(transparent 62%,var(--softY) 62%)}
+/* 数字：パステルの面に濃い字 */
+.soft .stat,.soft .stat:nth-child(2),.soft .stat:nth-child(3),.soft .stat:nth-child(4){border-color:transparent}
+.soft .stat{background:var(--softB)}.soft .stat:nth-child(2){background:var(--softO)}.soft .stat:nth-child(3){background:var(--softG)}.soft .stat:nth-child(4){background:var(--softP)}
+.soft .stat .stat-label,.soft .stat p{color:var(--ink)}.soft .stat .stat-num{color:var(--accent2)}
+.soft .stat:nth-child(2) .stat-num{color:var(--accent)}.soft .stat:nth-child(3) .stat-num{color:var(--good)}.soft .stat:nth-child(4) .stat-num{color:var(--pop4)}
+/* 引用：丸い吹き出し */
+.soft .quote{border:3px solid var(--line);border-radius:44px;box-shadow:var(--shadow)}
+.soft .quote::after{border-right:3px solid var(--line);border-bottom:3px solid var(--line)}
+/* まとめ帯・次の一歩：淡い黄色とオレンジの面に濃い字 */
+.soft .strip,.soft .strip.tone-warn,.soft .strip.tone-good{background:var(--softY)}
+.soft .strip p,.soft .strip.tone-good p,.soft .strip.tone-warn p{color:var(--ink)}
+.soft .strip.tone-warn{background:var(--softO)}.soft .strip.tone-good{background:var(--softG)}
+.soft .action{background:var(--softO);border:3px solid var(--warnLine)}
+.soft .action p{color:var(--ink)}
+.soft .action .badge{background:#fff;color:var(--accent)}
+/* 画像：白いふちの写真のように。影はやさしく（色の影は付けない） */
+.soft .slide-img,.soft .title-page .slide-img{border:10px solid #fff;border-radius:34px;box-shadow:0 14px 34px rgba(150,95,40,.2)}
+.soft .slide-img.fallback{background:var(--softO);color:var(--accent)}
+/* タイトル：クリーム色の紙に、濃い茶色の大きな文字。副題は「〜 〜」の淡い緑のラベル */
+.soft .title-page{background:var(--bg1) radial-gradient(circle,rgba(246,169,74,.13) 2.5px,transparent 3px) 0 0/44px 44px}
+.soft .title-page h1{color:var(--ink);text-shadow:0 4px 0 #fff,0 0 18px #fff}
+.soft .title-page .subtitle{background:var(--softG);color:var(--good);border-radius:999px;transform:none}
+.soft .title-page .subtitle::before{content:"〜 "}.soft .title-page .subtitle::after{content:" 〜"}
+.soft .title-page .slide-img{border-color:#fff}
+.soft .title-page:not(.has-image) .frame::before{border:5px dashed var(--band);opacity:.7;transform:translate(-50%,-50%)}
+.soft .title-page:not(.has-image) .page-no::before{background:var(--softY)}
+.soft .title-page:not(.has-image) .page-no::after{background:var(--softP)}
+/* 章扉：章ごとに淡い色の紙。番号は白い丸 */
+.soft .section-page,.soft .section-page.ch1{background:var(--softB)}
+.soft .section-page.ch2{background:var(--softG)}.soft .section-page.ch3{background:var(--softP)}.soft .section-page.ch0{background:var(--softO)}
+.soft .section-page h2{color:var(--ink)}
+.soft .chapter-label,.soft .section-page.ch0 .chapter-label{background:#fff;color:var(--ink);border-radius:999px;transform:none}
+.soft .chapter-no{border-radius:50%;clip-path:none;background:#fff;color:var(--accent2);box-shadow:var(--shadow)}
+.soft .section-page.ch2 .chapter-no{color:var(--good)}.soft .section-page.ch3 .chapter-no{color:var(--pop4)}.soft .section-page.ch0 .chapter-no{color:var(--accent)}
+.soft .section-page .page-no,.soft .title-page .page-no{color:var(--muted)}
+/* 対話 */
+.soft .speaker{border:3px solid var(--line);box-shadow:var(--shadow)}
+.soft .speaker .icon{background:var(--softB);color:var(--accent2)}.soft .speaker:nth-child(2n) .icon{background:var(--softP);color:var(--pop4)}
+/* 多色：カード・番号を、青・ピンク・緑・オレンジの淡い面で順に塗り分ける（字は同じ色の濃い色） */
+.soft .cards .card:nth-child(4n+1),.soft .flow .card:nth-child(8n+1),.soft .points .card:nth-child(4n+1){border-color:var(--softB)}
+.soft .cards .card:nth-child(4n+2),.soft .flow .card:nth-child(8n+3),.soft .points .card:nth-child(4n+2){border-color:var(--softP)}
+.soft .cards .card:nth-child(4n+3),.soft .flow .card:nth-child(8n+5),.soft .points .card:nth-child(4n+3){border-color:var(--softG)}
+.soft .cards .card:nth-child(4n+4),.soft .flow .card:nth-child(8n+7),.soft .points .card:nth-child(4n+4){border-color:var(--softO)}
+.soft .cards .card:nth-child(4n+2) .icon,.soft .flow .card:nth-child(8n+3) .icon{background:var(--softP);color:var(--pop4)}
+.soft .cards .card:nth-child(4n+3) .icon,.soft .flow .card:nth-child(8n+5) .icon{background:var(--softG);color:var(--good)}
+.soft .cards .card:nth-child(4n+4) .icon,.soft .flow .card:nth-child(8n+7) .icon{background:var(--softO);color:var(--accent)}
+.soft .flow .card:nth-child(8n+1) .step-no{background:var(--softB);color:var(--accent2)}
+.soft .flow .card:nth-child(8n+3) .step-no{background:var(--softP);color:var(--pop4)}
+.soft .flow .card:nth-child(8n+5) .step-no{background:var(--softG);color:var(--good)}
+.soft .points .card:nth-child(4n+1) .point-no{background:var(--softY);color:var(--ink)}
+.soft .points .card:nth-child(4n+2) .point-no{background:var(--softP);color:var(--pop4)}
+.soft .points .card:nth-child(4n+3) .point-no{background:var(--softG);color:var(--good)}
+.soft .points .card:nth-child(4n+4) .point-no{background:var(--softB);color:var(--accent2)}
+/* 画像を敷く置き方のパネル：白い紙に白いふち */
+.soft .full-bg .frame,.soft .lay-bleed .panel,.soft .lay-full .panel{border:6px solid #fff;box-shadow:0 18px 40px rgba(150,95,40,.22)}
+body.soft .lay-bleed .panel .subtitle,body.soft .lay-full .panel .subtitle{color:var(--good)}
+/* 動き：ふわっと出る */
+.soft .page.active [data-anim="scale-in"],.soft .page.active [data-anim="emphasize"]{animation-name:softIn;animation-duration:.7s;animation-timing-function:ease-out}
+@keyframes softIn{0%{opacity:0;transform:translateY(18px) scale(.94)}100%{opacity:1;transform:none}}
+"""
+
 # ポップの書体：同梱の LINE Seed JP（OFL）を、スライドで使う文字だけに絞って HTML に埋め込む（PC に入っていなくても同じ見た目）
 POP_FONTS = (("400", "LINESeedJP/LINESeedJP-Regular.ttf"), ("700", "LINESeedJP/LINESeedJP-ExtraBold.ttf"))
 
@@ -994,15 +1085,16 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
         parts.append(render_slide(sl, icons, i, base_dir, telop, style, side, lay, data.get("credit")))
     pages = "\n".join(parts)
     has_video = "data-slide-video" in pages
-    body_cls = {"dynamic": ' class="dyn"', "pop": ' class="pop"'}.get(style, "")
-    font_css = pop_font_css(pages) if style == "pop" else ""
+    body_cls = {"dynamic": ' class="dyn"', "pop": ' class="pop"', "soft": ' class="pop soft"'}.get(style, "")
+    font_css = pop_font_css(pages) if style in ("pop", "soft") else ""
     return (
         '<!doctype html>\n<html lang="ja"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
         f'<title>{esc(data.get("title", ""))}</title><style>\n{BASE_CSS}\n\n'
         f'{font_css}\n{theme_css(theme)}\n{DESIGN_CSS}\n{SEATING_CSS}\n{DYNAMIC_CSS if style == "dynamic" else ""}'
         f'{CREDIT_CSS if data.get("credit") else ""}'
-        f'{POP_CSS if style == "pop" else ""}{LAYOUT_CSS if lays - {"side"} else ""}'
+        f'{POP_CSS if style in ("pop", "soft") else ""}{LAYOUT_CSS if lays - {"side"} else ""}'
+        f'{SOFT_CSS if style == "soft" else ""}'
         f'{TELOP_CSS if telop else ""}{VIDEO_CSS if has_video else ""}</style></head>'
         f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
         f'{VIDEO_JS if has_video else ""}</body></html>\n'

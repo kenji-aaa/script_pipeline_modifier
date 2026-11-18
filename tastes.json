@@ -16,5 +16,10 @@
     "label": "ポップ（日本風の線画）",
     "style": "Japanese pop line illustration, like the friendly illustrations in modern Japanese training materials and Japanese pop posters (not an American retro cartoon, not a 1950s diner style): clean bold outlines and flat colors on a white background. Japanese people with simple, gentle, cute faces (small dot eyes, simple features, soft rounded shapes), natural Japanese hairstyles and clothing, cheerful and approachable mood, simple shapes, no gradients, no texture, no text.",
     "colorRule": "Bright, cheerful, multi-colored flat palette (warm yellows, oranges, pinks, greens, light blues; vivid but not neon), with touches of {palette} so it fits the slides."
+  },
+  "softpop": {
+    "label": "やわらかイラスト（絵本風）",
+    "style": "Soft, warm Japanese picture-book illustration, like the gentle illustrations in Japanese educational videos for young adults: hand-drawn pencil lines with light watercolor and colored-pencil shading on cream paper, soft edges, airy and cozy. Cute, simple Japanese people with round faces, small dot eyes, rosy cheeks, natural Japanese hairstyles and everyday clothes; friendly, cheerful and reassuring expressions. Everyday scenes (office, home, town) with small props such as plants, mugs, notebooks, a cat. Uncluttered composition with a clear main subject, no harsh black outlines, no text, no letters.",
+    "colorRule": "Soft pastel, warm and bright palette (cream, peach, light orange, mint green, sky blue, soft pink, butter yellow); gentle and happy, never dark, gloomy or neon, with light touches of {palette}."
   }
 }
