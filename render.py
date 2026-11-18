@@ -469,7 +469,8 @@ body.pop .lay-bleed .panel .subtitle,body.pop .lay-full .panel .subtitle{color:#
 
 
 CREDIT_CSS = """
-.slide-credit{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);z-index:4;margin:0;font-size:24px;font-weight:600;line-height:1.4;
+.slide-credit{position:absolute;left:50%;bottom:70px;   /* テロップと同じ位置（下から70px） */
+  transform:translateX(-50%);z-index:4;margin:0;font-size:24px;font-weight:600;line-height:1.4;
   color:var(--ink);background:rgba(255,255,255,.96);padding:5px 20px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.18)}
 .pop .slide-credit{font-weight:500}
 """
@@ -479,7 +480,6 @@ TELOP_CSS = """
 /* テロップ用セーフエリア：画面下部を空ける（本文の下端 Y=850px） */
 .frame{bottom:230px}
 .page-no{bottom:206px}
-.slide-credit{bottom:244px}    /* 表紙のクレジットもテロップに重ならない高さに */
 """
 
 ARROW_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" '
