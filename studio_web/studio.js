@@ -2806,6 +2806,17 @@ $("btnScript").onclick = () => runJob({ kind: "script", input: $("selTranscript"
 $("btnAll").onclick = () => runJob({ kind: "all", input: $("selTranscript").value, ...faithful(), ...slideOpts() }, "台本からスライドまで");
 $("btnSlides").onclick = async () => {
   const o = { kind: "slides", script: $("selScript").value, ...slideOpts() };
+  // 同じ出力フォルダにスライドがもうあるときは、上書きしてよいか先に聞く（直した画像・置き方も消える）
+  const norm = (p) => String(p || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  const base = o.script.replace(/[\\/][^\\/]*$/, "");
+  const stem = o.script.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "");
+  const outName = o.outName ? o.outName.replace(/[\\/:*?"<>|]/g, "_") : (stem.replace(/_?完成台本$/, "") || stem) + "_スライド";
+  const old = (PROJ.slideDirs || []).find((d) => norm(d.path) === norm(base + "\\" + outName));
+  if (old && !await ask({ title: "スライドがもうあります。作り直すと上書きされます",
+      rows: [["上書きされるフォルダ", old.name], ["いまのスライド", `${old.count}枚${old.mtime ? `・${new Date(old.mtime * 1000).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 作成` : ""}`]],
+      note: "全部のスライドを AI で作り直します。差し替えた画像・置き方・プレビューで直したところは消えます。"
+        + "一部だけ直したいときは、下の「できたスライド」の「作り直す ▾」を使ってください。残しておきたいときは、「詳しい設定」の「出力フォルダ名」を変えると別のフォルダに作れます。",
+      ok: "上書きして作り直す", safeDefault: true })) return;
   if (imgMode() === "pick") o.diagramSlides = diagramFor(o.script);
   if (imgMode() === "pick" && $("selTaste").value !== "none") {
     o.imageSlides = pickedFor(o.script);
