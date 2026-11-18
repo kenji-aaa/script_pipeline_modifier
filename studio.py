@@ -1286,9 +1286,9 @@ def active_jobs(project=None):
 JOB_TITLES = {"script": "台本を作る", "all": "台本からスライドまで", "slides": "スライドを作る",
               "rebuild": "HTMLの作り直し", "tasteTest": "画像テイストの試し生成", "telop": "テロップを作る",
               "finish": "仕上げの書き出し", "addVideos": "動画を足す", "reviseScript": "台本を AI で直す",
-              "tts": "音声を作る", "ttsExport": "動画用に書き出す", "slidesPartial": "画像・動画を変えて作り直す",
+              "tts": "音声を作る", "ttsExport": "動画用に書き出す", "slidesPartial": "画像を変えて作り直す",
               "mergeScript": "まとめて1本の台本にする", "readCheck": "音声の読みのチェック",
-              "telopBurn": "テロップの焼き込み"}
+              "telopBurn": "テロップの焼き込み", "regenImage": "画像を作り直す"}
 
 
 def take_slot(job):
@@ -1618,6 +1618,11 @@ def run_add_videos(job, body):
     out = SL.add_videos(body["slidesJson"], [int(n) for n in body["slides"]], log=job.log, review=review,
                         motions=motions, rewrite=True)
     return {"outDir": str(out), "html": str(Path(out) / "training_animated.html")}
+
+
+def run_regen_image(job, body):
+    """画像を差し替える画面の「画像を作り直す」：そのスライドの画像だけ AI で作り直す。"""
+    return {"slot": SL.regen_image(body["slidesJson"], int(body["n"]), body.get("scene"), log=job.log)}
 
 
 def run_rebuild(job, body):
@@ -2402,7 +2407,8 @@ class Handler(BaseHTTPRequestHandler):
                        "telop": run_telop, "telopBurn": run_telop_burn, "finish": run_finish, "addVideos": run_add_videos,
                        "reviseScript": run_revise_script,
                        "tts": run_tts, "ttsExport": run_tts_export, "slidesPartial": run_slides_partial,
-                       "mergeScript": run_merge_script, "readCheck": run_read_check}
+                       "mergeScript": run_merge_script, "readCheck": run_read_check,
+                       "regenImage": run_regen_image}
             if path == "/api/scriptSave":              # 手で直した台本を保存（前の版は「台本の履歴」へ）
                 if not self._ok_path(q, body.get("path", "")):
                     return self._send(403, {"error": "forbidden"})

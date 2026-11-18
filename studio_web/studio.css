@@ -747,3 +747,8 @@ details.side-more h4{margin:12px 0 4px}
   background:var(--bg);cursor:pointer;margin-right:4px}
 .sthumb iframe{position:absolute;left:0;top:0;width:1920px;height:1080px;border:0;transform:scale(.0833333);transform-origin:0 0;pointer-events:none}
 .sthumb:hover{outline:2px solid var(--accent)}
+
+/* 画像を差し替える：画像だけ作り直す */
+.im-regen{margin-top:8px}
+.im-regen > summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--accent)}
+.im-regen textarea{margin-top:6px;font-size:13px}

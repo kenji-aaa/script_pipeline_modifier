@@ -1437,6 +1437,7 @@ def image_slots(slides_json):
                     "aiFile": str(ai) if ai and ai.exists() else None,
                     "hasVideo": isinstance(sl.get("video"), dict),
                     "layout": (img or {}).get("layout") or "",
+                    "scene": (img or {}).get("scene") or "",
                     "canAdd": bool(img) or can_add,
                     "why": "" if (img or can_add) else f"部品が{blocks}つあり、画像を入れると収まらないため（{B.MAX_BLOCKS_WITH_IMAGE}つまで）"})
     return out
@@ -1445,6 +1446,43 @@ def image_slots(slides_json):
 def _aspect_of(w, h):
     r = w / max(h, 1)
     return "wide" if r >= 1.2 else "tall" if r <= 0.85 else "square"
+
+
+def regen_image(slides_json, n, scene=None, log=print):
+    """スライド n の画像だけを AI で作り直す（構成・文章はそのまま。場面の説明を書き換えてもよい）。
+    自分で入れた画像のスライドは、AI の画像に替わる。戻り値：そのスライドの今の状態（image_slots の1行）"""
+    slides_json = Path(slides_json)
+    data = json.loads(slides_json.read_text(encoding="utf-8"))
+    sl = next((s for s in data["slides"] if str(s["n"]) == str(n)), None)
+    img = sl.get("image") if sl and isinstance(sl.get("image"), dict) else None
+    if img is None:
+        raise SlideError(f"スライド{n}には画像がありません（画像を入れてから作り直してください）。")
+    if scene is not None and scene.strip():
+        img["scene"] = scene.strip()
+    if not (img.get("scene") or "").strip():
+        raise SlideError("場面の説明を書いてください（どんな絵にするか。例：ケーキ店の厨房で、店員が予定表を見ている）。")
+    theme = data.get("theme") or llm.load_settings().get("theme") or render.DEFAULT_THEME
+    taste = img.get("taste") or image_settings(theme)[0]
+    if taste not in images.TASTES:
+        taste = image_settings(theme, "theme")[0]
+    if taste not in images.TASTES:
+        taste = "illustration"
+    import costs
+    costs.set_project_if_empty(slides_json.parent)
+    conn = llm.Connection(llm.current_connection_name("image"), role="image")
+    out = slides_json.parent
+    old_own = out / img["file"] if img.get("source") == "own" and img.get("file") else None
+    log(f"[画像] スライド{n}の画像を作り直します（{images.TASTES[taste]['label']}）：{img['scene']}")
+    make_image(out, data, sl, conn, taste, _palette(theme), log, use_cache=False)
+    if img.get("mode") != "image":
+        raise SlideError("画像を作れませんでした。少し待ってから、もう一度押してください。")
+    img.pop("source", None)
+    img.pop("aiFile", None)
+    if old_own and old_own.exists() and old_own != out / img["file"]:
+        old_own.unlink()
+    sl.pop("video", None)
+    slides_json.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return next(s for s in image_slots(slides_json) if str(s["n"]) == str(n))
 
 
 def set_slide_image(slides_json, n, action, src=None):

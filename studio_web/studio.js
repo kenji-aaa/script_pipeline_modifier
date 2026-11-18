@@ -1072,8 +1072,7 @@ function renderProject() {
       <span class="acts">
         <button class="text-btn" data-act="open" data-path="${esc(d.path)}">フォルダ</button>
         <span class="menu"><button class="ghost small menu-btn">作り直す ▾</button><span class="menu-list" role="menu">
-          ${d.slidesMedia && d.slidesMedia.length && d.version >= 2 ? `<button class="menu-item" data-act="partial" data-path="${esc(d.path)}">画像・動画を変えて作り直す</button>` : ""}
-          ${d.media && d.media.length ? `<button class="menu-item" data-act="addVideos" data-path="${esc(d.path)}">動画を足す</button>` : ""}
+          ${d.slidesMedia && d.slidesMedia.length && d.version >= 2 ? `<button class="menu-item" data-act="partial" data-path="${esc(d.path)}">画像を変えて作り直す</button>` : ""}
           ${d.version >= 2 ? `<button class="menu-item" data-act="images" data-path="${esc(d.path)}">画像を差し替える…</button>` : ""}
           <button class="menu-item" data-act="rebuild" data-path="${esc(d.slidesJson)}" data-theme="${esc(d.theme || "")}">HTML だけ作り直す（AI なし）</button>
         </span></span>
@@ -1524,7 +1523,7 @@ function renderImagePick() {
   const MODE_JA = { image: "画像", diagram: "図解", text: "文字" };
   $("imgPick").innerHTML = (sm.slides || []).map((x) => {
     const can = (x.kind === "title" && !none) || x.kind === "content";
-    const canImg = !none, canVideo = x.kind === "content" && !none;   // 動画は本文スライドの画像の枠にはめ込む
+    const canImg = !none, canVideo = vids.has(x.n) && x.kind === "content";   // 動画（Veo）は使わない。前に動画にしたスライドだけ残す
     const canDiagram = x.kind === "content";
     const mode = dgs.has(x.n) && canDiagram ? "diagram" : vids.has(x.n) && canVideo ? "video"
       : chosen.has(x.n) && can && canImg ? "image" : "none";
@@ -2482,11 +2481,11 @@ async function applyScriptChanges(sd) {
 // できたスライドの画像・動画を変えて作り直す（変えたスライドだけ。画像を足すスライドは AI で組み直す）
 function partialDialog(sd) {
   const TYPE_JA = { title: "タイトル", chapter: "章扉", dialogue: "対話", content: "本文" };
-  modal(`画像・動画を変えて作り直す：${sd.name}`, `
-    <p class="note">スライドごとに「なし／画像／動画」を選んで「作り直す」を押してください。変えていないスライドの画像・動画はそのまま使います。<br>
+  modal(`画像を変えて作り直す：${sd.name}`, `
+    <p class="note">スライドごとに「なし／画像」を選んで「作り直す」を押してください。変えていないスライドの画像・動画はそのまま使います。<br>
       画像を新しく入れるスライドは、画像の幅に合わせて AI が構成を組み直します（文章の中身は前回を元にします）。「構成も作り直す」にチェックしたスライドも組み直します。</p>
     <div class="pick-list" style="max-height:52vh">${sd.slidesMedia.map((m) => {
-      const can = m.type === "title" || m.type === "content", canVideo = m.type === "content";
+      const can = m.type === "title" || m.type === "content", canVideo = m.media === "video";   // 動画（Veo）は使わない
       return `<label class="${m.media === "video" ? "on vid" : m.media === "image" ? "on" : can ? "" : "off"}">
         ${can ? `<select data-pm="${m.n}" data-orig="${m.media}">
           <option value="none" ${m.media === "none" ? "selected" : ""}>なし</option>
@@ -2523,7 +2522,7 @@ function partialDialog(sd) {
                      note: "前の HTML・slides.json は上書きされます。", ok: "作り直す" })) return;
     closeModal();
     runJob({ kind: "slidesPartial", slidesJson: sd.slidesJson, imageSlides: p.imgs, videoSlides: p.vids, targets: p.recompose,
-             review: $("chkReview").checked }, "画像・動画を変えて作り直す");
+             review: $("chkReview").checked }, "画像を変えて作り直す");
   };
 }
 
@@ -2553,13 +2552,18 @@ async function imagesDialog(sd) {
       s.mode === "icon" && s.file ? `<button class="ghost small" data-im="image" data-n="${s.n}">画像に戻す</button>` : "",
       s.own && !s.aiFile ? `<button class="ghost small" data-im="remove" data-n="${s.n}">外す</button>` : "",
     ].join("");
+    // 画像だけ AI で作り直す（構成・文章はそのまま。場面の説明を書き換えられる）
+    const regen = s.canAdd && (s.file || s.mode) ? `<details class="im-regen"><summary>画像を作り直す（AI）</summary>
+      <textarea data-imscene="${s.n}" rows="2" placeholder="どんな絵にするか（例：ケーキ店の厨房で、店員が予定表を見ている）">${esc(s.scene || "")}</textarea>
+      <div class="row" style="margin:6px 0 0"><button class="small" data-im="regen" data-n="${s.n}">この場面で作り直す</button>
+        <span class="note">${C("1枚 約2円・")}10〜30秒</span></div></details>` : "";
     // 画像の置き方（このスライドだけ）。画像があるときだけ選べる
     const lays = { "": "全体の設定に合わせる", ...(ST.imageLayouts || {}) };
     delete lays.theme;
     const lay = s.file || s.mode ? `<div class="row im-lay" style="margin:6px 0 0"><label>置き方</label><select data-imlayout="${s.n}">${
       Object.entries(lays).map(([k, v]) => `<option value="${k}" ${k === (s.layout || "") ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>` : "";
     return `<div class="review-item im-card${String(s.n) === String(PV.n) ? " cur" : ""}" data-imcard="${s.n}" title="押すと、左にこのスライドを表示します"><div class="scene"><b>スライド${s.n}</b>　${esc(s.heading)} ${tags}</div>
-      ${pic}<div class="row" style="margin:8px 0 0;flex-wrap:wrap;gap:6px">${btns}</div>${lay}</div>`;
+      ${pic}<div class="row" style="margin:8px 0 0;flex-wrap:wrap;gap:6px">${btns}</div>${regen}${lay}</div>`;
   };
   modal(`画像を差し替える：${sd.name}`, `
     <p class="note">自分で用意した画像や、別の AI で作った画像（png・jpg）を入れられます。<b>画像をカードに引っ張って入れる</b>こともできます。
@@ -2620,6 +2624,22 @@ async function imagesDialog(sd) {
   $("imNextBtn").onclick = () => step(1);
   new ResizeObserver(fit).observe($("imStage"));
   refresh(PV.n);
+  const regenImage = async (n) => {
+    const s = slots.find((x) => String(x.n) === String(n));
+    const ta = document.querySelector(`textarea[data-imscene="${n}"]`);
+    const scene = (ta ? ta.value : "").trim();
+    if (!scene) return toast("場面の説明を書いてください（どんな絵にするか）。");
+    if (!await ask({ service: "画像の AI", title: `スライド${n}の画像を作り直します`, usd: ST.imageCost,
+                     rows: [["場面", scene]], note: (s && s.own ? "自分で入れた画像は、AI の画像に替わります。" : "")
+                       + "構成と文章はそのままです。できたら「スライドに反映する」を押してください。", ok: "作り直す" })) return;
+    $("imState").textContent = `スライド${n}の画像を作っています …（10〜30秒）`;
+    const job = await runJob({ kind: "regenImage", slidesJson: sd.slidesJson, n: Number(n), scene }, "画像を作り直す");
+    if (!job) { $("imState").textContent = ""; return; }
+    job.onDone = (j) => {
+      if (j.status === "done" && j.result && j.result.slot && document.getElementById("imGrid")) redraw(j.result.slot);
+      else if (j.status !== "done") $("imState").textContent = "画像を作れませんでした（下の作業ログを見てください）";
+    };
+  };
   const act = async (n, action, src) => {
     const s = slots.find((x) => String(x.n) === String(n));
     if ((action === "own" || action === "icon") && s.hasVideo && !await ask({ title: `スライド${n}は動画のスライドです`,
@@ -2649,6 +2669,7 @@ async function imagesDialog(sd) {
       return;
     }
     if (b.dataset.im === "pick") { pickFor = b.dataset.n; $("imFile").click(); return; }
+    if (b.dataset.im === "regen") return regenImage(b.dataset.n);
     act(b.dataset.n, b.dataset.im);
   };
   const grid = $("imGrid");
@@ -3032,15 +3053,6 @@ $("btnSettings").onclick = () => {
       <label>モデル</label><input id="sImgModel" list="dlImg" value="${esc(c[ST.imageConnection].imageModel)}">
     </div>
     <datalist id="dlText"></datalist><datalist id="dlImg"></datalist>` : `<p class="note">API キー・接続先・フォルダの場所は、管理者だけが変えられます。</p>`) + `
-    <div class="sec">動画（Google Veo・Gemini のキーを使います）</div>
-    <div class="form-grid">
-      <label>モデル</label><select id="sVidModel">${Object.entries(ST.videoModels).map(([k, v]) =>
-        `<option value="${k}" ${k === ST.videoModel ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
-      <label>画質</label><select id="sVidRes"><option value="720p" ${ST.videoResolution === "720p" ? "selected" : ""}>720p</option>
-        <option value="1080p" ${ST.videoResolution === "1080p" ? "selected" : ""}>1080p</option></select>
-      <label>動画が終わったら</label><select id="sVidEnd">${Object.entries(ST.videoEndModes).map(([k, v]) =>
-        `<option value="${k}" ${k === ST.videoEnd ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
-    </div>
     ${admin ? `<div class="sec">APIキー（キーを1行書いたテキストファイルの場所）</div>
     <div class="form-grid">${keyRows}</div>
     <div class="sec">作品フォルダ</div>
@@ -3051,10 +3063,7 @@ $("btnSettings").onclick = () => {
       <label>MiniMax のキーファイル</label><div><input id="sTtsKey" value="${esc(ST.ttsKeyFile)}" style="width:100%">
         <span class="note">今のキー：${esc(ST.ttsKeySource)}（.env.local に MINIMAX_API_KEY があれば、ファイルよりそちらを使います）</span></div></div>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:16px"><button id="sSave">保存</button></div>`);
-  $("sSave").onclick = async () => {        // ゲスト：動画の設定だけ
-    ST = await api("/api/settings", { videoModel: $("sVidModel").value, videoResolution: $("sVidRes").value, videoEnd: $("sVidEnd").value });
-    closeModal();
-  };
+  $("sSave").onclick = () => closeModal();      // ゲスト：変えられる設定は無い（動画の設定は外した）
   if (!admin) return;
   const fillDl = () => {
     $("dlText").innerHTML = c[$("sTextConn").value].models.map((m) => `<option value="${esc(m.split("（")[0])}">`).join("");
@@ -3071,8 +3080,7 @@ $("btnSettings").onclick = () => {
     const rootChanged = $("sRoot").value !== ST.root;
     ST = await api("/api/settings", { textConnection: $("sTextConn").value, imageConnection: $("sImgConn").value,
                                       connections: conns, root: $("sRoot").value,
-                                      videoModel: $("sVidModel").value, videoResolution: $("sVidRes").value,
-                                      videoEnd: $("sVidEnd").value, bgmDir: $("sBgmDir").value, ttsKeyFile: $("sTtsKey").value,
+                                      bgmDir: $("sBgmDir").value, ttsKeyFile: $("sTtsKey").value,
                                       premiereTemplate: $("sPrTemplate").value.trim() === ST.premiereTemplateDefault ? "" : $("sPrTemplate").value.trim() });
     renderConn(); closeModal();
     if (rootChanged) changeRoot(await api("/api/setRoot", { root: ST.root }));
