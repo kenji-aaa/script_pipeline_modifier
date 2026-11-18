@@ -904,7 +904,9 @@ function nextAction() {
   if (ch && ((ch.changed || []).length || ch.structural)) return { text: "台本が変わりました。スライドに反映してください。", label: "スライドへ", tab: "2" };
   const v = slidesVideoOf(sd);
   if (!v) return { text: "スライドを html2video で動画にします。", label: "動画化へ", tab: "3" };
-  if (staleSlidesVideo(sd, CARRY.timeline)) return { text: "音声を書き出し直したので、スライドの動画を書き出し直してください。", label: "動画化へ", tab: "3" };
+  const sv = staleSlidesVideo(sd, CARRY.timeline);
+  if (sv) return { text: sv.why === "slides" ? "スライドを作り直したので、スライドの動画を書き出し直してください。"
+                                             : "音声を書き出し直したので、スライドの動画を書き出し直してください。", label: "動画化へ", tab: "3" };
   for (const d of dialoguesFor(CARRY.timeline)) {
     const dv = PROJ.materials.find((m) => isDialogueOf(baseName(m.path), d.slide));
     if (!dv) return { text: `スライド${d.slide}の対話を SkitScope で動画にします。`, label: "対話へ", tab: "4" };
@@ -982,7 +984,7 @@ function renderSide() {
     : ch && (ch.changed || []).length ? row("warn", "スライド", `台本が変わったスライド：${ch.changed.join("・")}`)
     : row("ok", "スライド", "台本と合っています"));
   rows.push(!v ? row("none", "スライドの動画", "まだ書き出していません")
-    : staleSlidesVideo(sd, CARRY.timeline) ? row("warn", "スライドの動画", `${when(v.mtime)}・前の音声のもの`) : row("ok", "スライドの動画", `${when(v.mtime)}・音声と合っています`));
+    : staleSlidesVideo(sd, CARRY.timeline) ? row("warn", "スライドの動画", `${when(v.mtime)}・${staleSlidesVideo(sd, CARRY.timeline).why === "slides" ? "作り直す前のスライドのもの" : "前の音声のもの"}`) : row("ok", "スライドの動画", `${when(v.mtime)}・音声と合っています`));
   for (const d of dialoguesFor(CARRY.timeline)) {
     const dv = staleSkitVideo(d);
     const any = PROJ.materials.find((m) => isDialogueOf(baseName(m.path), d.slide));
@@ -1112,7 +1114,10 @@ function renderProject() {
   $("btnH2V").disabled = !sd;
   const stale = staleSlidesVideo(sd, CARRY.timeline);
   if (stale) {
-    $("h2vCheck").innerHTML += `<div class="issue">⚠ 音声を書き出し直したので、timeline.json が新しくなっています（${when(stale.tl)}）。
+    $("h2vCheck").innerHTML += stale.why === "slides"
+      ? `<div class="issue">⚠ スライドを作り直しました（${when(stale.at)}）。今のスライドの動画（${when(stale.video.mtime)} 書き出し）は、作り直す前のスライドです。
+      「読み込み直す」で新しいスライドを html2video に読み込ませて、書き出し直してください。</div>`
+      : `<div class="issue">⚠ 音声を書き出し直したので、timeline.json が新しくなっています（${when(stale.at)}）。
       今のスライドの動画（${when(stale.video.mtime)} 書き出し）は前の音声の長さです。
       「読み込み直す」で新しい timeline.json を html2video に読み込ませて、書き出し直してください。</div>`;
   }
@@ -1138,11 +1143,16 @@ function slidesVideoOf(sd) {
   const key = `スライド_${sd.name.replace(/[\\/]/g, "_")}`;
   return PROJ.materials.filter((m) => baseName(m.path).startsWith(key)).sort((a, b) => b.mtime - a.mtime)[0] || null;
 }
+// スライドの動画が古いか：書き出したあとに、音声を書き出し直した（why "audio"）か、スライドを作り直した（why "slides"）
 function staleSlidesVideo(sd, timeline, video) {
-  const t = timeline && PROJ.tts.find((x) => x.timeline === timeline);
   const v = video || slidesVideoOf(sd);
-  if (!t || !t.timelineMtime || !v) return null;
-  return t.timelineMtime > v.mtime + 2 ? { video: v, tl: t.timelineMtime } : null;
+  if (!v) return null;
+  sd = sd || (PROJ.slideDirs || []).find((d) => slidesVideoOf(d) && baseName(v.path).startsWith(`スライド_${d.name.replace(/[\\/]/g, "_")}`));
+  const smt = sd ? Math.max(sd.mtime || 0, sd.htmlMtime || 0) : 0;
+  if (smt > v.mtime + 2) return { video: v, why: "slides", at: smt };
+  const t = timeline && PROJ.tts.find((x) => x.timeline === timeline);
+  if (!t || !t.timelineMtime) return null;
+  return t.timelineMtime > v.mtime + 2 ? { video: v, why: "audio", at: t.timelineMtime, tl: t.timelineMtime } : null;
 }
 // SkitScope で書き出した対話の動画（対話_スライドN.mp4）が、対話の音声より古いか。古ければその動画
 // 「対話_スライドN」の動画か（スライド1 に スライド12 の動画を数えない）
@@ -1303,7 +1313,7 @@ function renderFinSlidesNote() {
   const stale = v && staleSlidesVideo(null, CARRY.timeline, v);
   const off = v && t && v.duration && Math.abs(v.duration - t.totalSec) >= 2;
   $("finSlidesNote").innerHTML = stale
-    ? `<div class="issue">⚠ このスライドの動画（${when(v.mtime)} 書き出し）より後に、音声を書き出し直しています（${when(stale.tl)}）。
+    ? `<div class="issue">⚠ このスライドの動画（${when(v.mtime)} 書き出し）より後に、${stale.why === "slides" ? "スライドを作り直しています" : "音声を書き出し直しています"}（${when(stale.at)}）。
        4 スライドを動画に で読み込み直して、書き出し直してください。</div>`
     : off ? `<div class="issue">⚠ 長さが音声と合いません（動画 ${Math.round(v.duration)}秒・音声 ${Math.round(t.totalSec)}秒）。</div>` : "";
   if (PROJ) renderReady();

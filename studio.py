@@ -1142,6 +1142,7 @@ def project(d):
             "theme": data.get("theme"), "count": len(data.get("slides", [])), "telopSafe": data.get("telopSafe", False),
             "imageLayout": data.get("imageLayout") or "theme",
             "mtime": sj.stat().st_mtime,
+            "htmlMtime": (sj.parent / "training_animated.html").stat().st_mtime if (sj.parent / "training_animated.html").exists() else 0,
             # スライドそのもの（slides.json）と各 timeline.json の食い違い。元の台本が無くても確かめられる
             # スライドを作ったあとに台本が変わったか（変わったスライドの番号）
             "scriptChanges": script_changes_safe(sj),
