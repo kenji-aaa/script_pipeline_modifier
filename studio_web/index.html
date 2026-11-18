@@ -182,7 +182,8 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
               <label>動画用（秒）</label><div class="row" style="margin:0">
                 <span class="note">頭の無音</span><input type="number" id="ttsLead" step="0.1" min="0" max="5" style="width:70px">
                 <span class="note">終わりの無音</span><input type="number" id="ttsTail" step="0.1" min="0" max="5" style="width:70px">
-                <span class="note">fps</span><input type="number" id="ttsFps" step="1" min="1" max="60" style="width:70px"></div>
+                <span class="note">fps</span><input type="number" id="ttsFps" step="1" min="1" max="60" style="width:70px">
+                <span class="note" title="読み上げないスライド（「読まない」印の章扉など）を映しておく秒数">無音のスライド</span><input type="number" id="ttsSilent" step="0.5" min="0.5" max="30" style="width:70px"></div>
               <label>対話の話者</label><div id="ttsSpeakers"></div>
             </div>
             <div class="row" style="margin-top:10px"><button class="small" id="ttsSaveSet">設定を保存</button>

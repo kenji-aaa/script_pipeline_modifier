@@ -82,7 +82,7 @@ DEFAULT_SETTINGS = {
     "vvUrl": "http://127.0.0.1:50021", "vvVoice": 13, "vvSpeed": 1.1, "vvPitch": 0.0, "vvIntonation": 1.0, "vvVolume": 1.0,
     "dialogueGapSec": 0.4, "splitSentences": True, "splitGapSec": 0.7,
     "autoReadCheck": True,
-    "videoLeadSec": 1.0, "videoTailSec": 2.0, "videoSilentSlideSec": 3.0, "videoFps": 30.0,
+    "videoLeadSec": 1.0, "videoTailSec": 2.0, "videoSilentSlideSec": 5.0, "videoFps": 30.0,
 }
 
 TITLE_PAUSE = "<#0.5#>"
