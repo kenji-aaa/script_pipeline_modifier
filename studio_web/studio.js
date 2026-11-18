@@ -374,7 +374,6 @@ const shortPath = (p) => { const a = p.split(/[\\/]/).filter(Boolean); return a.
 function renderRoots() {
   $("rootSel").innerHTML = (ST.recentRoots || [ST.root]).map((r) => `<option value="${esc(r)}" title="${esc(r)}">${esc(shortPath(r))}</option>`).join("");
   $("rootSel").value = ST.root;
-  $("emptyRoot").textContent = `いま見ているフォルダ：${ST.root}`;
 }
 async function changeRoot(r) {
   if (!r) return;
