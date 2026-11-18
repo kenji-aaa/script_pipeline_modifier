@@ -2482,8 +2482,8 @@ async function applyScriptChanges(sd) {
 function partialDialog(sd) {
   const TYPE_JA = { title: "タイトル", chapter: "章扉", dialogue: "対話", content: "本文" };
   modal(`画像を変えて作り直す：${sd.name}`, `
-    <p class="note">スライドごとに「なし／画像」を選んで「作り直す」を押してください。変えていないスライドの画像・動画はそのまま使います。<br>
-      画像を新しく入れるスライドは、画像の幅に合わせて AI が構成を組み直します（文章の中身は前回を元にします）。「構成も作り直す」にチェックしたスライドも組み直します。</p>
+    <p class="note"><b>作り直したいスライドの「作り直す」にチェック</b>を入れて、下の「作り直す」を押してください。チェックしたスライドだけ、AI が組み直して画像も新しく作ります（表紙は、題・サブタイトルは台本のまま、画像と小見出しを作り直します）。<br>
+      チェックしていないスライドは、文章も画像もそのままです。画像を入れる・外すは、左の「なし／画像」で選びます。</p>
     <div class="pick-list" style="max-height:52vh">${sd.slidesMedia.map((m) => {
       const can = m.type === "title" || m.type === "content", canVideo = m.media === "video";   // 動画（Veo）は使わない
       return `<label class="${m.media === "video" ? "on vid" : m.media === "image" ? "on" : can ? "" : "off"}">
@@ -2493,7 +2493,7 @@ function partialDialog(sd) {
           ${canVideo ? `<option value="video" ${m.media === "video" ? "selected" : ""}>動画</option>` : ""}</select>` : `<span class="pm"></span>`}
         <span class="pn">スライド${m.n}</span><span class="pk">${TYPE_JA[m.type] || m.type}</span>
         <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.title)}</span>
-        ${m.type === "content" ? `<label class="chk" style="padding:0;border:0;background:none;flex:none"><input type="checkbox" data-pr="${m.n}">構成も作り直す</label>` : ""}
+        ${can ? `<label class="chk" style="padding:0;border:0;background:none;flex:none" title="このスライドを AI で組み直し、画像も新しく作ります"><input type="checkbox" data-pr="${m.n}">作り直す</label>` : ""}
       </label>`; }).join("")}</div>
     <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="note" id="pmCost"></span><button id="pmRun">作り直す</button></div>`, true);
   const plan = () => {
@@ -2510,7 +2510,8 @@ function partialDialog(sd) {
     const p = plan();
     const reimg = p.recompose.filter((n) => p.imgs.includes(n)).length;      // 組み直したスライドの画像は作り直す
     const usd = reimg * ST.imageCost + p.newVid.length * ST.videoCost;
-    $("pmCost").textContent = p.changed ? `組み直し ${p.recompose.length}枚・新しい画像 ${reimg}枚・新しい動画 ${p.newVid.length}本${C(`（${JPY(usd)}）`)}` : "変更はありません";
+    $("pmCost").textContent = p.changed ? `作り直す ${p.recompose.length}枚（スライド${p.recompose.join("・") || "—"}）・新しい画像 ${reimg}枚${p.newVid.length ? `・新しい動画 ${p.newVid.length}本` : ""}${C(`（${JPY(usd)}）`)}`
+      : "作り直すスライドにチェックを入れてください";
   };
   document.querySelectorAll("select[data-pm], input[data-pr]").forEach((el) => el.addEventListener("change", update));
   update();
