@@ -31,7 +31,36 @@ function opt(sel, items, keep) {
   sel.innerHTML = items.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
   if (prev && items.some(([v]) => v === prev)) sel.value = prev;
 }
-function toast(msg) { alert(msg); }
+// お知らせ：画面の右下に出す（ブラウザの alert は使わない）。
+// 読み上げソフトにも伝わるよう、入れ物を最初から aria-live にしておき、困ったこと（エラー）は role="alert" で先に読ませる。
+// 普通のお知らせは長さに応じて 6〜20 秒で消える。マウスを乗せている間・キーボードで選んでいる間は消さない。
+// 困ったことは、読み落とさないよう「✕」で閉じるまで残す。
+const TOASTS = document.createElement("div");
+TOASTS.className = "toasts";
+TOASTS.setAttribute("aria-live", "polite");
+document.body.appendChild(TOASTS);
+const TOAST_ERR = /できません|できませんでした|失敗|エラー|見つかりません|ありません|分からなくなりました|作業中です|読み込めません/;
+function toast(msg, kind) {
+  msg = String(msg ?? "");
+  const err = kind ? kind === "error" : TOAST_ERR.test(msg);
+  const t = document.createElement("div");
+  t.className = "toast" + (err ? " err" : "");
+  if (err) t.setAttribute("role", "alert");
+  t.innerHTML = `<span class="toast-ic" aria-hidden="true">${err ? "⚠" : "✔"}</span><div class="toast-msg"></div>
+    <button type="button" class="toast-x ghost" aria-label="このお知らせを閉じる">✕</button>`;
+  t.querySelector(".toast-msg").textContent = msg;
+  let timer = 0;
+  const close = () => { clearTimeout(timer); t.remove(); };
+  const later = () => { if (!err) { clearTimeout(timer); timer = setTimeout(close, Math.min(20000, 6000 + msg.length * 80)); } };
+  t.querySelector(".toast-x").onclick = close;
+  t.addEventListener("mouseenter", () => clearTimeout(timer));
+  t.addEventListener("focusin", () => clearTimeout(timer));
+  t.addEventListener("mouseleave", () => { if (!t.contains(document.activeElement)) later(); });
+  t.addEventListener("focusout", (e) => { if (!t.contains(e.relatedTarget) && !t.matches(":hover")) later(); });
+  while (TOASTS.children.length >= 4) TOASTS.firstChild.remove();   // 古いものから消す
+  TOASTS.appendChild(t);
+  later();
+}
 // 費用のかかる作業の確認。ブラウザの confirm の代わりに、何をするか・いくらかかるかを大きく出す。
 // o：{service, title, usd, yen, rows: [[見出し, 中身]], note, ok, safeDefault}。戻り値：やるなら true
 const YEN_PER_USD = 150;
@@ -44,17 +73,29 @@ function ask(o) {
     const yenText = yen == null ? "" : yen < 1 ? "1円未満" : `約${Math.round(yen).toLocaleString("ja-JP")}円`;
     const el = document.createElement("div");
     el.className = "ask";
-    el.innerHTML = `<div class="ask-box" role="dialog" aria-modal="true">
-      <div class="ask-top">${o.service ? `<span class="ask-svc">${esc(o.service)}</span>` : ""}<h3 class="ask-title">${esc(o.title)}</h3></div>
+    const back = document.activeElement;   // 閉じたら、開く前に選んでいた所へ戻す
+    el.innerHTML = `<div class="ask-box" role="dialog" aria-modal="true" aria-labelledby="askTitle">
+      <div class="ask-top">${o.service ? `<span class="ask-svc">${esc(o.service)}</span>` : ""}<h3 class="ask-title" id="askTitle">${esc(o.title)}</h3></div>
       ${yen == null ? "" : `<div class="ask-cost ${yen ? "" : "free"}"><b>${yen ? yenText : "費用なし"}</b></div>`}
       ${(o.rows || []).length ? `<dl class="ask-rows">${o.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
       ${o.note ? `<div class="ask-note">${esc(o.note)}</div>` : ""}
       <div class="ask-btns"><button class="ghost" data-ask="0">やめる</button>${o.alt ? `<button class="ghost" data-ask="2">${esc(o.alt)}</button>` : ""}<button data-ask="1">${esc(o.ok || "実行する")}${yen ? `（${yenText}）` : ""}</button></div>
     </div>`;
-    const done = (v) => { el.remove(); document.removeEventListener("keydown", key, true); resolve(v); };
+    const done = (v) => {
+      el.remove(); document.removeEventListener("keydown", key, true);
+      if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
+      resolve(v);
+    };
     const val = (d) => (d === "1" ? true : d === "2" ? "alt" : false);   // 3つめのボタン（o.alt）は "alt"
     const key = (e) => {
       if (e.key === "Escape") { e.preventDefault(); done(false); }
+      // Tab は確認の中だけを回る（後ろの画面へ抜けて、確認が開いたまま迷子にならないように）
+      if (e.key === "Tab") {
+        const bs = [...el.querySelectorAll("button")];
+        const i = bs.indexOf(document.activeElement);
+        e.preventDefault();
+        bs[(i + (e.shiftKey ? -1 : 1) + bs.length) % bs.length].focus();
+      }
       // Enter は、いま選ばれているボタン（Tab で「やめる」に移っていればやめる）
       if (e.key === "Enter") { e.preventDefault(); const f = document.activeElement; done(f && f.dataset && f.dataset.ask ? val(f.dataset.ask) : true); }
     };

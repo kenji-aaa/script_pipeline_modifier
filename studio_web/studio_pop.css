@@ -29,9 +29,12 @@ html.ui-pop button:disabled{box-shadow:none;transform:none}
 html.ui-pop .text-btn,html.ui-pop .menu-item,html.ui-pop .icon-btn,html.ui-pop .rail-btn,html.ui-pop .tab,html.ui-pop .menu-btn.icon-btn{box-shadow:none;transform:none}
 html.ui-pop .text-btn{color:var(--accent);font-weight:700}
 html.ui-pop .menu-item{border-radius:12px;font-size:14.5px;padding:10px 12px}
-/* キーボードで選んでいる所：黄色の太い枠（見落とさないように） */
+/* キーボードで選んでいる所：内側から 白・濃い紺・黄色 の三重の枠。
+   黄色だけだと羊皮紙色や金のボタンの上で見えないので、明るい地では紺が、暗い地（左端のメニュー）では白と黄色が見える。
+   ボタンの影（box-shadow）に負けないよう !important */
 html.ui-pop button:focus-visible,html.ui-pop select:focus-visible,html.ui-pop input:focus-visible,html.ui-pop textarea:focus-visible,
-html.ui-pop summary:focus-visible,html.ui-pop a:focus-visible{outline:3px solid #ffc400;outline-offset:2px;box-shadow:none}
+html.ui-pop summary:focus-visible,html.ui-pop a:focus-visible,html.ui-pop [tabindex]:focus-visible{
+  outline:3px solid #14105a!important;outline-offset:2px;box-shadow:0 0 0 2px #fff,0 0 0 8px #ffd84d!important}
 
 /* 入力欄・チェック */
 html.ui-pop select,html.ui-pop input[type=text],html.ui-pop input:not([type]),html.ui-pop input[type=number],html.ui-pop textarea{

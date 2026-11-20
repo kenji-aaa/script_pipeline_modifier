@@ -752,3 +752,15 @@ details.side-more h4{margin:12px 0 4px}
 .im-regen{margin-top:8px}
 .im-regen > summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--accent)}
 .im-regen textarea{margin-top:6px;font-size:13px}
+
+/* ---- お知らせ（studio.js の toast）：右下に出す。読み上げソフトにも伝わる（aria-live / role="alert"） ---- */
+.toasts{position:fixed;right:18px;bottom:18px;z-index:250;display:flex;flex-direction:column;gap:10px;width:min(420px,calc(100vw - 36px));pointer-events:none}
+.toast{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;background:var(--panel,#fff);color:var(--ink,#1a1a1a);
+  border:2px solid var(--accent);border-left-width:8px;border-radius:12px;padding:12px 10px 12px 14px;
+  box-shadow:0 10px 30px rgba(0,0,0,.22);font-size:14.5px;line-height:1.6;animation:askIn .15s ease-out}
+.toast.err{border-color:var(--bad,#c0392b)}
+.toast-ic{flex:none;font-size:18px;line-height:1.4;color:var(--accent)}
+.toast.err .toast-ic{color:var(--bad,#c0392b)}
+.toast-msg{flex:1;white-space:pre-line;overflow-wrap:anywhere}
+.toast-x{flex:none;min-width:32px;height:32px;padding:0;border-radius:8px}
+@media (prefers-reduced-motion:reduce){.toast{animation:none}}
