@@ -30,6 +30,8 @@ with sync_playwright() as p:
 
     page.click('[data-tab="3"]')
     page.wait_for_timeout(7000)
+    # 説明用に「新しいスライドをまだ読み込んでいない」お知らせを出す（読み込みの記録だけ古くする。ファイルは変えない）
+    page.evaluate("() => { if (LOADED.h2v) { LOADED.h2v = LOADED.h2v.split('#')[0] + '#old'; renderToolNotes(); } }")
     if page.evaluate("() => document.getElementById('h2vCheck').innerText.trim().length > 0"):
         mk(page, "#h2vCheck", "1")
     else:

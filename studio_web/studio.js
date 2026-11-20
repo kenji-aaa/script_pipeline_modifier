@@ -1187,12 +1187,13 @@ function renderToolNotes() {
   if (sa) $("h2vCheck").innerHTML += `<div class="issue">⚠ ${esc(sa.text)}。「2 音声」で作り直してから書き出してください（このまま書き出すと古い読みの動画になります）。</div>`;
   $("btnH2V").disabled = !sd;
   const stale = staleSlidesVideo(sd, CARRY.timeline);
-  if (stale) {
-    // 新しいスライド・音声を html2video にもう読み込んであれば、書き出し直すだけ。まだならボタンを出す
-    const loaded = LOADED.h2v && LOADED.h2v === h2vKey();
+  // 「書き出し直して」は上の「次にやること」が言うので、ここでは言わない（二重にしない）。
+  // ここに出すのは、新しいスライド・音声を html2video にまだ読み込んでいないときの、読み込むボタンだけ
+  // （まだ一度も開いていないときは、タブを開いたときに新しいものを読み込むので出さない）
+  if (stale && LOADED.h2v && LOADED.h2v !== h2vKey()) {
     const what = stale.why === "slides" ? "スライド" : "音声";
-    $("h2vCheck").innerHTML += `<div class="issue">⚠ ${what}が新しくなりました（${when(stale.at)}）。今のスライドの動画（${when(stale.video.mtime)}）は前の${what}のままです。
-      ${loaded ? "下の html2video で書き出し直してください。" : `<button class="small" data-toolreload="h2v">新しい${what}を読み込む</button> を押してから、書き出し直してください。`}</div>`;
+    $("h2vCheck").innerHTML += `<div class="issue">⚠ 新しい${what}を、まだ html2video に読み込んでいません。
+      <button class="small" data-toolreload="h2v">新しい${what}を読み込む</button></div>`;
   }
   mark("m3", stale ? "warn" : c ? (c.issues.length ? "bad" : "ok") : "",
        stale ? "要書き出し" : c ? (c.issues.length ? "音声が合わない" : "✓") : "");
@@ -1204,11 +1205,14 @@ function renderToolNotes() {
   $("btnSkit").disabled = !dls.length;
   $("skitPick").hidden = dls.length < 2;
   const oldSkits = dls.filter((d) => staleSkitVideo(d));
-  $("skitCheck").innerHTML = oldSkits.map((d) => { const v = staleSkitVideo(d);
-    const here = d.timing === CARRY.dialogue, loaded = here && LOADED.skit && LOADED.skit === skitKey(d);
-    return `<div class="issue">⚠ スライド${d.slide}の対話の音声が新しくなりました（${when(d.audioMtime)}）。今の動画（${when(v.mtime)}）は前の音声のままです。
-    ${!here ? `上の「対話の場面」でスライド${d.slide}を選んで、書き出し直してください。` : loaded ? "下の SkitScope で書き出し直してください。"
-      : `<button class="small" data-toolreload="skit">新しい音声を読み込む</button> を押してから、書き出し直してください。`}</div>`; }).join("");
+  // ここでも「書き出し直して」は「次にやること」に任せる。出すのは、ほかの場面も古いとき（どれか分かるように）と、読み込むボタンだけ
+  $("skitCheck").innerHTML = oldSkits.map((d) => {
+    const here = d.timing === CARRY.dialogue;
+    if (!here) return oldSkits.length > 1 || !dls.some((x) => x.timing === CARRY.dialogue && staleSkitVideo(x))
+      ? `<div class="issue">⚠ スライド${d.slide}の対話も、音声が新しくなっています。上の「対話の場面」で選んで書き出し直してください。</div>` : "";
+    return LOADED.skit && LOADED.skit !== skitKey(d)
+      ? `<div class="issue">⚠ 新しい音声を、まだ SkitScope に読み込んでいません。 <button class="small" data-toolreload="skit">新しい音声を読み込む</button></div>` : "";
+  }).join("");
   if (oldSkits.some((d) => d.timing !== CARRY.dialogue)) $("skitPick").hidden = false;
   mark("m4", oldSkits.length ? "warn" : "", oldSkits.length ? "要書き出し" : dls.length ? `対話 ${dls.length}` : "");
   renderFinish();
@@ -3301,7 +3305,10 @@ function loadTool(frame, status, name, key, slot, force, onload) {
   if (!key) { $(status).textContent = "読み込むファイルがありません"; return; }
   if (!force && LOADED[slot] === key) return;
   if (!force && LOADED[slot] && LOADED[slot].split("#")[0] === key.split("#")[0]) {
-    $(status).innerHTML = `<span class="warn">⚠ 読み込んだあとで、中身が新しくなりました。</span> <button class="small" data-toolreload="${slot}">新しい内容を読み込む</button>`;
+    // 下のお知らせに読み込むボタンがもう出ていれば、ここには出さない（二重にしない）
+    const chk = $(slot === "h2v" ? "h2vCheck" : "skitCheck");
+    $(status).innerHTML = chk && chk.querySelector("[data-toolreload]") ? ""
+      : `<span class="warn">⚠ 読み込んだあとで、中身が新しくなりました。</span> <button class="small" data-toolreload="${slot}">新しい内容を読み込む</button>`;
     return;
   }
   LOADED[slot] = key;
