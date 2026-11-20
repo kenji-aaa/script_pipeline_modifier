@@ -1143,6 +1143,7 @@ function renderProject() {
           ${d.slidesMedia && d.slidesMedia.length && d.version >= 2 ? `<button class="menu-item" data-act="partial" data-path="${esc(d.path)}">画像を変えて作り直す</button>` : ""}
           ${d.version >= 2 ? `<button class="menu-item" data-act="images" data-path="${esc(d.path)}">画像を差し替える…</button>` : ""}
           <button class="menu-item" data-act="rebuild" data-path="${esc(d.slidesJson)}" data-theme="${esc(d.theme || "")}">HTML だけ作り直す（AI なし）</button>
+          <button class="menu-item" data-act="retheme" data-path="${esc(d.slidesJson)}" data-theme="${esc(d.theme || "")}">テーマを変えて作り直す（AI なし）…</button>
         </span></span>
         ${d.html ? `<button class="ghost small" data-act="preview" data-path="${esc(d.html)}">見る</button>` : ""}
       </span></div>`;
@@ -1764,6 +1765,7 @@ document.addEventListener("click", async (e) => {
                     timeline: matchTimeline(slideOf(path)) || CARRY.timeline || null },
                   "HTMLの作り直し");
   }
+  if (b.dataset.act === "retheme") return rethemeDialog(path, b.dataset.theme);
   if (b.dataset.act === "addVideos") return addVideosDialog(slideOf(path));
   if (b.dataset.act === "partial") return partialDialog(slideOf(path));
   if (b.dataset.act === "images") return imagesDialog(slideOf(path));
@@ -2809,6 +2811,30 @@ function addVideosDialog(sd) {
                      note: "1本あたり数分かかります。", ok: "動画を作る" })) return;
     closeModal();
     runJob({ kind: "addVideos", slidesJson: sd.slidesJson, slides, motions, review: $("chkReview").checked }, "動画を足す");
+  };
+}
+
+// ---- できているスライドのテーマだけを変えて、HTML を作り直す（画像・文・画像の置き方・テロップの空きはそのまま。AI なし） ----
+function rethemeDialog(slidesJson, cur) {
+  const samples = ST.themeSamples || {};
+  modal("テーマを変えて作り直す", `<p class="note">画像や文はそのままで、見た目（テーマ）だけを変えて、スライドの HTML を作り直します。AI は使わないので費用はかかりません。<br>
+      動画に反映するには、このあと「スライドを動画に」でもう一度動画にしてください。前のテーマに戻すときも、ここで選び直せます。</p>
+    <div class="row"><label for="rtTheme">テーマ</label><select id="rtTheme">${Object.entries(ST.themes).map(([k, v]) =>
+      `<option value="${esc(k)}" ${k === cur ? "selected" : ""}>${esc(v)}${k === cur ? "（いまのテーマ）" : ""}</option>`).join("")}</select>
+      <button class="ghost small" id="rtSample">見本</button></div>
+    <div class="row" style="margin-top:14px"><button id="rtGo">このテーマで作り直す</button></div>`);
+  $("rtSample").onclick = () => {
+    const f = samples[$("rtTheme").value];
+    if (!f) return toast("このテーマの見本はまだありません。");
+    previewSlides(f);
+  };
+  $("rtGo").onclick = () => {
+    const theme = $("rtTheme").value;
+    if (theme === cur) return toast("いまと同じテーマです。ほかのテーマを選んでください。");
+    closeModal();
+    const sd = PROJ.slideDirs.find((d) => d.slidesJson === slidesJson);
+    runJob({ kind: "rebuild", slidesJson, theme, timeline: (sd && matchTimeline(sd)) || CARRY.timeline || null },
+           `テーマを「${themeLabel(theme)}」にして作り直す`);
   };
 }
 
