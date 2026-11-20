@@ -166,3 +166,5 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* 見た目の保存先（全部の動画で共通／この動画だけ） */
 .te-scope{display:flex;gap:18px;flex-wrap:wrap;margin:4px 0 2px;padding:8px 12px;border-radius:10px;background:var(--accent-soft,#eef3ff)}
 .te-scope .ck{margin:0;font-weight:700}
+/* この行だけ見た目を変えている印 */
+.te-own{margin-top:4px;padding:3px 10px;border-radius:8px;background:#fff1d6;color:#7a4100;font-weight:700;font-size:.92em;display:inline-block}

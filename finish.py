@@ -475,6 +475,56 @@ def effective_style(finish_dir=None):
     return (video_style(finish_dir) if finish_dir else None) or telop_style()
 
 
+# テロップ1行ごとの見た目（字幕調整の画面で「選んだテロップだけ」変えたもの）。SRT の横に置く。
+# 行の番号は直すとずれるので、文字と出る時間で結びつける（仕上げでずらしても、文字が同じなら残る）
+def block_styles_path(srt):
+    srt = Path(srt)
+    return srt.with_name("." + srt.name[: -len(".srt")] + "の見た目.json")
+
+
+def clean_block_style(ov):
+    """テロップ1行だけの見た目：変えたところだけ残す（使えない値は捨てる）。"""
+    if not isinstance(ov, dict) or not ov:
+        return None
+    full = clean_style(ov)
+    keep = {k: full[k] for k in ov if k in TELOP_STYLE_DEFAULT}
+    return keep or None
+
+
+def save_block_styles(srt, entries):
+    """entries：[(出る, 消える, 文字, 見た目 or None)]。1つも無ければファイルを消す。"""
+    rows = [{"a": round(e[0], 3), "t": e[2], "s": e[3]} for e in entries if len(e) > 3 and e[3]]
+    f = block_styles_path(srt)
+    if not rows:
+        f.unlink(missing_ok=True)
+        return
+    f.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def with_block_styles(srt, entries):
+    """SRT から読んだ [(出る, 消える, 文字)] に、テロップ1行ごとの見た目を4つ目として付ける（無い行は None）。
+    同じ文字の行が2つ以上あるときは、出る時間がいちばん近いものに付ける。"""
+    try:
+        rows = json.loads(block_styles_path(srt).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rows = []
+    out, used = [], set()
+    for a, b, t, *_ in entries:
+        best = None
+        for k, r in enumerate(rows):
+            if k in used or not isinstance(r, dict) or r.get("t") != t:
+                continue
+            d = abs(float(r.get("a") or 0) - a)
+            if best is None or d < best[0]:
+                best = (d, k)
+        ov = None
+        if best is not None:
+            used.add(best[1])
+            ov = clean_block_style(rows[best[1]].get("s"))
+        out.append((a, b, t, ov))
+    return out
+
+
 def _edits_path(srt):
     return Path(srt).parent / EDITS_FILE
 
@@ -1241,9 +1291,8 @@ def _ass_color(hexcolor, opacity=100):
     return f"&H{a:02X}{b}{g}{r}".upper()
 
 
-def write_ass(entries, path, style=None):
-    """焼き込み用の字幕（画面のピクセルで大きさを決めるため ASS にする）。見た目は telop_style。"""
-    s = clean_style(style) if style is not None else telop_style()
+def _ass_layers(s, suf=""):
+    """1つの見た目の ASS の Style 行と、テロップ1行を重ねて描く Dialogue 行を作る関数。suf：Style の名前の後ろ"""
     bold, fat, _ = TELOP_WEIGHTS[s["weight"]]
     fill = _ass_color(s["color"])
     if s["box"]:     # 帯：BorderStyle 3 は文字の後ろに四角（色は縁の色の欄・余白は縁の太さ）
@@ -1251,12 +1300,12 @@ def write_ass(entries, path, style=None):
     else:            # 太らせるぶん、縁はその外側に出す
         border, outline_col, outline = 1, _ass_color(s["outlineColor"]), s["outline"] + fat
     b = -1 if bold and s["font"] not in NO_BOLD_FONTS else 0
-    fat_style = (f"Style: Fat,{s['font']},{s['size']},{fill},{fill},{fill},{fill},{b},0,0,0,100,100,0,0,"
+    fat_style = (f"Style: Fat{suf},{s['font']},{s['size']},{fill},{fill},{fill},{fill},{b},0,0,0,100,100,0,0,"
                  f"1,{fat},0,2,80,80,{s['marginV']},1\n") if fat else ""
 
     def style_line(name, col, width):        # 縁の1枚（文字も縁の色で塗る。上の層に隠れる）
         c = _ass_color(col)
-        return (f"Style: {name},{s['font']},{s['size']},{c},{c},{c},{c},{b},0,0,0,100,100,0,0,"
+        return (f"Style: {name}{suf},{s['font']},{s['size']},{c},{c},{c},{c},{b},0,0,0,100,100,0,0,"
                 f"1,{width},0,2,80,80,{s['marginV']},1\n")
     # 重ねる縁：内側の縁（Telop）の外に、2本目・3本目を順に足す。奥（外側）ほど下の層
     outer, extra = (outline if not s["box"] else 0), []
@@ -1276,8 +1325,44 @@ def write_ass(entries, path, style=None):
     shad_style = ""
     if has_shadow and not s["box"]:
         t_ = "&HFF000000"
-        shad_style = (f"Style: Shad,{s['font']},{s['size']},{t_},{t_},{t_},{t_},{b},0,0,0,100,100,0,0,"
+        shad_style = (f"Style: Shad{suf},{s['font']},{s['size']},{t_},{t_},{t_},{t_},{b},0,0,0,100,100,0,0,"
                       f"1,{max(outer, 0.01)},0,2,80,80,{s['marginV']},1\n")
+    styles = (f"Style: Telop{suf},{s['font']},{s['size']},{fill},{fill},{outline_col},"
+              f"{outline_col},{b},0,0,0,100,100,0,0,"
+              f"{border},{outline},0,2,80,80,{s['marginV']},1\n{fat_style}{extra_styles}{shad_style}")
+
+    def events(ta, tz, t):           # 奥から：影 → いちばん外の縁 → 外側の縁 → 内側の縁と文字 → 太らせる層
+        ev = []
+        if shad_style:
+            ev.append(f"Dialogue: 0,{ta},{tz},Shad{suf},,0,0,0,,{shad_tag}{t}")
+        for i, (n, _, _) in enumerate(reversed(extra)):
+            ev.append(f"Dialogue: {1 + i},{ta},{tz},{n}{suf},,0,0,0,,{t}")
+        top = 1 + len(extra)
+        ev.append(f"Dialogue: {top},{ta},{tz},Telop{suf},,0,0,0,,{shad_tag if s['box'] else ''}{t}")
+        if fat:
+            ev.append(f"Dialogue: {top + 1},{ta},{tz},Fat{suf},,0,0,0,,{t}")
+        return ev
+    return styles, events
+
+
+def write_ass(entries, path, style=None):
+    """焼き込み用の字幕（画面のピクセルで大きさを決めるため ASS にする）。見た目は telop_style。
+    entries の4つ目に、そのテロップだけの見た目（変えたところだけ）があれば、それを重ねて使う。"""
+    s = clean_style(style) if style is not None else telop_style()
+    kinds = {}                         # 見た目ごとに Style をまとめる（同じ見た目のテロップは同じ Style）
+
+    def kind(ov):
+        eff = clean_style({**s, **ov}) if ov else s
+        key = json.dumps(eff, sort_keys=True)
+        if key not in kinds:
+            kinds[key] = _ass_layers(eff, "" if not kinds else f"_{len(kinds)}")
+        return kinds[key]
+    kind(None)
+    ev = []
+    for e in entries:
+        a, z, t = e[0], e[1], e[2]
+        _, events = kind(e[3] if len(e) > 3 else None)
+        ev += events(_ass_time(a), _ass_time(z), t.replace(chr(10), chr(92) + "N"))
     head = (
         "[Script Info]\nScriptType: v4.00+\n"
         f"PlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
@@ -1285,23 +1370,9 @@ def write_ass(entries, path, style=None):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
         "MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Telop,{s['font']},{s['size']},{fill},{fill},{outline_col},"
-        f"{outline_col},{b},0,0,0,100,100,0,0,"
-        f"{border},{outline},0,2,80,80,{s['marginV']},1\n{fat_style}{extra_styles}{shad_style}\n"
+        + "".join(st for st, _ in kinds.values()) + "\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
-    ev = []
-    for a, z, t in entries:          # 奥から：影 → いちばん外の縁 → 外側の縁 → 内側の縁と文字 → 太らせる層
-        t = t.replace(chr(10), chr(92) + "N")
-        ta, tz = _ass_time(a), _ass_time(z)
-        if shad_style:
-            ev.append(f"Dialogue: 0,{ta},{tz},Shad,,0,0,0,,{shad_tag}{t}")
-        for i, (n, _, _) in enumerate(reversed(extra)):
-            ev.append(f"Dialogue: {1 + i},{ta},{tz},{n},,0,0,0,,{t}")
-        top = 1 + len(extra)
-        ev.append(f"Dialogue: {top},{ta},{tz},Telop,,0,0,0,,{shad_tag if s['box'] else ''}{t}")
-        if fat:
-            ev.append(f"Dialogue: {top + 1},{ta},{tz},Fat,,0,0,0,,{t}")
     Path(path).write_text(head + "\n".join(ev) + "\n", encoding="utf-8")
 
 
@@ -1750,7 +1821,7 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
         log(f"✅ MP4：{clean}")
     if burn:
         log("    テロップを焼き込んだ MP4 に書き出し …")
-        made.append(str(burn_telop(clean, entries, out_dir / f"{name}_テロップ入り.mp4", log,
-                                   style=effective_style(out_dir))))
+        made.append(str(burn_telop(clean, with_block_styles(out_dir / f"{name}_テロップ.srt", entries),
+                                   out_dir / f"{name}_テロップ入り.mp4", log, style=effective_style(out_dir))))
         log(f"✅ テロップ入り MP4：{made[-1]}")
     return made

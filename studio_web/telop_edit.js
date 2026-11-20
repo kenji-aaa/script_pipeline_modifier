@@ -65,6 +65,7 @@
             <div class="te-scope" data-nobox-skip>
               <label class="ck"><input type="radio" name="teScope" value="global"> 全部の動画で共通</label>
               <label class="ck"><input type="radio" name="teScope" value="video"> この動画だけ</label>
+              <label class="ck"><input type="radio" name="teScope" value="block"> 選んだテロップだけ</label>
             </div>
             <p class="note" id="teScopeNote"></p>
             <p class="note">変えるとすぐ左の動画に映ります。止めている時間にテロップが無いときは、点線の枠で見本を出します（書き出した動画には出ません）。</p>
@@ -207,8 +208,9 @@
   function pickItem(i) {
     const it = TE.data.items[i];
     TE.item = it;
-    TE.entries = it.entries.map(([a, b, t]) => ({ a, b, t }));
+    TE.entries = it.entries.map(([a, b, t, s]) => (s ? { a, b, t, s } : { a, b, t }));
     TE.sel = -1;
+    if (TE.target === "block") { TE.target = null; syncScope(); }
     TE.undo = [];
     updateUndo();
     setDirty(false);
@@ -317,7 +319,11 @@
     const t = video.currentTime;
     let now = null;
     for (const e of TE.entries) if (e.a <= t && t < e.b) now = e;
-    const s = TE.style, k = q("teStage").clientWidth / TE.data.width;
+    // 「見た目」のタブで止めているときだけ、テロップが無い時間でも見本を出す（変えた結果が分かるように）。
+    // 本物のテロップと間違えないよう、点線の枠と「見本」の札を付ける。再生中は出さない
+    const sample = !now && TE.tab === "style" && video.paused;
+    if (sample) now = TE.entries[TE.sel] || TE.entries.find((e) => e.a >= t) || TE.entries[0] || { t: "テロップの見本です" };
+    const s = styleOf(now), k = q("teStage").clientWidth / TE.data.width;
     const w = (TE.data.weights || []).find((x) => x[0] === s.weight) || ["bold", true, 0];
     const bold = w[1] && !(TE.data.noBold || []).includes(s.font), fat = w[2];
     const lh = s.size * k, fs = lh / (TE.ratio[s.font] || 1.3);
@@ -328,10 +334,6 @@
     cap.style.lineHeight = `${lh}px`;
     cap.style.fontWeight = bold ? 700 : 400;
     cap.style.color = s.color;
-    // 「見た目」のタブで止めているときだけ、テロップが無い時間でも見本を出す（変えた結果が分かるように）。
-    // 本物のテロップと間違えないよう、点線の枠と「見本」の札を付ける。再生中は出さない
-    const sample = !now && TE.tab === "style" && video.paused;
-    if (sample) now = TE.entries[TE.sel] || TE.entries.find((e) => e.a >= t) || TE.entries[0] || { t: "テロップの見本です" };
     cap.classList.toggle("sample", sample);
     q("teSample").hidden = !sample;
     if (!now) { cap.innerHTML = ""; return; }
@@ -390,13 +392,13 @@
     if (n && e.b > n.a + 0.001) out.push("次の行と重なっています");
     if (!e.t.trim()) out.push("文字が空です（保存すると消えます）");
     if (e.t.split("\n").length > 2) out.push("3行以上あります");
-    if (tooWide(e.t)) out.push("1行が長すぎて、画面の横からはみ出します（途中で改行してください）");
+    if (tooWide(e.t, styleOf(e))) out.push("1行が長すぎて、画面の横からはみ出します（途中で改行してください）");
     return out;
   }
   // 書き出すときは自動で折り返さないので、いまの見た目（フォント・大きさ）で1行の幅を測る
   const widthCtx = document.createElement("canvas").getContext("2d");
-  function tooWide(text) {
-    const s = TE.style, d = TE.data;
+  function tooWide(text, st) {
+    const s = st || TE.style, d = TE.data;
     if (!s || !d) return false;
     const fs = s.size / (TE.ratio[s.font] || 1.3);
     widthCtx.font = `700 ${fs}px "${s.font}", sans-serif`;
@@ -410,6 +412,7 @@
         <div class="top"><b>${i + 1}</b><span>${fmt(e.a)} → ${fmt(e.b)}</span><span>（${(e.b - e.a).toFixed(1)}秒）</span>
           <span class="sp" style="flex:1"></span><button class="ghost small" data-do="play">▶ この行を再生</button></div>
         <textarea rows="${Math.min(3, e.t.split("\n").length)}" data-text aria-label="${i + 1}行目のテロップ">${esc(e.t)}</textarea>
+        ${e.s ? `<div class="te-own">🎨 この行だけ見た目を変えています（${esc(ownNames(e.s))}）</div>` : ""}
         ${iss.map((x) => `<div class="issue">⚠ ${esc(x)}</div>`).join("")}
         <div class="te-ctl">
           <span class="grp">出る <button class="ghost" data-do="a-">−0.1</button><button class="ghost" data-do="a+">+0.1</button><button class="ghost" data-do="a=" title="再生位置を、この行が出るところにする">今の位置に</button></span>
@@ -458,6 +461,7 @@
       const clip = q("teTlClips").querySelector(`.te-clip[data-i="${i}"]`);
       if (clip) { clip.classList.add("sel"); if (!fromTl) showInTl(TE.entries[i].a, TE.entries[i].b); }
       drawTl();
+      if (TE.target === "block") { TE.olShown = 1; syncScope(); syncStyleInputs(); renderCap(); }
     }
     showInfo();
     if (jump && TE.item.video) { video.pause(); TE.until = null; seek(TE.entries[i].a + 0.05); }
@@ -667,6 +671,7 @@
     if (TE.sel >= TE.entries.length) TE.sel = -1;
     updateUndo();
     setDirty(true);
+    if (TE.target === "block") syncStyleInputs();     // 1行だけの見た目を戻したときも、欄の値を合わせる
     renderList();
     renderCap();
     drawTl();
@@ -785,8 +790,27 @@
   el.querySelectorAll("[data-tetab]").forEach((b) => b.onclick = () => showTab(b.dataset.tetab));
 
   // ---- 見た目 ----
+  // テロップ1行ごとの見た目：e.s に「変えたところだけ」を持つ。使う見た目＝この動画の見た目＋e.s
+  const styleOf = (e) => (e && e.s ? { ...TE.style, ...e.s } : TE.style);
+  const blockMode = () => TE.target === "block" && !!TE.entries[TE.sel];
+  const curStyle = () => (blockMode() ? styleOf(TE.entries[TE.sel]) : TE.style);
+  const OWN_NAMES = { font: "フォント", size: "大きさ", weight: "太さ", color: "文字の色", outline: "縁", outlineColor: "縁",
+    outline2: "縁", outline2Color: "縁", outline3: "縁", outline3Color: "縁", shadow: "影", shadowColor: "影",
+    shadowOpacity: "影", shadowX: "影", shadowY: "影", shadowBlur: "影", marginV: "位置", box: "帯", boxColor: "帯", boxOpacity: "帯" };
+  const ownNames = (s) => [...new Set(Object.keys(s).map((k) => OWN_NAMES[k] || k))].join("・");
+  // 見た目を1つ変える：選んだテロップだけのときはその行に（全体と同じ値になったら外す）、それ以外は全体に
+  function setStyle(k, v) {
+    if (!blockMode()) { TE.style[k] = v; saveStyleSoon(); return; }
+    const e = TE.entries[TE.sel];
+    pushUndo();
+    const s = { ...(e.s || {}), [k]: v };
+    Object.keys(s).forEach((x) => { if (s[x] === TE.style[x]) delete s[x]; });
+    if (Object.keys(s).length) e.s = s; else delete e.s;
+    setDirty(true);
+    q("teJob").textContent = `${TE.sel + 1}行目だけの見た目を変えました。「保存」を押すと残ります`;
+  }
   function syncStyleInputs() {
-    const s = TE.style;
+    const s = curStyle();
     el.querySelectorAll("[data-st]").forEach((inp) => {
       const k = inp.dataset.st;
       if (inp.type === "checkbox") inp.checked = !!s[k]; else inp.value = s[k];
@@ -806,58 +830,85 @@
     q("teOlDel").hidden = !!s.box || TE.olShown <= 1;
     const ol = el.querySelector('[data-st="outlineColor"]');
     if (ol) ol.closest("label").hidden = !!s.box;
+    q("teStyleReset").textContent = blockMode() ? "この行の見た目を、ほかの行と同じに戻す" : "最初の見た目に戻す";
   }
-  q("teStyle").addEventListener("input", (e) => {
-    const inp = e.target.closest("[data-st]");
-    if (!inp) return;
-    const k = inp.dataset.st;
-    TE.style[k] = inp.type === "checkbox" ? inp.checked : inp.type === "range" ? Number(inp.value) : inp.value;
+  function afterStyle() {
     syncStyleInputs();
     renderCap();
     clearTimeout(TE.listTimer);
     TE.listTimer = setTimeout(renderList, 400);     // 大きさ・フォントを変えると「はみ出す」の知らせが変わる
-    saveStyleSoon();
+  }
+  q("teStyle").addEventListener("input", (e) => {
+    const inp = e.target.closest("[data-st]");
+    if (!inp || inp.name === "teScope") return;
+    if (TE.target === "block" && !blockMode()) { syncStyleInputs(); return toast("先に、左の一覧で見た目を変えたいテロップを選んでください。"); }
+    setStyle(inp.dataset.st, inp.type === "checkbox" ? inp.checked : inp.type === "range" ? Number(inp.value) : inp.value);
+    afterStyle();
   });
   q("teOlAdd").onclick = () => {          // 縁を1本足す（太さ 4 から始める）
     TE.olShown = Math.min(3, (TE.olShown || 1) + 1);
     const k = `outline${TE.olShown}`;
-    if (!(TE.style[k] > 0)) TE.style[k] = 4;
-    syncStyleInputs(); renderCap(); saveStyleSoon();
+    if (!(curStyle()[k] > 0)) setStyle(k, 4);
+    afterStyle();
   };
   q("teOlDel").onclick = () => {          // いちばん外の縁を消す
-    TE.style[`outline${TE.olShown}`] = 0;
+    const k = `outline${TE.olShown}`;
     TE.olShown = Math.max(1, TE.olShown - 1);
-    syncStyleInputs(); renderCap(); saveStyleSoon();
+    setStyle(k, 0);
+    afterStyle();
   };
   q("teStyleReset").onclick = () => {
     TE.olShown = 1;
-    TE.style = { ...TE.data.defaultStyle };
-    syncStyleInputs();
-    renderCap();
-    saveStyleSoon();
+    if (blockMode()) {                    // この行だけの見た目を外す（ほかの行と同じ見た目になる）
+      const e = TE.entries[TE.sel];
+      if (e.s) { pushUndo(); delete e.s; setDirty(true); }
+      q("teJob").textContent = `${TE.sel + 1}行目の見た目を、ほかの行と同じに戻しました。「保存」を押すと残ります`;
+      renderList();
+    } else {
+      TE.style = { ...TE.data.defaultStyle };
+      saveStyleSoon();
+    }
+    afterStyle();
   };
-  // 見た目の保存先：全部の動画で共通（設定）か、この動画だけ（この動画の「完成」フォルダ）
+  // 見た目の保存先：全部の動画で共通（設定）か、この動画だけ（この動画の「完成」フォルダ）。
+  // 「選んだテロップだけ」は、一覧で選んだ1行だけを変える（テロップの直しと一緒に「保存」で残す）
   const styleBody = () => (TE.scope === "video" ? { style: TE.style, scope: "video", dir: PROJ.dir } : { style: TE.style });
   function syncScope() {
-    el.querySelectorAll('input[name="teScope"]').forEach((r) => { r.checked = r.value === TE.scope; });
-    q("teScopeNote").textContent = TE.scope === "video"
-      ? "この動画だけの見た目です。ほかの動画は変わりません。「全部の動画で共通」に戻すと、この動画も共通の見た目になります。"
-      : "ここで変えると、ほかの動画をこれから書き出すときも同じ見た目になります。";
+    const cur = TE.target === "block" ? "block" : TE.scope;
+    el.querySelectorAll('input[name="teScope"]').forEach((r) => { r.checked = r.value === cur; });
+    q("teScopeNote").textContent = TE.target === "block"
+      ? (TE.entries && TE.entries[TE.sel]
+        ? `${TE.sel + 1}行目のテロップだけの見た目を変えます。ほかの行は変わりません。別の行を選ぶと、その行を変えられます。`
+        : "左の一覧で、見た目を変えたいテロップを選んでください。")
+      : TE.scope === "video"
+        ? "この動画だけの見た目です。ほかの動画は変わりません。「全部の動画で共通」に戻すと、この動画も共通の見た目になります。"
+        : "ここで変えると、ほかの動画をこれから書き出すときも同じ見た目になります。";
   }
   el.querySelectorAll('input[name="teScope"]').forEach((r) => r.addEventListener("change", async () => {
     const want = r.value;
-    if (want === TE.scope) return;
+    if (want === "block") {             // 選んだテロップだけ：保存先は変えず、変える相手を1行にする
+      TE.target = "block";
+      TE.olShown = 1;
+      syncScope(); syncStyleInputs(); renderCap();
+      return;
+    }
+    const wasBlock = TE.target === "block";
+    TE.target = null;
+    if (want === TE.scope) { TE.olShown = 1; syncScope(); syncStyleInputs(); renderCap(); return; }
     clearTimeout(TE.styleTimer);
     if (want === "video") {            // 今の見た目のまま、この動画だけの見た目として保存する（ここから変えてもほかの動画は変わらない）
       TE.scope = "video";
-      syncScope();
+      syncScope(); syncStyleInputs(); renderCap();
       try { const x = await api("/api/telopStyle", styleBody()); TE.data.style = x.style; TE.data.videoStyle = true; }
       catch (e) { toast(e.message); }
       q("teJob").textContent = "この動画だけの見た目にしました。ここで変えても、ほかの動画は変わりません";
       return;
     }
     if (!await ask({ title: "全部の動画で共通の見た目に戻します", note: "この動画だけの見た目は消えて、共通の見た目になります。",
-                     ok: "共通に戻す", safeDefault: true })) { syncScope(); return; }
+                     ok: "共通に戻す", safeDefault: true })) {
+      if (wasBlock) TE.target = "block";
+      syncScope(); syncStyleInputs(); return;
+    }
     try {
       const x = await api("/api/telopStyle", { scope: "dropVideo", dir: PROJ.dir });
       TE.scope = "global"; TE.data.videoStyle = false; TE.style = { ...x.style }; TE.data.style = x.style;
@@ -891,14 +942,14 @@
     const rev = TE.rev;
     try {
       const r = await api("/api/telopSave", { srt: TE.item.srt, srtMtime: TE.item.srtMtime,
-                                                entries: TE.entries.map((e) => [e.a, e.b, e.t]) });
+                                                entries: TE.entries.map((e) => [e.a, e.b, e.t, e.s || null]) });
       TE.item.srtMtime = r.srtMtime;
       if (TE.rev === rev) {
         TE.entries = TE.entries.filter((e) => e.t.trim()).sort((x, y) => x.a - y.a);
         setDirty(false);
         renderList();
       }   // 保存している間にまた直したときは、並べ替えずに「保存していない直し」のまま（行の番号がずれないように）
-      TE.item.entries = TE.entries.map((e) => [e.a, e.b, e.t]);
+      TE.item.entries = TE.entries.map((e) => [e.a, e.b, e.t, e.s || null]);
       TE.item.edited = true;
       if (!(TE.item.changed || []).length) q("teState").textContent = "手で直したテロップです";
       q("teJob").textContent = `保存しました（${r.count}行）`;

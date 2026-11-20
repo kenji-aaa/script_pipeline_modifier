@@ -1699,7 +1699,9 @@ def telop_info(d):
                       "burned": str(burned) if burned.exists() else None,
                       "burnedMtime": burned.stat().st_mtime if burned.exists() else None,
                       "srtMtime": srt.stat().st_mtime, "edited": bool(rec.get("savedAt")),
-                      "entries": [[round(a, 3), round(b, 3), t] for a, b, t in FN.read_srt(srt)]})
+                      # 4つ目：そのテロップだけの見た目（変えたところだけ。無ければ None）
+                      "entries": [[round(a, 3), round(b, 3), t, ov]
+                                  for a, b, t, ov in FN.with_block_styles(srt, FN.read_srt(srt))]})
     vs = FN.video_style(fd)
     return {"items": items, "style": vs or FN.telop_style(), "globalStyle": FN.telop_style(), "videoStyle": bool(vs),
             "defaultStyle": FN.TELOP_STYLE_DEFAULT,
@@ -1742,11 +1744,12 @@ def telop_save(body):
         # 空の行は SRT では「次の行の区切り」になり、そのあとの文字が消えるので詰める
         t = re.sub(r"\n\s*\n+", "\n", str(e[2]).replace("\r", "")).strip()
         if t and b > a >= 0 and math.isfinite(a) and math.isfinite(b):
-            entries.append((a, b, t))
+            entries.append((a, b, t, FN.clean_block_style(e[3] if len(e) > 3 else None)))
     if not entries:
         raise ValueError("テロップが1行もありません（全部の行の文字が空です）。保存していません")
     entries.sort(key=lambda x: x[0])
-    FN.write_srt(entries, srt)
+    FN.write_srt([e[:3] for e in entries], srt)
+    FN.save_block_styles(srt, entries)          # テロップ1行ごとの見た目（変えた行だけ）
     video = srt.with_name(srt.name[: -len("_テロップ.srt")] + ".mp4")
     FN.mark_edited(srt, FN.probe(video)["duration"] if video.exists() else None)
     return {"ok": True, "count": len(entries), "srtMtime": srt.stat().st_mtime}
@@ -1759,13 +1762,15 @@ def run_telop_burn(job, body):
     video = srt.with_name(f"{name}.mp4")
     if srt.parent.name != FINISH_DIR or not in_root(srt) or not video.exists():
         raise ValueError("テロップなしの動画が見つかりません。仕上げの「動画を書き出す」で書き出してください。")
-    entries = FN.read_srt(srt)
+    entries = FN.with_block_styles(srt, FN.read_srt(srt))
     if not entries:
         raise ValueError("テロップが空です")
     job.log(f"[字幕調整] {video.name} に {len(entries)}行のテロップを焼き込みます")
     vs = FN.video_style(srt.parent)
     if vs:
         job.log("    テロップの見た目：この動画だけの見た目を使います")
+    if any(e[3] for e in entries):
+        job.log(f"    テロップの見た目：{sum(1 for e in entries if e[3])}行は、その行だけの見た目を使います")
     out = FN.burn_telop(video, entries, srt.with_name(f"{name}_テロップ入り.mp4"), job.log, style=vs or FN.telop_style())
     job.log(f"✅ テロップ入り MP4：{out}")
     return {"files": [str(out)], "outDir": str(srt.parent), "burned": str(out)}
