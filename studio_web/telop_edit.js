@@ -46,14 +46,14 @@
       </div>
       <div class="te-right">
         <div class="te-tabs" role="tablist">
-          <button role="tab" data-tetab="list" class="on" aria-selected="true">字幕の文字・時間</button>
-          <button role="tab" data-tetab="style" aria-selected="false">見た目（フォント・色）</button>
-          <button role="tab" data-tetab="bgm" aria-selected="false">音・BGM</button>
+          <button role="tab" data-tetab="list" class="on" aria-selected="true" aria-controls="tePaneList" id="teTabList">字幕の文字・時間</button>
+          <button role="tab" data-tetab="style" aria-selected="false" aria-controls="tePaneStyle" id="teTabStyle" tabindex="-1">見た目（フォント・色）</button>
+          <button role="tab" data-tetab="bgm" aria-selected="false" aria-controls="tePaneBgm" id="teTabBgm" tabindex="-1">音・BGM</button>
         </div>
-        <div class="te-pane" data-pane="list">
+        <div class="te-pane" data-pane="list" id="tePaneList" role="tabpanel" aria-labelledby="teTabList">
           <div class="te-list" id="teList"></div>
         </div>
-        <div class="te-pane" data-pane="style" hidden>
+        <div class="te-pane" data-pane="style" id="tePaneStyle" role="tabpanel" aria-labelledby="teTabStyle" hidden>
           <div class="te-panel" id="teStyle">
             <h4>テロップの見た目</h4>
             <div class="te-scope" data-nobox-skip>
@@ -67,19 +67,19 @@
             <label>フォント <select data-st="font"></select></label>
             <label>大きさ <input type="range" data-st="size" min="30" max="100" step="1"><span data-show="size"></span></label>
             <label>太さ <select data-st="weight"></select></label>
-            <label>文字の色 <input type="color" data-st="color"></label>
+            <label>文字の色 <input type="color" data-st="color"><span class="te-colname" data-colname="color"></span></label>
             <h5 class="te-sec">縁（ふち）</h5>
-            <label>縁取りの色 <input type="color" data-st="outlineColor"></label>
+            <label>縁取りの色 <input type="color" data-st="outlineColor"><span class="te-colname" data-colname="outlineColor"></span></label>
             <label>縁取りの太さ <input type="range" data-st="outline" min="0" max="10" step="1"><span data-show="outline"></span></label>
-            <label data-nobox data-ol="2" title="内側の縁のさらに外に、もう1本の縁を足します（0 で無し）">2本目の縁の色 <input type="color" data-st="outline2Color"></label>
+            <label data-nobox data-ol="2" title="内側の縁のさらに外に、もう1本の縁を足します（0 で無し）">2本目の縁の色 <input type="color" data-st="outline2Color"><span class="te-colname" data-colname="outline2Color"></span></label>
             <label data-nobox data-ol="2">2本目の縁の太さ <input type="range" data-st="outline2" min="0" max="10" step="1"><span data-show="outline2"></span></label>
-            <label data-nobox data-ol="3" title="2本目の縁のさらに外に、もう1本の縁を足します（0 で無し）">3本目の縁の色 <input type="color" data-st="outline3Color"></label>
+            <label data-nobox data-ol="3" title="2本目の縁のさらに外に、もう1本の縁を足します（0 で無し）">3本目の縁の色 <input type="color" data-st="outline3Color"><span class="te-colname" data-colname="outline3Color"></span></label>
             <label data-nobox data-ol="3">3本目の縁の太さ <input type="range" data-st="outline3" min="0" max="10" step="1"><span data-show="outline3"></span></label>
             <div class="te-olbtns" data-nobox><button class="ghost small" id="teOlAdd" type="button">＋ 縁を足す</button>
               <button class="ghost small" id="teOlDel" type="button">− いちばん外の縁を消す</button></div>
             <h5 class="te-sec">影</h5>
             <label class="ck"><input type="checkbox" data-st="shadow"> 影（ドロップシャドウ）を付ける</label>
-            <label data-shadow>影の色 <input type="color" data-st="shadowColor"></label>
+            <label data-shadow>影の色 <input type="color" data-st="shadowColor"><span class="te-colname" data-colname="shadowColor"></span></label>
             <label data-shadow>影の濃さ <input type="range" data-st="shadowOpacity" min="0" max="100" step="5"><span data-show="shadowOpacity"></span></label>
             <label data-shadow title="右がプラス、左がマイナス">影の横のずれ <input type="range" data-st="shadowX" min="-12" max="12" step="1"><span data-show="shadowX"></span></label>
             <label data-shadow title="下がプラス、上がマイナス">影の縦のずれ <input type="range" data-st="shadowY" min="-12" max="12" step="1"><span data-show="shadowY"></span></label>
@@ -87,17 +87,18 @@
             <h5 class="te-sec">位置・帯</h5>
             <label>下からの位置 <input type="range" data-st="marginV" min="10" max="300" step="5"><span data-show="marginV"></span></label>
             <label class="ck"><input type="checkbox" data-st="box"> 文字の後ろに帯を敷く</label>
-            <label data-boxonly>帯の色 <input type="color" data-st="boxColor"></label>
+            <label data-boxonly>帯の色 <input type="color" data-st="boxColor"><span class="te-colname" data-colname="boxColor"></span></label>
             <label data-boxonly>帯の濃さ <input type="range" data-st="boxOpacity" min="10" max="100" step="5"><span data-show="boxOpacity"></span></label>
             <button class="ghost" id="teStyleReset">最初の見た目に戻す</button>
           </div>
+          <div class="te-more" aria-hidden="true" hidden>▼ 下に続きがあります</div>
         </div>
-        <div class="te-pane" data-pane="bgm" hidden>
+        <div class="te-pane" data-pane="bgm" id="tePaneBgm" role="tabpanel" aria-labelledby="teTabBgm" hidden>
           <div class="te-panel" id="teBgm">
             <h4>音量（この動画の音）</h4>
             <div class="te-vol">
-              <label><span>声<small>ナレーション・対話</small></span><input type="range" id="teVolVoice" min="-12" max="12" step="0.5"><b id="teVolVoiceV"></b></label>
-              <label><span>BGM</span><input type="range" id="teVolBgm" min="-24" max="12" step="0.5"><b id="teVolBgmV"></b></label>
+              <label><span>声<small>ナレーション・対話</small></span><input type="range" id="teVolVoice" aria-label="声の大きさ" min="-12" max="12" step="0.5"><b id="teVolVoiceV"></b></label>
+              <label><span>BGM</span><input type="range" id="teVolBgm" aria-label="BGM の大きさ" min="-24" max="12" step="0.5"><b id="teVolBgmV"></b></label>
               <div class="row"><button class="ghost small" id="teVolReset">今の動画の音量に戻す</button></div>
               <p class="note" id="teVolNote"></p>
             </div>
@@ -108,13 +109,15 @@
             <div class="te-bgmnow" id="teBgmNow"></div>
             <p class="note" data-bgmonly>「▶ 試聴」で選んでいる曲を頭から聞けます（もう一度押すと止まります）。動画を再生すると止まります。</p>
           </div>
+          <div class="te-more" aria-hidden="true" hidden>▼ 下に続きがあります</div>
         </div>
       </div>
     </div>
     <div class="te-tl" id="teTl">
       <div class="te-tl-bar">
         <b>タイムライン</b>
-        <span class="te-tl-info" id="teTlInfo">テロップの端をドラッグで伸び縮み、真ん中をドラッグで移動。ダブルクリックでその行を再生</span>
+        <span class="te-tl-info" id="teTlInfo" aria-live="polite">テロップの端をドラッグで伸び縮み、真ん中をドラッグで移動。ダブルクリックでその行を再生</span>
+        <span id="teTlKeys" class="te-tl-keys" tabindex="0" title="キーボードで動かすとき：テロップのブロックを Tab で選んで ←→ で移動。Shift+←→ で出る時間、Ctrl+←→ で消える時間、Alt を押しながらだと細かく。↑↓ で前・次のテロップ、Enter で再生">⌨ キーでも動かせます<span class="vh">。</span><span class="sr">テロップのブロックを Tab で選んで ←→ で移動。Shift+←→ で出る時間、Ctrl+←→ で消える時間。Alt を押しながらだと細かく動きます。↑↓ で前・次のテロップ、Enter で再生</span></span>
         <span class="sp"></span>
         <button class="ghost small" id="teUndo" disabled title="元に戻す（Ctrl+Z）">↶ 元に戻す</button>
         <label title="ドラッグしたとき、再生位置や前後のテロップの端にぴたっと合わせる（Alt を押しながらだと合わせない）"><input type="checkbox" id="teSnap" checked> 吸い付く</label>
@@ -187,8 +190,11 @@
     TE.bgmTouched = false;
     await syncBgmFromFinish();
   }
-  function closeEditor() {
-    if (TE.dirty && !confirm("保存していない直しがあります。保存せずに閉じますか？")) return;
+  // 保存していない直しがあるときの確認（ブラウザの confirm ではなく、スタジオの確認画面で。「やめる」を選んでおく）
+  const askDiscard = (what) => ask({ title: "保存していない直しがあります", note: `保存せずに${what}と、直しは消えます。`,
+                                     ok: `保存せずに${what}`, safeDefault: true });
+  async function closeEditor(force) {
+    if (force !== true && TE.dirty && !await askDiscard("閉じる")) return;
     closeViewer();
     video.pause();
     video.removeAttribute("src");
@@ -284,9 +290,10 @@
   }).observe(q("teCtl"));
   document.addEventListener("keydown", (e) => {
     if (el.hidden || !q("teViewer").hidden) return;      // 書き出した動画の小窓を見ている間は、後ろの動画を動かさない
+    if (document.querySelector(".ask")) return;          // 確認画面が開いている間は、そちらのボタンを押せるように
     const typing = /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "range"
                    && document.activeElement.type !== "checkbox";
-    if (e.key === " " && !typing) { e.preventDefault(); togglePlay(); }
+    if (e.key === " " && !typing && !document.activeElement.closest(".te-clip, .te-tabs, button")) { e.preventDefault(); togglePlay(); }
     if (e.key === "s" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
     if (e.key.toLowerCase() === "z" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !typing) { e.preventDefault(); undo(); }
   });
@@ -404,12 +411,12 @@
       const iss = issues(i);
       return `<div class="te-row ${i === TE.sel ? "sel" : ""}" data-i="${i}">
         <div class="top"><b>${i + 1}</b><span>${fmt(e.a)} → ${fmt(e.b)}</span><span>（${(e.b - e.a).toFixed(1)}秒）</span>
-          <span class="sp" style="flex:1"></span><button class="ghost small" data-do="play">▶ この行を再生</button></div>
+          <span class="sp" style="flex:1"></span><button class="ghost small" data-do="play" aria-label="${i + 1}行目を再生">▶ この行を再生</button></div>
         <textarea rows="${Math.min(3, e.t.split("\n").length)}" data-text aria-label="${i + 1}行目のテロップ">${esc(e.t)}</textarea>
         ${e.s ? `<div class="te-own">🎨 この行だけ見た目を変えています（${esc(ownNames(e.s))}）</div>` : ""}
         ${iss.map((x) => `<div class="issue">⚠ ${esc(x)}</div>`).join("")}
         <div class="te-ctl">
-          <button class="ghost" data-do="del">この行を消す</button>
+          <button class="ghost" data-do="del" aria-label="${i + 1}行目を消す">この行を消す</button>
         </div>
       </div>`;
     }).join("");
@@ -470,7 +477,9 @@
     if (act === "play") return playRange(en.a, en.b);
     if (act === "b=" && t <= en.a + STEP) return toast("「消える」は「出る」より後にしてください。");
     if (act === "del") {
-      if (!confirm(`${i + 1}行目「${en.t.replace(/\n/g, " ")}」を消しますか？`)) return;
+      ask({ title: `${i + 1}行目を消しますか？`, note: `「${en.t.replace(/\n/g, " ")}」\n消したあとでも「元に戻す」（Ctrl+Z）で戻せます。`, ok: "消す", safeDefault: true })
+        .then((ok) => { if (!ok) return; pushUndo(); TE.entries.splice(i, 1); TE.sel = -1; setDirty(true); renderList(); renderCap(); });
+      return;
       pushUndo();
       TE.entries.splice(i, 1);
     } else pushUndo();
@@ -612,15 +621,30 @@
     q("teTlClips").innerHTML = TE.entries.map((e, i) => {
       const w = Math.max(2, (e.b - e.a) * pps);
       const cls = ["te-clip", i === TE.sel ? "sel" : "", i === lastNow ? "now" : "", issues(i).length ? "warn" : "", w < 24 ? "narrow" : ""].join(" ");
-      return `<div class="${cls}" data-i="${i}" style="left:${e.a * pps}px;width:${w}px" title="${i + 1}行目 ${fmt2(e.a)} → ${fmt2(e.b)}（${(e.b - e.a).toFixed(2)}秒）\n${esc(e.t)}">
-        <span class="h l"></span><span class="txt">${esc(e.t.replace(/\n/g, " "))}</span><span class="h r"></span></div>`;
+      const focusable = i === (TE.sel >= 0 ? TE.sel : 0);   // Tab で入るのは選んでいる1つだけ（ほかへは ↑↓）
+      return `<div class="${cls}" data-i="${i}" style="left:${e.a * pps}px;width:${w}px" tabindex="${focusable ? 0 : -1}" role="button"
+        aria-roledescription="テロップのブロック" aria-describedby="teTlKeys" aria-label="${clipLabel(i)}" title="${i + 1}行目 ${fmt2(e.a)} → ${fmt2(e.b)}（${(e.b - e.a).toFixed(2)}秒）\n${esc(e.t)}">
+        <span class="h l"></span><span class="txt"><b class="no">${i + 1}</b>${esc(e.t.replace(/\n/g, " "))}</span><span class="h r"></span></div>`;
     }).join("");
+  }
+  function clipLabel(i) {
+    const e = TE.entries[i];
+    return esc(`${i + 1}行目「${e.t.replace(/\n/g, " ")}」 出る ${fmt2(e.a)} 消える ${fmt2(e.b)}`);
   }
   function placeClip(i) {
     const e = TE.entries[i], node = q("teTlClips").querySelector(`.te-clip[data-i="${i}"]`);
     if (!node) return;
     node.style.left = `${e.a * TE.pps}px`;
     node.style.width = `${Math.max(2, (e.b - e.a) * TE.pps)}px`;
+    node.setAttribute("aria-label", `${i + 1}行目「${e.t.replace(/\n/g, " ")}」 出る ${fmt2(e.a)} 消える ${fmt2(e.b)}`);
+  }
+  // 一覧の行の時間の表示だけを直す（キーボードで動かしている間は、一覧もブロックも作り直さない＝選んでいる所が飛ばない）
+  function refreshRowTime(i) {
+    const e = TE.entries[i], row = q("teList").querySelector(`.te-row[data-i="${i}"] .top`);
+    if (!row) return;
+    const sp = row.querySelectorAll(":scope > span");
+    if (sp[0]) sp[0].textContent = `${fmt(e.a)} → ${fmt(e.b)}`;
+    if (sp[1]) sp[1].textContent = `（${(e.b - e.a).toFixed(1)}秒）`;
   }
   function moveHead() {
     if (!TE.pps) return;
@@ -638,6 +662,7 @@
   function showInfo(mode) {
     const e = TE.entries[TE.sel];
     if (!e) { q("teTlInfo").textContent = "テロップの端をドラッグで伸び縮み、真ん中をドラッグで移動。ダブルクリックでその行を再生"; return; }
+    if (!mode) { q("teTlInfo").textContent = `${TE.sel + 1}行目　出る ${fmt2(e.a)}　消える ${fmt2(e.b)}　（${(e.b - e.a).toFixed(2)}秒）`; return; }
     const b = (m, s) => (mode === m ? `<b>${s}</b>` : s);
     q("teTlInfo").innerHTML = `${TE.sel + 1}行目　${b("l", `出る ${fmt2(e.a)}`)}　${b("r", `消える ${fmt2(e.b)}`)}　（${(e.b - e.a).toFixed(2)}秒）`;
   }
@@ -651,6 +676,7 @@
   function updateUndo() { q("teUndo").disabled = !TE.undo.length; }
   function undo() {
     if (!TE.undo.length) return;
+    const onClip = document.activeElement && document.activeElement.closest && document.activeElement.closest(".te-clip");
     TE.entries = JSON.parse(TE.undo.pop());
     if (TE.sel >= TE.entries.length) TE.sel = -1;
     updateUndo();
@@ -660,6 +686,10 @@
     renderCap();
     drawTl();
     showInfo();
+    if (onClip) {                                  // キーボードでブロックを動かしていたときは、戻したあともそのブロックを選んだまま
+      const c = q("teTlClips").querySelector(`.te-clip[data-i="${Math.max(0, TE.sel)}"]`);
+      if (c) c.focus({ preventScroll: true });
+    }
   }
   q("teUndo").onclick = undo;
 
@@ -750,6 +780,58 @@
     drawTl();
     showInfo(d.mode);
   }
+  // キーボードで動かす（マウスでドラッグできない人のため。ボタンは増やさない）
+  //   ←→：まるごと 0.1 秒ずらす（Alt を押しながらだと 0.01 秒）　Shift+←→：出る時間　Ctrl+←→：消える時間
+  //   ↑↓：前・次のテロップへ　Enter・スペース：その行を再生
+  let keyUndoAt = 0;
+  q("teTlClips").addEventListener("keydown", (ev) => {
+    const clip = ev.target.closest(".te-clip");
+    if (!clip) return;
+    const i = Number(clip.dataset.i), e = TE.entries[i];
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); playRange(e.a, e.b); return; }
+    if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+      ev.preventDefault();
+      const j = Math.max(0, Math.min(TE.entries.length - 1, i + (ev.key === "ArrowDown" ? 1 : -1)));
+      focusClip(j);
+      return;
+    }
+    if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+    ev.preventDefault();
+    const d = (ev.key === "ArrowRight" ? 1 : -1) * (ev.altKey ? 0.01 : 0.1);
+    const prev = TE.entries[i - 1], next = TE.entries[i + 1];
+    const lo = prev ? Math.min(prev.b, e.a) : 0, hi = next ? Math.max(next.a, e.b) : Math.max(dur() || tlDur(), e.b);
+    const a0 = e.a, b0 = e.b;
+    let na = e.a, nb = e.b, mode = "m";
+    if (ev.shiftKey) { mode = "l"; na = Math.min(Math.max(e.a + d, lo), e.b - TL.MIN); }
+    else if (ev.ctrlKey || ev.metaKey) { mode = "r"; nb = Math.max(Math.min(e.b + d, hi), e.a + TL.MIN); }
+    else { const len = e.b - e.a; na = Math.min(Math.max(e.a + d, lo), hi - len); nb = na + len; }
+    na = Math.round(na * 100) / 100; nb = Math.round(nb * 100) / 100;
+    if (na === a0 && nb === b0) { q("teTlInfo").textContent = `${i + 1}行目は、となりのテロップ（または動画の端）に当たっていて、これ以上動かせません`; return; }
+    // 続けて押している間は、元に戻すを1回ぶんにまとめる
+    const nowT = Date.now();
+    if (nowT - keyUndoAt > 1500) pushUndo();
+    keyUndoAt = nowT;
+    const en = TE.entries[i];
+    en.a = na; en.b = nb;
+    setDirty(true);
+    placeClip(i);
+    refreshRowTime(i);
+    drawTl();
+    showInfo(mode);
+    renderCap();
+    if (TE.item.video) { video.pause(); TE.until = null; seek(mode === "r" ? Math.max(en.a, en.b - 0.04) : en.a + 0.02); }
+    showInTl(en.a, en.b);
+  });
+  function focusClip(j) {
+    select(j, true, true);
+    q("teTlClips").querySelectorAll(".te-clip").forEach((c) => { c.tabIndex = Number(c.dataset.i) === j ? 0 : -1; });
+    const c = q("teTlClips").querySelector(`.te-clip[data-i="${j}"]`);
+    if (c) c.focus({ preventScroll: true });
+  }
+  q("teTlClips").addEventListener("focusin", (ev) => {
+    const clip = ev.target.closest(".te-clip");
+    if (clip && TE.sel !== Number(clip.dataset.i)) select(Number(clip.dataset.i), false, true);
+  });
   tlScroll.addEventListener("pointerup", endDrag);
   tlScroll.addEventListener("pointercancel", endDrag);
   tlScroll.addEventListener("dblclick", (ev) => {
@@ -757,6 +839,19 @@
     if (clip) { const e = TE.entries[Number(clip.dataset.i)]; playRange(e.a, e.b); }
   });
   video.addEventListener("loadedmetadata", () => { TE.pps = 0; layoutTl(); });
+
+  // 色の見本の横に出す、色の名前（色だけで伝えないように。いちばん近い色の名前）
+  const COLOR_NAMES = [["白", 255, 255, 255], ["黒", 0, 0, 0], ["灰色", 128, 128, 128], ["薄い灰色", 200, 200, 200], ["こい灰色", 64, 64, 64],
+    ["赤", 220, 30, 30], ["オレンジ", 245, 140, 20], ["黄色", 250, 220, 30], ["黄緑", 150, 210, 50], ["緑", 30, 150, 60],
+    ["水色", 80, 190, 240], ["青", 30, 80, 220], ["紺", 20, 30, 100], ["紫", 130, 60, 190], ["ピンク", 245, 130, 180], ["茶色", 130, 80, 40], ["クリーム", 250, 240, 200]];
+  function colorName(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+    if (!m) return "";
+    const n = parseInt(m[1], 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
+    let best = "", bd = Infinity;
+    for (const [nm, R2, G2, B2] of COLOR_NAMES) { const d = (r - R2) ** 2 * 2 + (g - G2) ** 2 * 4 + (b - B2) ** 2 * 3; if (d < bd) { bd = d; best = nm; } }
+    return best;
+  }
 
   // ---- 右のタブ（字幕の文字・時間／見た目／BGM） ----
   TE.tab = "list";
@@ -766,12 +861,35 @@
       const on = b.dataset.tetab === name;
       b.classList.toggle("on", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
+      b.tabIndex = on ? 0 : -1;              // Tab で入るのは選んでいるタブだけ。ほかへは ←→ で
     });
     el.querySelectorAll("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== name; });
     if (name !== "bgm") stopBgmPreview();
     renderCap();
+    moreCheck();
   }
   el.querySelectorAll("[data-tetab]").forEach((b) => b.onclick = () => showTab(b.dataset.tetab));
+  // タブの上で ←→（Home・End）：となりのタブへ移って開く
+  el.querySelector(".te-tabs").addEventListener("keydown", (e) => {
+    const bs = [...el.querySelectorAll("[data-tetab]")], i = bs.indexOf(document.activeElement);
+    if (i < 0) return;
+    const j = e.key === "ArrowRight" ? (i + 1) % bs.length : e.key === "ArrowLeft" ? (i - 1 + bs.length) % bs.length
+            : e.key === "Home" ? 0 : e.key === "End" ? bs.length - 1 : -1;
+    if (j < 0) return;
+    e.preventDefault();
+    showTab(bs[j].dataset.tetab);
+    bs[j].focus();
+  });
+  // 欄の下に続きがあるときは「▼ 下に続きがあります」を出す（いちばん下まで見たら消す）
+  function moreCheck() {
+    el.querySelectorAll(".te-pane").forEach((p) => {
+      const m = p.querySelector(".te-more");
+      if (!m) return;
+      m.hidden = p.hidden || p.scrollTop + p.clientHeight >= p.scrollHeight - 8;
+    });
+  }
+  el.querySelectorAll(".te-pane").forEach((p) => p.addEventListener("scroll", moreCheck));
+  window.addEventListener("resize", moreCheck);
 
   // ---- 見た目 ----
   // テロップ1行ごとの見た目：e.s に「変えたところだけ」を持つ。使う見た目＝この動画の見た目＋e.s
@@ -801,8 +919,10 @@
     });
     el.querySelectorAll("[data-show]").forEach((x) => {
       const k = x.dataset.show;
-      x.textContent = k === "boxOpacity" || k === "shadowOpacity" ? `${s[k] ?? 0}%` : k === "size" ? `${s[k]}` : `${s[k] ?? 0}px`;
+      x.textContent = k === "boxOpacity" || k === "shadowOpacity" ? `${s[k] ?? 0}%` : `${s[k] ?? 0}px`;
     });
+    el.querySelectorAll("[data-colname]").forEach((x) => { x.textContent = colorName(s[x.dataset.colname]); });
+    setTimeout(moreCheck, 0);
     el.querySelectorAll("[data-boxonly]").forEach((x) => { x.hidden = !s.box; });
     el.querySelectorAll("[data-nobox]").forEach((x) => { x.hidden = !!s.box; });   // 帯のときは縁を重ねられない
     // 2本目・3本目の縁は「＋ 縁を足す」で出す（太さが入っていれば最初から出す）
@@ -962,7 +1082,7 @@
     if (mix.rebuild) {
       const why = changed.length ? `動画を組み立てたあとに、素材（${changed.join("・")}）が変わりました。`
                                  : "音（BGM・音量）の設定が、いまの動画と違います。";
-      if (!confirm(why + "\n動画を組み立て直してから、テロップを焼き込みます（数分かかります）。")) return;
+      if (!await ask({ title: "動画を組み立て直してから書き出します", note: why + "\n動画を組み立て直してから、テロップを焼き込みます（数分かかります）。", ok: "組み立て直して書き出す" })) return;
       job = await runJob({ ...mix.body, name, premiere: false, premiereProject: false, mp4: true, burn: true },
                          "動画を組み立て直して、テロップ入りで書き出す");
     } else {
@@ -1079,10 +1199,11 @@
   }
   async function deliver() {
     if (JOB) return toast("書き出しが終わってから押してください。");
-    if (TE.dirty && !confirm("保存していない直しがあります。保存せずに納品の画面へ進みますか？\n（直しを入れるには、保存して「テロップ入りで書き出す」を押してから納品してください）")) return;
+    if (TE.dirty && !await ask({ title: "保存していない直しがあります", ok: "保存せずに納品の画面へ進む", safeDefault: true,
+        note: "直しを入れるには、保存して「テロップ入りで書き出す」を押してから納品してください。" })) return;
     TE.dirty = false;
     closeViewer();
-    closeEditor();
+    await closeEditor(true);
     try {
       if (PROJ.status.stage === "making") await api("/api/stage", { dir: PROJ.dir, action: "startEdit" });   // まだ担当がいなければ担当になる
       await openProject(PROJ.dir);
@@ -1152,7 +1273,8 @@
   // 仕上げの音の決め方：声 = 元の音 + 「声の大きさ」、BGM = 声より「below」dB 小さく。
   // ここでは声と BGM を別々に上げ下げできるようにする：声 +dv、BGM +db → 声の大きさ +dv、below + dv − db
   const VOL = { base: null, dv: 0, db: 0 };
-  const dbText = (v) => (v > 0 ? `+${v}` : v < 0 ? `${v}` : "±0") + " dB";
+  // 音量の表示：dB は分かりにくいので、言葉で（細かい数は欄の title に）
+  const dbText = (v) => (v === 0 ? "今のまま" : v > 0 ? `${v >= 6 ? "かなり" : "少し"}大きく` : `${v <= -6 ? "かなり" : "少し"}小さく`);
   function volBase() {
     const rec = TE.item && TE.item.mix;
     const num = (v, d) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : d);
@@ -1175,6 +1297,10 @@
   function volShow() {
     q("teVolVoiceV").textContent = dbText(VOL.dv);
     q("teVolBgmV").textContent = dbText(VOL.db);
+    q("teVolVoiceV").title = `${VOL.dv > 0 ? "+" : ""}${VOL.dv} dB`;
+    q("teVolBgmV").title = `${VOL.db > 0 ? "+" : ""}${VOL.db} dB`;
+    q("teVolVoice").setAttribute("aria-valuetext", dbText(VOL.dv));
+    q("teVolBgm").setAttribute("aria-valuetext", dbText(VOL.db));
     const it = TE.item;
     const notes = [];
     if (!it || !it.video) notes.push("動画を組み立てると、ここで音量を聞き比べられます。");
@@ -1280,9 +1406,9 @@
     }
     renderBgmNow();
   });
-  q("teClose").onclick = closeEditor;
-  q("teFile").onchange = () => {
-    if (TE.dirty && !confirm("保存していない直しがあります。保存せずに切り替えますか？")) {
+  q("teClose").onclick = () => closeEditor();
+  q("teFile").onchange = async () => {
+    if (TE.dirty && !await askDiscard("切り替える")) {
       q("teFile").value = String(TE.data.items.indexOf(TE.item));
       return;
     }

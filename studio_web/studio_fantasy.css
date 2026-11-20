@@ -198,3 +198,14 @@ html.ui-pop .toast{background:linear-gradient(180deg,var(--parch),var(--parch2))
 html.ui-pop .toast.err{border-left-color:#b3261e}
 html.ui-pop .toast-ic{color:var(--royal)}
 html.ui-pop .toast.err .toast-ic{color:#b3261e}
+
+/* ---- 字幕調整の右のタブ：選んでいるタブを、色だけでなく形でも分かるように ----
+   選んでいない：白地・紺の文字・細い縁。選んでいる：紺の宝石ボタン＋下の欄とつながる（下の線が消える）＋頭に ✓ */
+html.ui-pop .te-tabs{border-bottom:3px solid var(--royal);gap:6px}
+html.ui-pop .te .te-tabs button[role=tab]{background:#fff!important;color:var(--royal)!important;border:2px solid #b9b2d8!important;border-bottom:0!important;
+  border-radius:12px 12px 0 0;box-shadow:none;transform:none;font-weight:700;margin-bottom:0;min-height:40px;text-shadow:none}
+html.ui-pop .te .te-tabs button[role=tab]:hover{background:#f1efff!important;color:var(--royal-dk)!important}
+html.ui-pop .te .te-tabs button[role=tab].on{background:linear-gradient(180deg,#4656c8,var(--royal))!important;color:#fff!important;border-color:var(--royal)!important;
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.35)}
+html.ui-pop .te .te-tabs button[role=tab].on::before{content:"✓ "}
+html.ui-pop .te-more{background:linear-gradient(180deg,rgba(255,250,240,0),var(--parch) 55%)}

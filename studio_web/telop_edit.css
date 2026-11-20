@@ -166,3 +166,37 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .te-scope .ck{margin:0;font-weight:700}
 /* この行だけ見た目を変えている印 */
 .te-own{margin-top:4px;padding:3px 10px;border-radius:8px;background:#fff1d6;color:#7a4100;font-weight:700;font-size:.92em;display:inline-block}
+
+/* ---- UX の直し（2026-11） ---- */
+/* タイムラインのブロック：13px・1行。言葉の途中で折り返さず、入りきらない所は「…」。頭に行の番号 */
+.te-clip{font-size:13px;line-height:1.35}
+.te-clip .txt{word-break:normal;white-space:nowrap;text-overflow:ellipsis;display:flex;align-items:center;gap:6px;top:0;bottom:0}
+.te-clip .txt .no{flex:none;min-width:18px;height:20px;padding:0 4px;border-radius:10px;background:rgba(255,255,255,.9);color:#1d3a66;
+  font-size:13px;display:inline-grid;place-items:center;font-weight:800}
+.te-clip.sel .txt .no{background:#1d2833;color:#fff}
+.te-clip .txt{overflow:hidden}
+.te-clip:focus-visible{outline:3px solid #14105a;outline-offset:1px;box-shadow:0 0 0 6px #ffd84d;z-index:4}
+/* 細いブロックは、番号だけ見せる */
+.te-clip.narrow .txt{display:flex;left:0;right:0;justify-content:center}
+.te-clip.narrow .txt .no{min-width:0;padding:0 2px;background:none;color:inherit}
+.te-clip.narrow .txt{font-size:0}
+.te-clip.narrow .txt .no{font-size:13px}
+/* キーボードの使い方（読み上げには全部、画面には短く） */
+.te-tl-keys{position:relative;flex:none;font-size:13px;color:var(--accent);font-weight:700;white-space:nowrap;cursor:help;border-bottom:1px dotted currentColor}
+.te-tl-keys .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.te-tl-keys:focus .sr,.te-tl-keys:hover .sr{position:absolute;width:auto;height:auto;clip:auto;white-space:normal;z-index:20;
+  right:0;top:calc(100% + 6px);width:420px;background:#1d2833;color:#fff;font-weight:500;padding:8px 12px;border-radius:8px;line-height:1.6}
+.te-tl-info{font-size:13px}
+/* 色の見本：枠を濃く、横に色の名前 */
+.te-panel input[type=color]{border:2px solid #4a5563;width:44px;height:32px}
+#teStyle label:has(input[type=color]){grid-template-columns:110px 52px 1fr}
+.te-colname{font-size:14px;color:var(--ink);font-weight:600}
+/* 欄の下に続きがある合図 */
+.te-more{position:sticky;bottom:0;margin-top:-8px;padding:14px 0 6px;text-align:center;font-size:13px;font-weight:700;color:var(--accent);
+  background:linear-gradient(180deg,rgba(255,255,255,0),var(--panel) 55%);pointer-events:none}
+.te-more[hidden]{display:none}
+/* 音量：名前の欄を広げて「ナレーション・対話」を1行に。値は言葉なので広めに */
+.te-vol label{grid-template-columns:150px minmax(0,1fr) 96px}
+.te-vol label small{font-size:13px;white-space:nowrap}
+.te-vol b{font-size:14px}
+.te-tl-keys .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
