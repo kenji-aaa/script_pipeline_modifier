@@ -477,6 +477,124 @@ body.soft .lay-bleed .panel .subtitle,body.soft .lay-full .panel .subtitle{color
 @keyframes softIn{0%{opacity:0;transform:translateY(18px) scale(.94)}100%{opacity:1;transform:none}}
 """
 
+# ---- はずむポップ（テーマの motion が "bounce"）：やわらかポップの上に重ねる。体の印は "pop soft bounce" ----
+# 見た目：紙吹雪の点とキラキラ、シールのような小見出し、色の太い縁で少し傾いたカード、大きな色の丸のアイコン。
+# 動き：ぴょんと弾んで出る（少し行きすぎて戻る）。アイコンは出たあと1回だけ揺れる。強調の言葉は蛍光ペンで引く。
+# どの動きも1回きりで1秒以内に止まる（くり返さない・点滅させない）。「動きを減らす」設定では、ふわっと出るだけにする。
+BOUNCE_SPARK = ("url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath "
+                "d='M20 0C21.5 13 27 18.5 40 20 27 21.5 21.5 27 20 40 18.5 27 13 21.5 0 20 13 18.5 18.5 13 20 0Z' fill='%23COLOR'/%3E%3C/svg%3E\")")
+BOUNCE_CSS = """
+/* 小見出し：黄色いシール（白いふち・少し傾ける） */
+.bounce .kicker{background:#ffd84d;color:var(--ink);border:3px solid #fff;border-radius:999px;padding:1px 22px;
+  box-shadow:0 4px 0 #e8a400;rotate:-3deg;letter-spacing:.06em}
+.bounce .slide-title{text-shadow:3px 3px 0 #fff}
+/* カード：色の太い縁に、下へずれた影（シールのように）。傾けない（画面からはみ出さないように。傾けるのは小さな札だけ） */
+.bounce .card,.bounce .quote,.bounce .speaker{border-width:4px;box-shadow:0 8px 0 rgba(170,100,30,.16)}
+.bounce .cards .card:nth-child(4n+1),.bounce .flow .card:nth-child(8n+1),.bounce .points .card:nth-child(4n+1){border-color:#8ec0f0;background:#f2f8ff}
+.bounce .cards .card:nth-child(4n+2),.bounce .flow .card:nth-child(8n+3),.bounce .points .card:nth-child(4n+2){border-color:#f5a8c9;background:#fff2f7}
+.bounce .cards .card:nth-child(4n+3),.bounce .flow .card:nth-child(8n+5),.bounce .points .card:nth-child(4n+3){border-color:#9fd9ad;background:#f0faf3}
+.bounce .cards .card:nth-child(4n+4),.bounce .flow .card:nth-child(8n+7),.bounce .points .card:nth-child(4n+4){border-color:#f8c08a;background:#fff5ea}
+/* アイコン：大きな色の丸に白い絵（白いふち）。カードの順に 青・ピンク・緑・オレンジ */
+.bounce .icon{width:78px;height:78px;margin-bottom:8px;background:#2f6fd0;color:#fff;box-shadow:0 0 0 4px #fff,0 5px 0 rgba(0,0,0,.12)}
+.bounce .icon svg{width:44px;height:44px;stroke-width:2.4}
+.bounce .cards .card:nth-child(4n+2) .icon,.bounce .flow .card:nth-child(8n+3) .icon,.bounce .points .card:nth-child(4n+2) .icon,
+.bounce .speaker:nth-child(2n) .icon{background:#d6336f;color:#fff}
+.bounce .cards .card:nth-child(4n+3) .icon,.bounce .flow .card:nth-child(8n+5) .icon,.bounce .points .card:nth-child(4n+3) .icon{background:#1f9460;color:#fff}
+.bounce .cards .card:nth-child(4n+4) .icon,.bounce .flow .card:nth-child(8n+7) .icon,.bounce .points .card:nth-child(4n+4) .icon{background:#e06a0c;color:#fff}
+.bounce .speaker .icon{width:72px;height:72px;margin-bottom:0}.bounce .speaker .icon svg{width:40px;height:40px}
+/* 札（チップ・手順の番号）：白いふちのシール */
+.bounce .chip{border:3px solid #fff;box-shadow:0 4px 0 rgba(170,100,30,.18);rotate:-2deg}
+.bounce .flow .step-no{color:#fff;border:3px solid #fff;box-shadow:0 4px 0 rgba(0,0,0,.12);rotate:-2deg;padding:4px 18px}
+.bounce .flow .card:nth-child(8n+1) .step-no{background:#2f6fd0;color:#fff}
+.bounce .flow .card:nth-child(8n+3) .step-no{background:#d6336f;color:#fff}
+.bounce .flow .card:nth-child(8n+5) .step-no{background:#1f9460;color:#fff}
+.bounce .flow .card:nth-child(8n+7) .step-no{background:#c2560a;color:#fff}
+.bounce .flow .arrow{font-size:1.4em;color:#f08a1c}
+/* 番号の丸・章の番号：白いふちと、下へずれた影 */
+.bounce .point-no{box-shadow:0 0 0 5px #fff,0 6px 0 rgba(0,0,0,.12)}
+.bounce .chapter-no{box-shadow:0 0 0 10px rgba(255,255,255,.6),0 10px 0 rgba(0,0,0,.08)}
+.bounce .chapter-label{border:3px solid #fff;box-shadow:0 4px 0 rgba(0,0,0,.08);rotate:-3deg}
+/* 吹き出し（引用）：オレンジの太い縁 */
+.bounce .quote{border-color:#f8c08a}
+.bounce .quote::after{border-right-width:4px;border-bottom-width:4px;border-color:#f8c08a}
+/* 強調の言葉：黄色の蛍光ペンを、左から引く（出たあとで） */
+.bounce .page .em,.bounce .page .strip .em,.bounce .page .action .em,.bounce .page .title-page .em{
+  text-decoration:none;background:linear-gradient(transparent 58%,#ffe066 58%) no-repeat 0 0/0% 100%}
+.bounce .page.active .em{animation:bnMark .6s ease-out calc(var(--delay,0s) + .55s) 1 forwards}
+@keyframes bnMark{to{background-size:100% 100%}}
+
+/* ---- 動き ---- */
+.bounce .page.active [data-anim="slide-up"]{animation-name:bnUp;animation-duration:.75s;animation-timing-function:ease-out}
+.bounce .page.active [data-anim="slide-left"]{animation-name:bnLeft;animation-duration:.75s;animation-timing-function:ease-out}
+.bounce .page.active [data-anim="slide-right"]{animation-name:bnRight;animation-duration:.75s;animation-timing-function:ease-out}
+.bounce .page.active [data-anim="scale-in"],.bounce .page.active [data-anim="emphasize"]{animation-name:bnPop;animation-duration:.7s;animation-timing-function:ease-out}
+.bounce .page.active [data-anim="fade-in"]{animation-name:bnPop;animation-duration:.6s;animation-timing-function:ease-out}
+.bounce .page.active .kicker[data-anim],.bounce .page.active .chapter-label[data-anim]{animation-name:bnStamp;animation-duration:.55s}
+@keyframes bnUp{0%{opacity:0;transform:translateY(70px) scale(.85)}55%{opacity:1;transform:translateY(-12px) scale(1.03)}78%{transform:translateY(4px) scale(.99)}100%{opacity:1;transform:none}}
+@keyframes bnLeft{0%{opacity:0;transform:translateX(-140px) rotate(-6deg)}60%{opacity:1;transform:translateX(14px) rotate(2deg)}82%{transform:translateX(-4px)}100%{opacity:1;transform:none}}
+@keyframes bnRight{0%{opacity:0;transform:translateX(140px) rotate(6deg)}60%{opacity:1;transform:translateX(-14px) rotate(-2deg)}82%{transform:translateX(4px)}100%{opacity:1;transform:none}}
+@keyframes bnPop{0%{opacity:0;transform:scale(.4)}55%{opacity:1;transform:scale(1.12)}78%{transform:scale(.96)}100%{opacity:1;transform:none}}
+@keyframes bnStamp{0%{opacity:0;transform:scale(1.9)}60%{opacity:1;transform:scale(.9)}100%{opacity:1;transform:none}}
+/* アイコン：カードが出たあと、1回だけ ぴょこっと揺れる */
+.bounce .page.active .card .icon,.bounce .page.active .speaker .icon{animation:bnWiggle .7s ease-in-out calc(var(--delay,0s) + .6s) 1 both}
+@keyframes bnWiggle{0%,100%{transform:none}20%{transform:rotate(-14deg) scale(1.12)}40%{transform:rotate(10deg) scale(1.12)}60%{transform:rotate(-6deg)}80%{transform:rotate(3deg)}}
+/* ---- もっと派手に（2026-11-20）：上の決まりを上書きする ---- */
+/* 地：右上から光の筋（サンバースト）と、すみのキラキラ。紙吹雪の点は入れない（にぎやかすぎるので） */
+.bounce .page{background-image:SPARK_Y,SPARK_P,SPARK_B,SPARK_Y,
+  repeating-conic-gradient(from 0deg at 100% 0%,rgba(255,200,80,.16) 0 4deg,transparent 4deg 10deg)!important}
+.bounce .page:not(#_){background-position:right 60px top 66px,right 150px top 160px,left 70px bottom 120px,left 40px top 300px,0 0;
+  background-size:84px 84px,44px 44px,56px 56px,36px 36px,100% 100%;
+  background-repeat:no-repeat}
+/* 章扉：白い光の筋を、地の色の上に大きく */
+.bounce .section-page{background-image:SPARK_Y,SPARK_P,SPARK_B,SPARK_Y,
+  repeating-conic-gradient(from 0deg at 18% 50%,rgba(255,255,255,.55) 0 6deg,transparent 6deg 15deg)!important}
+/* 大きな文字：白いふちと、黄色の影（ポップな看板の文字） */
+.bounce .slide-title,.bounce .hero,.bounce .section-page h2{text-shadow:3px 3px 0 #fff,-2px -2px 0 #fff,2px -2px 0 #fff,-2px 2px 0 #fff,6px 6px 0 #ffd84d}
+.bounce .title-page h1{text-shadow:3px 3px 0 #fff,-2px -2px 0 #fff,2px -2px 0 #fff,-2px 2px 0 #fff,7px 7px 0 #ffd84d}
+/* 小見出し：オレンジから黄色のシール */
+.bounce .kicker{background:linear-gradient(90deg,#ffc53d,#ffe27a);box-shadow:0 4px 0 #e08a00,0 0 0 3px #ff9f2e}
+/* カード：はっきりした色の太い縁と、同じ系統の濃い影。地も少し濃いパステル */
+.bounce .card,.bounce .quote,.bounce .speaker{border-width:5px}
+.bounce .cards .card:nth-child(4n+1),.bounce .flow .card:nth-child(8n+1),.bounce .points .card:nth-child(4n+1){border-color:#4a90e2;background:#e6f1ff;box-shadow:0 8px 0 #2f6fd0}
+.bounce .cards .card:nth-child(4n+2),.bounce .flow .card:nth-child(8n+3),.bounce .points .card:nth-child(4n+2){border-color:#ec5f9b;background:#ffe9f2;box-shadow:0 8px 0 #c23a7e}
+.bounce .cards .card:nth-child(4n+3),.bounce .flow .card:nth-child(8n+5),.bounce .points .card:nth-child(4n+3){border-color:#3cb371;background:#e4f7ea;box-shadow:0 8px 0 #1f9460}
+.bounce .cards .card:nth-child(4n+4),.bounce .flow .card:nth-child(8n+7),.bounce .points .card:nth-child(4n+4){border-color:#f59a23;background:#fff0dc;box-shadow:0 8px 0 #d1700a}
+.bounce .quote{border-color:#f59a23;box-shadow:0 8px 0 #d1700a}
+.bounce .quote::after{border-color:#f59a23}
+.bounce .speaker{border-color:#4a90e2;box-shadow:0 6px 0 #2f6fd0}
+.bounce .speaker:nth-child(2n){border-color:#ec5f9b;box-shadow:0 6px 0 #c23a7e}
+/* 色の帯（まとめ・次の一歩）：はっきりした黄色とオレンジ */
+.bounce .strip,.bounce .strip.tone-good{background:#ffe27a;box-shadow:0 8px 0 #e8a400}
+.bounce .strip.tone-warn,.bounce .action{background:#ffd9b0;border-color:#f59a23;box-shadow:0 8px 0 #d1700a}
+/* 画像：白いふちに、色の影 */
+.bounce .slide-img:not(.bleed){box-shadow:0 0 0 6px #fff,12px 12px 0 #ffd84d}
+.bounce .lay-bleed .panel,.bounce .lay-full .panel,.bounce .title-page .panel{border:6px solid #ffd84d;box-shadow:0 0 0 6px #fff,0 18px 40px rgba(150,95,40,.25)}
+/* 強調の言葉：太い蛍光ペン */
+.bounce .page .em,.bounce .page .strip .em,.bounce .page .action .em,.bounce .page .title-page .em{background-image:linear-gradient(transparent 45%,#ffe066 45%)}
+/* 章の番号：大きな丸に、色の太い輪 */
+.bounce .chapter-no{box-shadow:0 0 0 10px #ffd84d,0 0 0 18px #fff,0 14px 0 18px rgba(0,0,0,.08)}
+
+/* ---- 動き：もっと大きく弾む ---- */
+.bounce .page.active [data-anim="slide-up"]{animation-name:bnDrop;animation-duration:.85s}
+.bounce .page.active .slide-title[data-anim],.bounce .page.active h1[data-anim],.bounce .page.active h2[data-anim]{animation-name:bnJelly;animation-duration:.9s}
+.bounce .page.active [data-anim="scale-in"],.bounce .page.active [data-anim="emphasize"]{animation-name:bnSpinPop;animation-duration:.85s}
+@keyframes bnDrop{0%{opacity:0;transform:translateY(-140px) rotate(-7deg) scale(.8)}45%{opacity:1;transform:translateY(16px) rotate(2deg) scale(1.04,.96)}
+  65%{transform:translateY(-10px) rotate(-1deg) scale(.98,1.02)}82%{transform:translateY(4px)}100%{opacity:1;transform:none}}
+@keyframes bnJelly{0%{opacity:0;transform:scale(.3,.3)}40%{opacity:1;transform:scale(1.15,.85)}60%{transform:scale(.92,1.08)}78%{transform:scale(1.04,.97)}100%{opacity:1;transform:none}}
+@keyframes bnSpinPop{0%{opacity:0;transform:scale(.2) rotate(-200deg)}60%{opacity:1;transform:scale(1.15) rotate(8deg)}80%{transform:scale(.95) rotate(-3deg)}100%{opacity:1;transform:none}}
+/* アイコン：カードが出たあと、ぴょんと跳ねてから揺れる */
+.bounce .page.active .card .icon,.bounce .page.active .speaker .icon{animation:bnHop .9s ease-out calc(var(--delay,0s) + .6s) 1 both}
+@keyframes bnHop{0%,100%{transform:none}25%{transform:translateY(-22px) scale(1.15) rotate(-10deg)}45%{transform:translateY(0) scale(1.05,.92)}
+  60%{transform:rotate(12deg)}75%{transform:rotate(-7deg)}90%{transform:rotate(3deg)}}
+/* 動きを減らす設定：弾まず、ふわっと出るだけ。揺れ・蛍光ペンの動きはしない（はじめから引いてある） */
+@media (prefers-reduced-motion:reduce){
+  .bounce .page.active [data-anim]{animation-name:fade!important;animation-duration:.3s!important}
+  .bounce .page.active .card .icon,.bounce .page.active .speaker .icon,.bounce .page.active .em{animation:none}
+  .bounce .page .em{background-size:100% 100%}
+}
+""".replace("SPARK_Y", BOUNCE_SPARK.replace("COLOR", "ffc83d")).replace("SPARK_P", BOUNCE_SPARK.replace("COLOR", "ff8fbf")).replace(
+    "SPARK_B", BOUNCE_SPARK.replace("COLOR", "6fb6ff"))
+
 # ポップの書体：同梱の LINE Seed JP（OFL）を、スライドで使う文字だけに絞って HTML に埋め込む（PC に入っていなくても同じ見た目）
 POP_FONTS = (("400", "LINESeedJP/LINESeedJP-Regular.ttf"), ("700", "LINESeedJP/LINESeedJP-ExtraBold.ttf"))
 
@@ -1085,7 +1203,10 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
         parts.append(render_slide(sl, icons, i, base_dir, telop, style, side, lay, data.get("credit")))
     pages = "\n".join(parts)
     has_video = "data-slide-video" in pages
+    bounce = theme.get("motion") == "bounce" and style in ("pop", "soft")     # はずむポップ：ポップ・やわらかポップの上に重ねる
     body_cls = {"dynamic": ' class="dyn"', "pop": ' class="pop"', "soft": ' class="pop soft"'}.get(style, "")
+    if bounce:
+        body_cls = body_cls[:-1] + ' bounce"'
     font_css = pop_font_css(pages) if style in ("pop", "soft") else ""
     return (
         '<!doctype html>\n<html lang="ja"><head><meta charset="utf-8">'
@@ -1094,7 +1215,7 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
         f'{font_css}\n{theme_css(theme)}\n{DESIGN_CSS}\n{SEATING_CSS}\n{DYNAMIC_CSS if style == "dynamic" else ""}'
         f'{CREDIT_CSS if data.get("credit") else ""}'
         f'{POP_CSS if style in ("pop", "soft") else ""}{LAYOUT_CSS if lays - {"side"} else ""}'
-        f'{SOFT_CSS if style == "soft" else ""}'
+        f'{SOFT_CSS if style == "soft" else ""}{BOUNCE_CSS if bounce else ""}'
         f'{TELOP_CSS if telop else ""}{VIDEO_CSS if has_video else ""}</style></head>'
         f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
         f'{VIDEO_JS if has_video else ""}</body></html>\n'
