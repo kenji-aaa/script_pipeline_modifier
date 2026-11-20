@@ -181,14 +181,15 @@ with sync_playwright() as p:
     page.evaluate("() => { (" + SCROLLER + ")().scrollTop = 0; }")
     page.wait_for_timeout(300)
     page.evaluate("""() => { const q = s => document.querySelector(s).closest('label');
-      __mark(q('[data-st="font"]'), '1', 2); __mark(q('[data-st="size"]'), '2', 2); __mark(q('[data-st="outline"]'), '3', 2);
-      __mark(document.getElementById('teOlAdd'), '4', 2); __mark(q('[data-st="shadow"]'), '5', 2); }""")
+      __mark(document.querySelector('.te-scope'), '1', 2);
+      __mark(q('[data-st="font"]'), '2', 2); __mark(q('[data-st="size"]'), '3', 2); __mark(q('[data-st="outline"]'), '4', 2);
+      __mark(document.getElementById('teOlAdd'), '5', 2); }""")
     style_shot("08_style")
     page.evaluate("() => { const e = (" + SCROLLER + ")(); e.scrollTop = e.scrollHeight; }")
     page.wait_for_timeout(300)
     page.evaluate("""() => { const q = s => document.querySelector(s).closest('label');
-      __mark(q('[data-st="shadowColor"]'), '1', 2); __mark(q('[data-st="marginV"]'), '2', 2);
-      __mark(document.getElementById('teStyleReset'), '3', 2); }""")
+      __mark(q('[data-st="shadow"]'), '1', 2); __mark(q('[data-st="shadowColor"]'), '2', 2); __mark(q('[data-st="marginV"]'), '3', 2);
+      __mark(document.getElementById('teStyleReset'), '4', 2); }""")
     style_shot("08c_style2")
 
     # 9. 音量と BGM（右上のタブ「音・BGM」）※ 新しい版で書き出した動画で撮るなら shots_volume.py

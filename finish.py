@@ -446,6 +446,35 @@ def save_telop_style(style):
     return data["telop_style"]
 
 
+# この動画だけの見た目（字幕調整の画面で「この動画だけ」を選んだとき）。完成フォルダに置き、あれば全体の設定より優先する
+VIDEO_STYLE_FILE = ".テロップの見た目.json"
+
+
+def video_style(finish_dir):
+    """この動画だけの見た目（無ければ None）。finish_dir：完成フォルダ"""
+    try:
+        return clean_style(json.loads((Path(finish_dir) / VIDEO_STYLE_FILE).read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def save_video_style(finish_dir, style):
+    """この動画だけの見た目を保存する。style が None なら消す（全体の設定に戻す）。戻り値：使う見た目"""
+    f = Path(finish_dir) / VIDEO_STYLE_FILE
+    if style is None:
+        f.unlink(missing_ok=True)
+        return telop_style()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    s = clean_style(style)
+    f.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    return s
+
+
+def effective_style(finish_dir=None):
+    """この動画で使う見た目：この動画だけの見た目があればそれ、無ければ全体の設定。"""
+    return (video_style(finish_dir) if finish_dir else None) or telop_style()
+
+
 def _edits_path(srt):
     return Path(srt).parent / EDITS_FILE
 
@@ -1520,11 +1549,11 @@ def wrap_title(title, n=TITLE_WRAP):
     return out or [title]
 
 
-def title_card(title, credits, dst, fps, thumb=None):
+def title_card(title, credits, dst, fps, thumb=None, font=None):
     """冒頭のタイトルの画面（音なしの MP4）。thumb を渡すと、同じ絵の PNG（サムネイル用）も書く。
     文字はテロップと同じ ASS（同梱フォント）で描く。credits：["VOICEVOX:ずんだもん", …]（空でもよい）"""
     dst = Path(dst)
-    font = telop_style()["font"]
+    font = font or telop_style()["font"]
     lines = wrap_title(title)[:4]
     size = 96 if len(lines) <= 2 else 80
     csize = 34 if len(credits) <= 4 else 28
@@ -1607,7 +1636,7 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
                          name, log)
     elif title:                 # 動画には入れず、同じ絵のサムネイルの画像だけ作る
         title_card(title, credits or [], out_dir.parent / "動画素材" / "タイトル" / f"{name}_タイトル.mp4", plan["fps"],
-                   out_dir / f"{name}_サムネイル.png")
+                   out_dir / f"{name}_サムネイル.png", font=effective_style(out_dir)["font"])
         log(f"    サムネイルの画像：{name}_サムネイル.png（題：{title}）")
     order = " → ".join(f"対話(スライド{c['slide']})" if c["kind"] == "dialogue" else
                        "タイトル" if c["kind"] == "title" else f"part{c['part']}" for c in plan["clips"])
@@ -1721,6 +1750,7 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
         log(f"✅ MP4：{clean}")
     if burn:
         log("    テロップを焼き込んだ MP4 に書き出し …")
-        made.append(str(burn_telop(clean, entries, out_dir / f"{name}_テロップ入り.mp4", log)))
+        made.append(str(burn_telop(clean, entries, out_dir / f"{name}_テロップ入り.mp4", log,
+                                   style=effective_style(out_dir))))
         log(f"✅ テロップ入り MP4：{made[-1]}")
     return made

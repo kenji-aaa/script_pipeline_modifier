@@ -1700,7 +1700,9 @@ def telop_info(d):
                       "burnedMtime": burned.stat().st_mtime if burned.exists() else None,
                       "srtMtime": srt.stat().st_mtime, "edited": bool(rec.get("savedAt")),
                       "entries": [[round(a, 3), round(b, 3), t] for a, b, t in FN.read_srt(srt)]})
-    return {"items": items, "style": FN.telop_style(), "defaultStyle": FN.TELOP_STYLE_DEFAULT,
+    vs = FN.video_style(fd)
+    return {"items": items, "style": vs or FN.telop_style(), "globalStyle": FN.telop_style(), "videoStyle": bool(vs),
+            "defaultStyle": FN.TELOP_STYLE_DEFAULT,
             "fonts": FN.available_fonts(), "noBold": sorted(FN.NO_BOLD_FONTS), "ratios": FN.bundled_ratios(),
             "weights": [[k, v[0], v[1], v[2]] for k, v in FN.TELOP_WEIGHTS.items()], "width": FN.WIDTH, "height": FN.HEIGHT}
 
@@ -1761,7 +1763,10 @@ def run_telop_burn(job, body):
     if not entries:
         raise ValueError("テロップが空です")
     job.log(f"[字幕調整] {video.name} に {len(entries)}行のテロップを焼き込みます")
-    out = FN.burn_telop(video, entries, srt.with_name(f"{name}_テロップ入り.mp4"), job.log)
+    vs = FN.video_style(srt.parent)
+    if vs:
+        job.log("    テロップの見た目：この動画だけの見た目を使います")
+    out = FN.burn_telop(video, entries, srt.with_name(f"{name}_テロップ入り.mp4"), job.log, style=vs or FN.telop_style())
     job.log(f"✅ テロップ入り MP4：{out}")
     return {"files": [str(out)], "outDir": str(srt.parent), "burned": str(out)}
 
@@ -2469,8 +2474,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, TT.save_settings(body.get("settings") or {}))
             if path == "/api/telopSave":               # 字幕調整：直したテロップを保存
                 return self._send(200, telop_save(body))
-            if path == "/api/telopStyle":              # 字幕調整：テロップの見た目（全部の動画で共通）
-                return self._send(200, {"style": FN.save_telop_style(body.get("style") or {})})
+            if path == "/api/telopStyle":              # 字幕調整：テロップの見た目（全部の動画で共通／この動画だけ）
+                scope = body.get("scope") or "global"
+                if scope in ("video", "dropVideo"):
+                    if not self._ok_path(q, body.get("dir", "")):
+                        return self._send(403, {"error": "forbidden"})
+                    fd = Path(body["dir"]) / FINISH_DIR
+                    style = FN.save_video_style(fd, None if scope == "dropVideo" else (body.get("style") or {}))
+                    return self._send(200, {"style": style, "videoStyle": scope == "video", "globalStyle": FN.telop_style()})
+                return self._send(200, {"style": FN.save_telop_style(body.get("style") or {}), "videoStyle": False})
             if path == "/api/bgmPlan":
                 return self._send(200, bgm_plan(body))
             if path == "/api/run":

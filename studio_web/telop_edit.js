@@ -61,7 +61,12 @@
         </div>
         <div class="te-pane" data-pane="style" hidden>
           <div class="te-panel" id="teStyle">
-            <h4>テロップの見た目（全部の動画で共通）</h4>
+            <h4>テロップの見た目</h4>
+            <div class="te-scope" data-nobox-skip>
+              <label class="ck"><input type="radio" name="teScope" value="global"> 全部の動画で共通</label>
+              <label class="ck"><input type="radio" name="teScope" value="video"> この動画だけ</label>
+            </div>
+            <p class="note" id="teScopeNote"></p>
             <p class="note">変えるとすぐ左の動画に映ります。止めている時間にテロップが無いときは、点線の枠で見本を出します（書き出した動画には出ません）。</p>
             <h5 class="te-sec">文字</h5>
             <label>フォント <select data-st="font"></select></label>
@@ -166,6 +171,8 @@
     if (!d.items.length) return toast("字幕の調整に使う動画がまだありません。仕上げの「字幕を調整する」を押すと、組み立ててから開きます（テロップがまだ無いときは、先に「テロップを作る」を押します）。");
     TE.data = d;
     TE.style = { ...d.style };
+    TE.scope = d.videoStyle ? "video" : "global";
+    syncScope();
     TE.olShown = 1;          // 縁の欄は、太さが入っている本数まで出す（syncStyleInputs が決める）
     q("teFile").innerHTML = d.items.map((it, i) => `<option value="${i}">${esc(it.name)}</option>`).join("");
     q("teFile").hidden = d.items.length < 2;
@@ -829,14 +836,45 @@
     renderCap();
     saveStyleSoon();
   };
+  // 見た目の保存先：全部の動画で共通（設定）か、この動画だけ（この動画の「完成」フォルダ）
+  const styleBody = () => (TE.scope === "video" ? { style: TE.style, scope: "video", dir: PROJ.dir } : { style: TE.style });
+  function syncScope() {
+    el.querySelectorAll('input[name="teScope"]').forEach((r) => { r.checked = r.value === TE.scope; });
+    q("teScopeNote").textContent = TE.scope === "video"
+      ? "この動画だけの見た目です。ほかの動画は変わりません。「全部の動画で共通」に戻すと、この動画も共通の見た目になります。"
+      : "ここで変えると、ほかの動画をこれから書き出すときも同じ見た目になります。";
+  }
+  el.querySelectorAll('input[name="teScope"]').forEach((r) => r.addEventListener("change", async () => {
+    const want = r.value;
+    if (want === TE.scope) return;
+    clearTimeout(TE.styleTimer);
+    if (want === "video") {            // 今の見た目のまま、この動画だけの見た目として保存する（ここから変えてもほかの動画は変わらない）
+      TE.scope = "video";
+      syncScope();
+      try { const x = await api("/api/telopStyle", styleBody()); TE.data.style = x.style; TE.data.videoStyle = true; }
+      catch (e) { toast(e.message); }
+      q("teJob").textContent = "この動画だけの見た目にしました。ここで変えても、ほかの動画は変わりません";
+      return;
+    }
+    if (!await ask({ title: "全部の動画で共通の見た目に戻します", note: "この動画だけの見た目は消えて、共通の見た目になります。",
+                     ok: "共通に戻す", safeDefault: true })) { syncScope(); return; }
+    try {
+      const x = await api("/api/telopStyle", { scope: "dropVideo", dir: PROJ.dir });
+      TE.scope = "global"; TE.data.videoStyle = false; TE.style = { ...x.style }; TE.data.style = x.style;
+      TE.olShown = 1;
+      syncScope(); syncStyleInputs(); renderCap(); renderList();
+      q("teJob").textContent = "全部の動画で共通の見た目に戻しました。書き出した動画に反映するには「テロップ入りで書き出す」を押してください";
+    } catch (e) { toast(e.message); syncScope(); }
+  }));
   function saveStyleSoon() {
     clearTimeout(TE.styleTimer);
     q("teJob").textContent = "見た目を保存しています…";
     TE.styleTimer = setTimeout(async () => {
       try {
-        const r = await api("/api/telopStyle", { style: TE.style });
+        const r = await api("/api/telopStyle", styleBody());
         TE.data.style = r.style;
-        q("teJob").textContent = "見た目を保存しました。書き出した動画に反映するには「テロップ入りで書き出す」を押してください";
+        q("teJob").textContent = (TE.scope === "video" ? "この動画だけの見た目を保存しました。" : "見た目を保存しました（全部の動画で共通）。")
+          + "書き出した動画に反映するには「テロップ入りで書き出す」を押してください";
       } catch (e) { q("teJob").textContent = "見た目を保存できませんでした：" + e.message; }
     }, 500);
   }
@@ -877,7 +915,7 @@
   async function startBurn() {
     if (TE.dirty && !await save()) return;
     clearTimeout(TE.styleTimer);
-    try { await api("/api/telopStyle", { style: TE.style }); } catch (e) { return toast(e.message); }
+    try { await api("/api/telopStyle", styleBody()); } catch (e) { return toast(e.message); }
     const mix = mixState();
     const changed = TE.item.changed || [];          // 動画を組み立てたあとに素材が変わった：組み立て直す
     if (changed.length && !mix.rebuild) mix.rebuild = true;
