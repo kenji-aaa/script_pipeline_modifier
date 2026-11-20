@@ -637,6 +637,8 @@ def run_pipeline_expand(infile, conn, log=print):
         for x in issues[:10]:
             log(f"      ・{x[:80]}")
     text = _tidy_title(text)
+    # 拡張モードの章扉は読み上げる（AI が「[読まない]」を書いてしまっても外す）
+    text = "\n".join(l for l in text.split("\n") if l.strip() != NO_READ)
     (workdir / "10_拡張_対話なし.txt").write_text(text, encoding="utf-8")
 
     log("[07] 07_dialogue.txt 実行中 …（対話の場面が要るかを決め、要るときだけ足す）")
