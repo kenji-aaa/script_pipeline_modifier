@@ -410,6 +410,7 @@ async function openProject(dir, keep) {
   const seq = ++OPEN_SEQ;
   const p = await api(`/api/project?dir=${encodeURIComponent(dir)}`);
   if (seq !== OPEN_SEQ) return;
+  if (changed && window.walkReset) window.walkReset();     // 別の動画：旅人は歩かずにその工程に立つ
   PROJ = p;
   refreshCosts();
   if (changed) {
@@ -970,9 +971,19 @@ function hereAction(n) {
   // html2video・SkitScope は下のツールで書き出すので、ボタンは出さない
   return { text: n.text + "（このタブの下の画面で行います）" };
 }
+// 工程の下を歩く旅人（walker.js）の行き先：次にやることの工程。納品・完成したらゴール
+function walkerTarget(n) {
+  const st = (PROJ.status || {}).stage;
+  if (st === "review" || st === "done") return { done: true };
+  if (n.tab) return { tab: n.tab };
+  if (!PROJ.scripts.length) return { tab: "1" };
+  return { tab: "5" };          // 字幕の調整・書き出し・納品は仕上げで
+}
 function renderSide() {
   if (!PROJ) return;
-  const n = hereAction(nextAction());
+  const raw = nextAction();
+  if (window.walkTo) { const w = walkerTarget(raw); window.walkTo({ tab: w.tab }, w.done); }
+  const n = hereAction(raw);
   const go = () => (n.act ? n.act() : showTab(n.tab));
   $("nextCard").innerHTML = `${stepIcon(n.tab || (n.act ? "5" : ""), "sicon big")}<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
   if ($("nextGo")) $("nextGo").onclick = go;
