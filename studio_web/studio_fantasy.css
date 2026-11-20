@@ -136,3 +136,9 @@ html.ui-pop .walk-goal{position:absolute;right:14px;bottom:4px;font-size:26px;li
 html.ui-pop .walker.goal:not(.walking) svg{animation:wk-jump .9s ease-in-out infinite}
 @keyframes wk-jump{0%,60%,100%{translate:0 0}30%{translate:0 -8px}}
 @media (prefers-reduced-motion:reduce){html.ui-pop .walker svg,html.ui-pop .walker *{animation:none!important}}
+
+/* ---- ボタンの文字の位置：高さが決まっているボタン（act-row など）で、文字が下にずれないように ----
+   縁（2px）と余白のぶん、高さを文字に合わせて伸ばし、文字を上下の真ん中に置く */
+html.ui-pop button{line-height:1.35}
+html.ui-pop .act-row button:not(.text-btn){height:auto;min-height:38px;padding-top:6px;padding-bottom:6px;
+  display:inline-flex;align-items:center;justify-content:center}
