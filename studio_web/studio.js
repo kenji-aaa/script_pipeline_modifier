@@ -344,6 +344,10 @@ async function browse(dir) {
   $("crumb").textContent = r.dir;
   $("crumb").title = r.dir;
   $("btnUp").disabled = !r.parent;
+  // 🏠：見るフォルダ（上の欄で選んだ起点）へ一気に戻る。もう起点にいるときは押せない
+  const norm = (p) => String(p || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  $("btnHome").disabled = norm(r.dir) === norm(ST.root);
+  $("btnHome").title = `見るフォルダへ戻る（${ST.root}）`;
   SKIP_HIDDEN = 0;
   $("folders").innerHTML = treeRows(r.dirs, 0) || `<li style="color:var(--muted)">（フォルダなし）</li>`;
   // 前に開いていたフォルダを開き直す（上から順に。開いた中の、さらに開いていたものも）
@@ -409,6 +413,7 @@ $("folders").addEventListener("dblclick", (e) => {
   if (li && li.dataset.video !== "true") browse(li.dataset.path);   // ダブルクリックでそのフォルダの中へ
 });
 $("btnUp").onclick = () => CUR_DIR && CUR_DIR.parent && browse(CUR_DIR.parent);
+$("btnHome").onclick = () => browse(ST.root);
 
 // ---- 見るフォルダ（一覧の起点）：最近使ったフォルダから選ぶ／Windows のフォルダ選択 ----
 const shortPath = (p) => { const a = p.split(/[\\/]/).filter(Boolean); return a.length > 2 ? "…\\" + a.slice(-2).join("\\") : p; };
