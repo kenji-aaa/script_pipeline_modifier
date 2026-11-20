@@ -28,8 +28,6 @@
 .te-pane{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:auto}
 .te-pane[hidden]{display:none}
 .te-pane[data-pane="list"]{overflow:hidden}
-.te-shift{flex:none;padding:8px 12px}
-.te-shift .note{width:100%}
 #teStyle{flex-direction:column;align-items:stretch;gap:10px}
 #teStyle .note{margin:0}
 #teStyle label{display:grid;grid-template-columns:110px 1fr 52px;align-items:center;gap:10px;font-size:14px}

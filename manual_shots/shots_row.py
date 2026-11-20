@@ -1,4 +1,4 @@
-"""字幕調整の一覧で選んだ行（06_row）だけを撮り直す。準備は shots_style.py と同じ。
+"""字幕調整の画面の全体・再生中・一覧で選んだ行（04_editor・05_playing・06_row）だけを撮り直す。準備は shots_style.py と同じ。
 素材が変わって組み立て直しが要る状態の動画フォルダでも、組み立てずに今の動画で調整画面を開いて撮る（保存・作業は止める）。"""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -38,6 +38,23 @@ with sync_playwright() as p:
     page.wait_for_timeout(1200)
     page.click("#btnTelopEdit")
     page.wait_for_timeout(4500)
+    def mk(sel, n=None, pad=None):
+        if not page.evaluate("([s, n, p]) => __mark(s, n, p)", [sel, n, pad]):
+            print("  ! no element", sel)
+    page.evaluate("v => { const x = document.getElementById('teVideo'); x.currentTime = v; }", 19.6)
+    page.wait_for_timeout(1500)
+    mk("#teStage", "1"); mk("#teCtl", "2", 2); mk("#teList", "3"); mk(".te-foot", "4", 0); mk("#teTl", "5", 0); mk(".te-tabs", "6", 2)
+    page.screenshot(path=str(OUT / "04_editor.png"))
+    page.evaluate("__clear()")
+    print("shot 04_editor")
+    page.evaluate("() => { const x = document.getElementById('teVideo'); x.muted = true; x.currentTime = 22.6; x.play(); }")
+    page.wait_for_timeout(1400)
+    page.evaluate("() => document.getElementById('teVideo').pause()")
+    page.wait_for_timeout(400)
+    mk("#teCap span", None, 6); mk(".te-row.now", None, 0)
+    page.screenshot(path=str(OUT / "05_playing.png"))
+    page.evaluate("__clear()")
+    print("shot 05_playing")
     page.click('.te-row[data-i="1"] .top span >> nth=0')
     page.wait_for_timeout(800)
     page.evaluate("""() => {

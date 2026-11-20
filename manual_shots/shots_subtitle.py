@@ -158,10 +158,6 @@ with sync_playwright() as p:
       __mark(document.querySelector('.te-zoom'), '8', 2); }""")
     shot(page, "12_timeline", "#teTl", 18)
 
-    # 7. 全体のずれ
-    page.evaluate("__clear(); document.querySelectorAll('[data-shift]').forEach((b,i) => __mark(b, String(i+1), 2))")
-    shot(page, "07_shift", ".te-shift", 18)
-
     # 8. 見た目（右上のタブ「見た目」）
     page.click('[data-tetab="style"]')
     page.wait_for_timeout(400)

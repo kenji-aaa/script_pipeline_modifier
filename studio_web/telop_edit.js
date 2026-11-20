@@ -51,12 +51,6 @@
           <button role="tab" data-tetab="bgm" aria-selected="false">音・BGM</button>
         </div>
         <div class="te-pane" data-pane="list">
-          <div class="te-panel te-shift">
-            <h4>声とテロップのずれ（全部の行をまとめて動かす）</h4>
-            <button class="ghost" data-shift="-0.1">テロップを 0.1秒 早く</button>
-            <button class="ghost" data-shift="0.1">テロップを 0.1秒 遅く</button>
-            <span class="note">1行だけずれているときは、下の一覧でその行を選ぶか、タイムラインで直します</span>
-          </div>
           <div class="te-list" id="teList"></div>
         </div>
         <div class="te-pane" data-pane="style" hidden>
@@ -508,14 +502,6 @@
   q("teList").addEventListener("focusin", (e) => {
     const row = e.target.closest(".te-row");
     if (row && e.target.matches("textarea")) select(Number(row.dataset.i), TE.sel !== Number(row.dataset.i));
-  });
-  el.querySelectorAll("[data-shift]").forEach((b) => b.onclick = () => {
-    const d = Number(b.dataset.shift);
-    pushUndo();
-    TE.entries.forEach((e) => { e.a = Math.max(0, Math.round((e.a + d) * 1000) / 1000); e.b = Math.max(e.a + STEP, Math.round((e.b + d) * 1000) / 1000); });
-    setDirty(true);
-    renderList();
-    renderCap();
   });
 
   // ---- タイムライン（プレミアのように、テロップの端をドラッグして伸び縮み・真ん中をドラッグして移動） ----
