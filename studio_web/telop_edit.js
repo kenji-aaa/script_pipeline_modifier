@@ -415,8 +415,6 @@
         ${e.s ? `<div class="te-own">🎨 この行だけ見た目を変えています（${esc(ownNames(e.s))}）</div>` : ""}
         ${iss.map((x) => `<div class="issue">⚠ ${esc(x)}</div>`).join("")}
         <div class="te-ctl">
-          <span class="grp">出る <button class="ghost" data-do="a-">−0.1</button><button class="ghost" data-do="a+">+0.1</button><button class="ghost" data-do="a=" title="再生位置を、この行が出るところにする">今の位置に</button></span>
-          <span class="grp">消える <button class="ghost" data-do="b-">−0.1</button><button class="ghost" data-do="b+">+0.1</button><button class="ghost" data-do="b=" title="再生位置を、この行が消えるところにする">今の位置に</button></span>
           <button class="ghost" data-do="del">この行を消す</button>
         </div>
       </div>`;

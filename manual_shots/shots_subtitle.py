@@ -135,10 +135,10 @@ with sync_playwright() as p:
     # 6. 行を選ぶ → 出る・消える
     page.click('.te-row[data-i="1"] .top span >> nth=0')
     page.wait_for_timeout(800)
-    page.evaluate("""() => { const g = document.querySelectorAll('.te-row[data-i="1"] .te-ctl .grp');
+    page.evaluate("""() => {
       __mark(document.querySelector('.te-row[data-i="1"] [data-do="play"]'), '1', 2);
-      __mark(g[0], '2', 2); __mark(g[1], '3', 2);
-      __mark(document.querySelector('.te-row[data-i="1"] textarea'), '4', 2); }""")
+      __mark(document.querySelector('.te-row[data-i="1"] textarea'), '2', 2);
+      __mark(document.querySelector('.te-row[data-i="1"] [data-do="del"]'), '3', 2); }""")
     shot(page, "06_row", '.te-row[data-i="1"]', 22)
 
     # 6b. タイムライン：選んだ行の端・真ん中、元に戻す・吸い付く・広さ
