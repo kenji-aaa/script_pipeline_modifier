@@ -10,30 +10,23 @@ html.ui-pop{
   --royal:#2b3a9a; --royal-dk:#1b2468; --night:#1c1f5c; --night2:#3a2a7c;
   --line:#ead7ad; --line-strong:#d4b77a;
   --accent:#2b3a9a; --accent-ink:#1b2468; --accent-soft:#eef0ff;
-  /* カードの四隅の小さな金のひし形 */
-  --gem:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Cpath d='M6 0L12 6L6 12L0 6Z' fill='%23c8952e'/%3E%3Cpath d='M6 3L9 6L6 9L3 6Z' fill='%23f3d58a'/%3E%3C/svg%3E");
 }
 
-/* ---- カード：羊皮紙の地に、金の二重の縁と四隅のひし形 ---- */
+/* ---- カード：羊皮紙の地に、金の二重の縁 ---- */
 html.ui-pop .card,html.ui-pop .side-card,html.ui-pop .proj-head,html.ui-pop .flow-bar,
 html.ui-pop #empty .empty-card,html.ui-pop .modal-box,html.ui-pop .ask-box{
-  background-color:var(--parch);
-  background-image:var(--gem),var(--gem),var(--gem),var(--gem),linear-gradient(180deg,#fffdf7,var(--parch) 60%,var(--parch2));
-  background-repeat:no-repeat;
-  background-position:left 7px top 7px,right 7px top 7px,left 7px bottom 7px,right 7px bottom 7px,0 0;
+  background:linear-gradient(180deg,#fffdf7,var(--parch) 60%,var(--parch2));
   border:2px solid var(--gold);
   box-shadow:inset 0 0 0 3px var(--parch),inset 0 0 0 4.5px var(--gold-hi),0 4px 0 rgba(122,84,16,.22),0 10px 22px rgba(40,30,80,.12);
 }
-/* 動画名と段階は1枚のカードに見せる（つなぎ目の四隅は付けない） */
-html.ui-pop .proj-head{border-bottom:0;background-image:var(--gem),var(--gem),linear-gradient(180deg,#fffdf7,var(--parch));
-  background-position:left 7px top 7px,right 7px top 7px,0 0;
+/* 動画名と段階は1枚のカードに見せる */
+html.ui-pop .proj-head{border-bottom:0;background:linear-gradient(180deg,#fffdf7,var(--parch));
   box-shadow:inset 3px 3px 0 0 var(--parch),inset -3px 0 0 0 var(--parch),0 0 0 0 transparent}
-html.ui-pop .flow-bar{border-top:0;background-image:var(--gem),var(--gem),linear-gradient(180deg,var(--parch),var(--parch2));
-  background-position:left 7px bottom 7px,right 7px bottom 7px,0 0;
+html.ui-pop .flow-bar{border-top:0;background:linear-gradient(180deg,var(--parch),var(--parch2));
   box-shadow:0 4px 0 rgba(122,84,16,.22),0 10px 22px rgba(40,30,80,.12)}
 /* 「次にやること」「いまやること」：金色に光るカード */
 html.ui-pop .next-card,html.ui-pop .fin-now{
-  background:var(--gem) left 7px top 7px no-repeat,var(--gem) right 7px top 7px no-repeat,linear-gradient(160deg,#fff6cf,#ffe9a6);
+  background:linear-gradient(160deg,#fff6cf,#ffe9a6);
   border:2px solid var(--gold);
   box-shadow:inset 0 0 0 3px #fff6cf,inset 0 0 0 4.5px #e9b949,0 0 0 4px rgba(255,214,102,.35),0 6px 18px rgba(200,149,46,.35)}
 
@@ -81,3 +74,21 @@ html.ui-pop .fn-step.cur{box-shadow:0 0 0 3px rgba(255,214,102,.5)}
 /* ---- 字幕調整の画面などのパネル ---- */
 html.ui-pop .te-panel{border:2px solid var(--line-strong);background:var(--parch)}
 html.ui-pop .te-row.sel{box-shadow:inset 4px 0 0 var(--gold)}
+
+/* ---- アイコン：ゲームの道具（巻物・鐘・地図・水晶玉・王冠・宝箱など）。シンプルな見た目のときは線のアイコン ---- */
+.gicon{display:none}
+html.ui-pop .gicon{display:block}
+html.ui-pop .ticon svg.line,html.ui-pop .sicon svg.line,html.ui-pop .rail-btn:has(.gicon) > svg:not(.gicon){display:none}
+/* 工程の絵：道具袋の枠のように（工程の色の地・金の縁）。道具は大きめに */
+html.ui-pop .ticon{width:44px;height:44px;border-radius:12px;border:2px solid var(--gold-hi);transform:none;
+  background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--tc) 35%,#fff),color-mix(in srgb,var(--tc) 85%,#000));
+  box-shadow:inset 0 0 0 2px rgba(0,0,0,.18),0 3px 0 var(--gold-ink)}
+html.ui-pop .ticon svg.gicon{width:32px;height:32px}
+html.ui-pop .tab.active .ticon{transform:scale(1.06);box-shadow:inset 0 0 0 2px rgba(0,0,0,.18),0 0 0 3px rgba(255,214,102,.6),0 3px 0 var(--gold-ink)}
+html.ui-pop .sicon{border:2px solid var(--gold-hi)}
+html.ui-pop .sicon[data-st]{background:radial-gradient(circle at 50% 35%,#fff7dd,#f2d48a)}
+html.ui-pop .sicon.big svg.gicon{width:34px;height:34px}
+html.ui-pop .sicon.sm svg.gicon{width:18px;height:18px}
+html.ui-pop .sicon.sm{width:24px;height:24px;border-width:1.5px}
+/* 左端のメニュー：道具のアイコンを大きめに */
+html.ui-pop .rail-btn svg.gicon{width:28px;height:28px}
