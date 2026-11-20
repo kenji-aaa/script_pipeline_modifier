@@ -1163,7 +1163,11 @@ function renderProject() {
   const scriptOld = chNow && (chNow.structural || (chNow.changed || []).length);
   mark("m2", scriptOld ? "warn" : p.slideDirs.length ? "ok" : "", scriptOld ? "台本が変わった" : p.slideDirs.length ? "✓" : "");
   renderImagePick();
-
+  renderToolNotes();
+}
+// 4・5（ツールの上の帯とお知らせ）。ツールを読み込んだあとにも描き直す（もう読み込んであるかで、お知らせが変わる）
+function renderToolNotes() {
+  const p = PROJ;
   // 4 html2video
   opt($("selSlideHtml"), p.slideDirs.filter((d) => d.html).map((d) => [d.path, d.name]));
   $("selSlideHtml").value = CARRY.slideDir || "";
@@ -1172,21 +1176,23 @@ function renderProject() {
   const sd = slideOf(CARRY.slideDir);
   const issues = sd && CARRY.timeline && sd.audio ? sd.audio[CARRY.timeline] : null;
   const c = issues ? { issues } : null;
-  $("h2vCheck").innerHTML = !sd ? "" : !CARRY.timeline ? `<span class="note">timeline.json なし（秒数は html2video で手で設定）</span>`
-    : !c ? `<span class="note">音声との一致を確かめられませんでした</span>`
+  $("h2vPickS").hidden = $("selSlideHtml").options.length < 2;
+  $("h2vPickT").hidden = $("selTimeline").options.length < 3 && !!CARRY.timeline;    // 「（使わない）」＋1つ で、選んであるときは出さない
+  // 合っているときは何も出さない（困ったときだけ知らせる）
+  $("h2vCheck").innerHTML = !sd ? "" : !CARRY.timeline ? `<span class="note">音声がまだありません（スライドの秒数は html2video で決めます）</span>`
+    : !c ? `<span class="note">音声とスライドが合っているか、確かめられませんでした</span>`
     : c.issues.length ? `<span class="issue">✕ 音声がスライドと合いません：${c.issues.map(esc).join("／")}（別の台本から作った音声です。スライドと音声は同じ完成台本から作ってください）</span>`
-    : `<span class="okline">✓ 音声とスライドが一致しています（枚数・対話の位置・文の数）</span>`;
+    : "";
   const sa = sd && CARRY.timeline ? staleAudio() : null;
   if (sa) $("h2vCheck").innerHTML += `<div class="issue">⚠ ${esc(sa.text)}。「2 音声」で作り直してから書き出してください（このまま書き出すと古い読みの動画になります）。</div>`;
   $("btnH2V").disabled = !sd;
   const stale = staleSlidesVideo(sd, CARRY.timeline);
   if (stale) {
-    $("h2vCheck").innerHTML += stale.why === "slides"
-      ? `<div class="issue">⚠ スライドを作り直しました（${when(stale.at)}）。今のスライドの動画（${when(stale.video.mtime)} 書き出し）は、作り直す前のスライドです。
-      「読み込み直す」で新しいスライドを html2video に読み込ませて、書き出し直してください。</div>`
-      : `<div class="issue">⚠ 音声を書き出し直したので、timeline.json が新しくなっています（${when(stale.at)}）。
-      今のスライドの動画（${when(stale.video.mtime)} 書き出し）は前の音声の長さです。
-      「読み込み直す」で新しい timeline.json を html2video に読み込ませて、書き出し直してください。</div>`;
+    // 新しいスライド・音声を html2video にもう読み込んであれば、書き出し直すだけ。まだならボタンを出す
+    const loaded = LOADED.h2v && LOADED.h2v === h2vKey();
+    const what = stale.why === "slides" ? "スライド" : "音声";
+    $("h2vCheck").innerHTML += `<div class="issue">⚠ ${what}が新しくなりました（${when(stale.at)}）。今のスライドの動画（${when(stale.video.mtime)}）は前の${what}のままです。
+      ${loaded ? "下の html2video で書き出し直してください。" : `<button class="small" data-toolreload="h2v">新しい${what}を読み込む</button> を押してから、書き出し直してください。`}</div>`;
   }
   mark("m3", stale ? "warn" : c ? (c.issues.length ? "bad" : "ok") : "",
        stale ? "要書き出し" : c ? (c.issues.length ? "音声が合わない" : "✓") : "");
@@ -1196,9 +1202,14 @@ function renderProject() {
   opt($("selDialogue"), dls.map((d) => [d.timing, `${d.tts}／スライド${d.slide}`]));
   $("selDialogue").value = CARRY.dialogue || "";
   $("btnSkit").disabled = !dls.length;
+  $("skitPick").hidden = dls.length < 2;
   const oldSkits = dls.filter((d) => staleSkitVideo(d));
-  $("skitCheck").innerHTML = oldSkits.map((d) => { const v = staleSkitVideo(d); return `<div class="issue">⚠ スライド${d.slide}の対話の音声を作り直しています（${when(d.audioMtime)}）。
-    「${esc(baseName(v.path))}」（${when(v.mtime)} 書き出し）は前の音声のものです。読み込み直して書き出し直してください。</div>`; }).join("");
+  $("skitCheck").innerHTML = oldSkits.map((d) => { const v = staleSkitVideo(d);
+    const here = d.timing === CARRY.dialogue, loaded = here && LOADED.skit && LOADED.skit === skitKey(d);
+    return `<div class="issue">⚠ スライド${d.slide}の対話の音声が新しくなりました（${when(d.audioMtime)}）。今の動画（${when(v.mtime)}）は前の音声のままです。
+    ${!here ? `上の「対話の場面」でスライド${d.slide}を選んで、書き出し直してください。` : loaded ? "下の SkitScope で書き出し直してください。"
+      : `<button class="small" data-toolreload="skit">新しい音声を読み込む</button> を押してから、書き出し直してください。`}</div>`; }).join("");
+  if (oldSkits.some((d) => d.timing !== CARRY.dialogue)) $("skitPick").hidden = false;
   mark("m4", oldSkits.length ? "warn" : "", oldSkits.length ? "要書き出し" : dls.length ? `対話 ${dls.length}` : "");
   renderFinish();
   setButtons(!!JOB);
@@ -3290,7 +3301,7 @@ function loadTool(frame, status, name, key, slot, force, onload) {
   if (!key) { $(status).textContent = "読み込むファイルがありません"; return; }
   if (!force && LOADED[slot] === key) return;
   if (!force && LOADED[slot] && LOADED[slot].split("#")[0] === key.split("#")[0]) {
-    $(status).innerHTML = `<span class="warn">⚠ 読み込んだあとに、スライドか音声が作り直されています。「読み込み直す」を押してから書き出してください（今のままだと前の内容で書き出します）。</span>`;
+    $(status).innerHTML = `<span class="warn">⚠ 読み込んだあとで、中身が新しくなりました。</span> <button class="small" data-toolreload="${slot}">新しい内容を読み込む</button>`;
     return;
   }
   LOADED[slot] = key;
@@ -3302,7 +3313,7 @@ function loadTool(frame, status, name, key, slot, force, onload) {
       link.rel = "stylesheet"; link.href = `/static/skin_${slot}.css`;
       doc.head.appendChild(link);
     } catch (e) {}
-    try { await onload(fr.contentWindow, fr.contentDocument); $(status).textContent = "ファイルを読み込みました"; }
+    try { await onload(fr.contentWindow, fr.contentDocument); $(status).textContent = ""; if (PROJ) renderToolNotes(); }
     catch (e) { $(status).textContent = "自動読み込みに失敗：" + e.message; }
   };
   fr.src = `/tools/${name}/index.html?studio=1`;     // スタジオの中：前回の編集の復元などはしない
@@ -3386,15 +3397,20 @@ setInterval(() => {
   }
 }, 1000);
 
-function loadH2V(force) {
+function h2vKey() {
   const sd = slideOf(CARRY.slideDir), tl = CARRY.timeline;
   const tlm = ((tl && PROJ.tts.find((x) => x.timeline === tl)) || {}).timelineMtime || "";
-  loadTool("frH2V", "h2vStatus", "html2video", sd ? `${sd.html}|${tl || ""}#${sd.mtime || ""}|${tlm}` : "", "h2v", force, async (win, doc) => {
+  return sd ? `${sd.html}|${tl || ""}#${sd.mtime || ""}|${tlm}` : "";
+}
+const skitKey = (d) => (d ? `${d.timing}#${d.audioMtime || ""}` : "");
+function loadH2V(force) {
+  const sd = slideOf(CARRY.slideDir), tl = CARRY.timeline;
+  loadTool("frH2V", "h2vStatus", "html2video", h2vKey(), "h2v", force, async (win, doc) => {
     const hide = doc.createElement("style");
     hide.textContent = "body > header, #fileInput, #fileInput + .hint { display: none !important; }";
     doc.head.appendChild(hide);
     const h2 = doc.querySelector("main .panel h2");
-    if (h2 && /HTMLファイルを選ぶ/.test(h2.textContent)) h2.textContent = "① プレビューで編集（スライドは上の欄で選びます）";
+    if (h2 && /HTMLファイルを選ぶ/.test(h2.textContent)) h2.textContent = $("h2vPickS").hidden ? "① プレビューで編集" : "① プレビューで編集（スライドは上の欄で選びます）";
     const f = await fetchFile(sd.html, "text/html");
     if (typeof win.setupFromHtml !== "function") throw new Error("html2video の読み込み口が見つかりません");
     await win.setupFromHtml(await f.text(), f.name);
@@ -3409,7 +3425,7 @@ function loadH2V(force) {
 }
 function loadSkit(force) {
   const d = dialoguesFor(CARRY.timeline).find((x) => x.timing === CARRY.dialogue);
-  loadTool("frSkit", "skitStatus", "skitscope", d ? `${d.timing}#${d.audioMtime || ""}` : "", "skit", force, async (win, doc) => {
+  loadTool("frSkit", "skitStatus", "skitscope", skitKey(d), "skit", force, async (win, doc) => {
     // スタジオの中では SkitScope の見出し（ロゴ・新規／開く／保存）は要らないので隠す。
     // 読み込みのボタン（見出しの中にある）は、隠れていても下で押せる
     const hide = doc.createElement("style");
@@ -3422,8 +3438,16 @@ function loadSkit(force) {
     hookSkitExport(win, d);
   });
 }
-$("btnH2V").onclick = () => { if (confirm("html2video を開き直して読み込み直します。直した内容は、開き直したあとに出る「続きから直す」で戻せます。よろしいですか？")) loadH2V(true); };
-$("btnSkit").onclick = () => { if (confirm("SkitScope を開き直して読み込み直します。編集中の内容は消えます。よろしいですか？")) loadSkit(true); };
+async function reloadTool(slot) {
+  const h2v = slot === "h2v";
+  if (!await ask({ title: h2v ? "スライドと音声を読み込み直します" : "対話の場面を読み込み直します", ok: "読み込み直す",
+                   note: h2v ? "html2video を開き直します。html2video で直した内容は、開き直したあとに出る「続きから直す」で戻せます。"
+                             : "SkitScope を開き直します。SkitScope で編集中の内容は消えます。" })) return;
+  if (h2v) loadH2V(true); else loadSkit(true);
+}
+$("btnH2V").onclick = () => { $("btnH2V").closest(".menu").classList.remove("open"); reloadTool("h2v"); };
+$("btnSkit").onclick = () => { $("btnSkit").closest(".menu").classList.remove("open"); reloadTool("skit"); };
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-toolreload]"); if (b) reloadTool(b.dataset.toolreload); });
 function resetTools() {
   for (const f of ["frH2V", "frSkit"]) { $(f).onload = null; $(f).src = "about:blank"; }
   LOADED.h2v = LOADED.skit = "";

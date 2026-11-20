@@ -267,12 +267,15 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
 
       <!-- 4 スライドを動画に（html2video） -->
       <div class="pane tool-pane" data-pane="3" hidden>
+        <!-- スライド・音声を選ぶ欄は、候補が2つ以上あるときだけ出す。読み込み直すは … の中（新しくなったときは下のお知らせにボタンが出る） -->
         <div class="tool-bar">
-          <label>スライド</label><select id="selSlideHtml"></select>
-          <label>timeline.json</label><select id="selTimeline"></select>
-          <button class="small" id="btnH2V">読み込み直す</button>
-          <span class="tool-status" id="h2vStatus"></span>
+          <span class="tool-pick" id="h2vPickS"><label for="selSlideHtml">スライド</label><select id="selSlideHtml"></select></span>
+          <span class="tool-pick" id="h2vPickT"><label for="selTimeline">音声</label><select id="selTimeline"></select></span>
+          <span class="tool-status" id="h2vStatus" aria-live="polite"></span>
+          <span class="sp"></span>
           <span class="note" title="隠れている間は一時停止します">書き出し中は窓を最小化・裏に隠さない</span>
+          <div class="menu"><button class="ghost small menu-btn" title="ほかの操作" aria-label="ほかの操作">…</button>
+            <div class="menu-list" role="menu"><button class="menu-item" id="btnH2V">スライドと音声を読み込み直す</button></div></div>
           <button class="ghost small full-btn" title="ツールを画面いっぱいに広げる（もう一度押すか Esc で戻る）">⛶ 広げる</button>
         </div>
         <div class="tool-check" id="h2vCheck"></div>
@@ -282,9 +285,11 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <!-- 5 対話を動画に（SkitScope） -->
       <div class="pane tool-pane" data-pane="4" hidden>
         <div class="tool-bar">
-          <label>対話シーン</label><select id="selDialogue"></select>
-          <button class="small" id="btnSkit">読み込み直す</button>
-          <span class="tool-status" id="skitStatus"></span>
+          <span class="tool-pick" id="skitPick"><label for="selDialogue">対話の場面</label><select id="selDialogue"></select></span>
+          <span class="tool-status" id="skitStatus" aria-live="polite"></span>
+          <span class="sp"></span>
+          <div class="menu"><button class="ghost small menu-btn" title="ほかの操作" aria-label="ほかの操作">…</button>
+            <div class="menu-list" role="menu"><button class="menu-item" id="btnSkit">対話の場面を読み込み直す</button></div></div>
           <button class="ghost small full-btn" title="ツールを画面いっぱいに広げる（もう一度押すか Esc で戻る）">⛶ 広げる</button>
         </div>
         <div id="skitCheck" class="tool-check"></div>
