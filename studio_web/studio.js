@@ -344,10 +344,6 @@ async function browse(dir) {
   $("crumb").textContent = r.dir;
   $("crumb").title = r.dir;
   $("btnUp").disabled = !r.parent;
-  // 🏠：見るフォルダ（上の欄で選んだ起点）へ一気に戻る。もう起点にいるときは押せない
-  const norm = (p) => String(p || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
-  $("btnHome").disabled = norm(r.dir) === norm(ST.root);
-  $("btnHome").title = `見るフォルダへ戻る（${ST.root}）`;
   SKIP_HIDDEN = 0;
   $("folders").innerHTML = treeRows(r.dirs, 0) || `<li style="color:var(--muted)">（フォルダなし）</li>`;
   // 前に開いていたフォルダを開き直す（上から順に。開いた中の、さらに開いていたものも）
@@ -413,7 +409,24 @@ $("folders").addEventListener("dblclick", (e) => {
   if (li && li.dataset.video !== "true") browse(li.dataset.path);   // ダブルクリックでそのフォルダの中へ
 });
 $("btnUp").onclick = () => CUR_DIR && CUR_DIR.parent && browse(CUR_DIR.parent);
-$("btnHome").onclick = () => browse(ST.root);
+// 🏠 ホーム：開いている動画を閉じて、はじめの画面（左の一覧から動画を選んでください）に戻る
+async function goHome() {
+  if (!PROJ) return showView("empty");
+  if (ED && edDirty().length && !await ask({ title: "台本に保存していない修正があります", ok: "破棄してホームへ",
+      note: "ホームに戻ると、保存していない台本の修正は消えます。" })) return;
+  if (toolExporting() && !await ask({ title: "html2video・SkitScope で書き出し中です", ok: "止めてホームへ",
+      note: "ホームに戻ると、書き出しは止まります。" })) return;
+  OPEN_SEQ++;                       // 開いている途中の動画が、あとから出てこないように
+  saveCarry();
+  resetTools();
+  ED = null; renderScriptEditor();
+  PROJ = null;
+  showView("empty");
+  [...$("folders").children].forEach((x) => x.classList.remove("sel"));
+  updateHome();
+}
+function updateHome() { $("btnHome").disabled = !PROJ; }
+$("btnHome").onclick = goHome;
 
 // ---- 見るフォルダ（一覧の起点）：最近使ったフォルダから選ぶ／Windows のフォルダ選択 ----
 const shortPath = (p) => { const a = p.split(/[\\/]/).filter(Boolean); return a.length > 2 ? "…\\" + a.slice(-2).join("\\") : p; };
@@ -471,6 +484,7 @@ async function openProject(dir, keep) {
   }
   fixCarry();
   showView("project");
+  updateHome();
   const rel = ST.root && dir.toLowerCase().startsWith(String(ST.root).toLowerCase()) ? dir.slice(String(ST.root).length).replace(/^[\\/]+/, "") : PROJ.name;
   const segs = rel.split(/[\\/]/);
   $("topCrumb").textContent = segs.slice(0, -1).join(" ／ ");
