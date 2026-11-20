@@ -83,6 +83,8 @@ DEFAULT_SETTINGS = {
     "dialogueGapSec": 0.4, "splitSentences": True, "splitGapSec": 0.7,
     "autoReadCheck": True,
     "videoLeadSec": 1.0, "videoTailSec": 2.0, "videoSilentSlideSec": 5.0, "videoFps": 30.0,
+    # 「[読まない]」の章扉（忠実・拡張モードで足した章のスライド）も読み上げるか（全部の動画で共通）
+    "readQuietSlides": False,
 }
 
 TITLE_PAUSE = "<#0.5#>"
@@ -188,10 +190,11 @@ def items_from_script(script_path):
     """完成台本をスライドごとの読み上げ文にする（タイトル・章扉もそのまま読む）。[{n, text, kind}]"""
     text = P.read_input(script_path)
     order, blocks = P.split_slides(text)
+    read_quiet = bool(settings().get("readQuietSlides"))     # 読まない章扉も読む設定なら、ふつうの章扉と同じに読む
     out = []
     for n in order:
         lines = [l.strip() for l in blocks[n].split("\n")[1:] if l.strip()]
-        quiet = NO_READ in lines                   # 読まないスライド（忠実モードで足した章扉など）：画面に出すだけ
+        quiet = NO_READ in lines and not read_quiet   # 読まないスライド（忠実・拡張モードで足した章扉など）：画面に出すだけ
         lines = [l for l in lines if not re.match(r"^（.*）$", l) and l != NO_READ]
         if quiet:
             out.append({"n": n, "text": "\n".join(lines), "kind": "silent"})

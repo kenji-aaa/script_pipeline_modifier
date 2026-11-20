@@ -187,6 +187,9 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
                 <span class="note">終わりの無音</span><input type="number" id="ttsTail" step="0.1" min="0" max="5" style="width:70px">
                 <span class="note">fps</span><input type="number" id="ttsFps" step="1" min="1" max="60" style="width:70px">
                 <span class="note" title="読み上げないスライド（「読まない」印の章扉など）を映しておく秒数">無音のスライド</span><input type="number" id="ttsSilent" step="0.5" min="0.5" max="30" style="width:70px"></div>
+              <label>章扉</label><div class="row" style="margin:0">
+                <label class="chk" title="忠実・拡張モードで足した章のスライド（台本に「[読まない]」とあるもの）も、「第1章、○○」と読み上げます"><input type="checkbox" id="ttsReadQuiet"> 「読まない」の章扉も読み上げる</label>
+                <span class="note">オフのときは、画面に出すだけ（上の「無音のスライド」の秒数）</span></div>
               <label>対話の話者</label><div id="ttsSpeakers"></div>
             </div>
             <div class="row" style="margin-top:10px"><button class="small" id="ttsSaveSet">設定を保存</button>
