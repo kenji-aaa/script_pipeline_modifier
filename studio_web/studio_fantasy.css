@@ -142,3 +142,49 @@ html.ui-pop .walker.goal:not(.walking) svg{animation:wk-jump .9s ease-in-out inf
 html.ui-pop button{line-height:1.35}
 html.ui-pop .act-row button:not(.text-btn){height:auto;min-height:38px;padding-top:6px;padding-bottom:6px;
   display:inline-flex;align-items:center;justify-content:center}
+
+/* ==== UX・UI の見直し（2026-11-20） ==== */
+/* 1. 工程のタブ：ツール名（html2video・SkitScope）は出さない。担当・印は1行に収めて、はみ出すところは「…」 */
+html.ui-pop .tabs .tab .ttool{display:none!important}
+html.ui-pop .tabs .tab .tmark,html.ui-pop .tabs .tab .tpart{white-space:nowrap}
+html.ui-pop .tabs .tab{align-items:center}
+
+/* 2. 工程の下の小道：細くして、タブの欄とくっつける（作業の欄を上に） */
+html.ui-pop .walk-road{height:32px;margin-top:-6px;
+  background:radial-gradient(circle at 20% 70%,#a07a4a 0 1.5px,transparent 2px) 0 0/46px 32px,
+             radial-gradient(circle at 70% 85%,#b48a56 0 1.5px,transparent 2px) 10px 0/58px 32px,
+             linear-gradient(180deg,#7fc96b 0 8px,#5aa84a 8px 10px,#e2c48e 10px,#d6b47a)}
+html.ui-pop .walker{width:22px;height:29px;bottom:2px}
+html.ui-pop .walk-goal{font-size:20px;bottom:3px}
+@keyframes wk-jump{0%,60%,100%{translate:0 0}30%{translate:0 -5px}}
+
+/* 3. 小さい文字：いちばん小さくても 13px */
+html.ui-pop .tabs .tab .tmark,html.ui-pop .tabs .tab .tpart,html.ui-pop .tag,html.ui-pop .rd,html.ui-pop .hint,
+html.ui-pop .crumb,html.ui-pop .item .meta,html.ui-pop .okline,html.ui-pop .stage,html.ui-pop .play-btn,
+html.ui-pop .tool-status,html.ui-pop .hide-skip,html.ui-pop .pk{font-size:13px}
+/* 13px より小さい文字だけを 13px に（もとが大きい文字は小さくしない） */
+html.ui-pop small{font-size:max(13px,.85em)}
+html.ui-pop #folders li .who{font-size:12.5px;font-weight:700}
+/* 札を大きくしたぶん名前が細かく折り返さないよう、札と進み具合は名前の下の行に */
+html.ui-pop #folders li:has(.who){flex-wrap:wrap;row-gap:4px}
+html.ui-pop #folders li:has(.who) .nm{flex:1 1 calc(100% - 60px);min-width:0}
+html.ui-pop #folders li:has(.who) .who{margin-left:22px}
+html.ui-pop #folders li:has(.who) .prog{margin-left:8px}
+html.ui-pop .rail-lbl{font-size:13px}
+html.ui-pop .tab .num{font-size:12.5px}
+/* 「▶ 5.1秒」などの小さいボタン：文字を上下の真ん中に */
+html.ui-pop .play-btn{height:auto;min-height:32px;padding-top:4px;padding-bottom:4px;display:inline-flex;align-items:center;justify-content:center}
+
+/* 4. 札の文字を濃く（コントラスト 4.5 以上） */
+html.ui-pop .stage.review{color:#8a4f00;border-color:#b26a00}
+html.ui-pop #folders li .who.mine{background:#8a4f00}
+html.ui-pop .tag.ok,html.ui-pop .fn-step.done,html.ui-pop .okline{color:#0b5e34}
+
+/* 5. 背景の絵の上にじかに乗る見出し（完成台本・スライドごとの音声・できたスライド など）に、羊皮紙の札を敷く */
+html.ui-pop .work-main > .pane > .list-head,html.ui-pop .pane > .list-head{display:block;width:fit-content;
+  background:linear-gradient(180deg,#fffdf7,var(--parch2));border:2px solid var(--gold);border-radius:12px;
+  padding:4px 14px;color:var(--royal-dk);font-size:15px;box-shadow:0 2px 0 rgba(122,84,16,.2)}
+html.ui-pop .pane > .list-head::before{content:"✦";color:var(--gold);margin-right:6px}
+/* 説明・欄の名前・チェック・納品のやりとり（もとは 12px） */
+html.ui-pop .note,html.ui-pop .row > label,html.ui-pop .form-grid > label,html.ui-pop .chk,html.ui-pop .tool-bar label,
+html.ui-pop .flow-hist summary,html.ui-pop .flow-hist li,html.ui-pop .flow-hist a{font-size:13px}
