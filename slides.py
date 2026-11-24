@@ -10,6 +10,7 @@ AIにはHTMLを書かせない。AIが書くのはスライドの中身（JSON�
 文番号・スライド種類の一部・data-line・data-delay・対応表はプログラムが作る。
 """
 
+import copy
 import json
 from speaker_role import split_speaker
 import os
@@ -1032,7 +1033,12 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
             L(f"    スライド{'・'.join(map(str, sorted(failing)))}を組み直します")
         else:
             L("    構成は変えません（画像・動画だけを変えます）")
-    for attempt in range(1, MAX_REGENERATE + 2):
+    # はみ出しは、ほかの違反が無くなってから初めて実際に描いて測る。そのため最後の回で初めて見つかると、
+    # 直す回数が残っていない。そのときは、プログラムの縮小（85%まで）で収まらなければ、はみ出したスライドだけ
+    # AI にもう1回だけ減らしてもらう（文字をそれ以上小さくして収めることはしない：読みにくくなるため）
+    attempts, attempt, bonus = MAX_REGENERATE + 1, 0, True
+    while attempt < attempts:
+        attempt += 1
         if base_data is not None and not failing and attempt == 1:
             # AI を呼ばずに、今の構成のまま確かめる
             rep = Report()
@@ -1051,7 +1057,8 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
                 break                     # はみ出しだけなら、このあとの自動縮小に任せる
             failing = nums or None
             continue
-        L(f"    構成を生成 {attempt}/{MAX_REGENERATE + 1} …"
+        L((f"    構成を生成 {attempt}/{MAX_REGENERATE + 1} …" if attempt <= MAX_REGENERATE + 1
+           else "    はみ出しの直し（追加の1回）…")
           + (f"（スライド{'・'.join(map(str, sorted(failing)))}だけ）" if failing else ""))
         new, raw = request_slides(conn, system, prompt, L)
         if isinstance(new, dict):
@@ -1101,6 +1108,16 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
                         "はみ出しなら、文字・項目を前回より確実に減らす）\n"
                       + json.dumps([prev_slide(s) for s in data["slides"] if s["n"] in failing],
                                    ensure_ascii=False, indent=1))
+        if (attempt == attempts and bonus and measured and failing
+                and all("画面の下に" in e or "画面に収まらない" in e for e in rep.errors)):
+            bonus = False
+            trial, notes = copy.deepcopy(data), []
+            if not auto_shrink(trial, failing, notes.append, theme_name):
+                for x in notes:
+                    L(x)
+                data, rep.errors = trial, []      # 縮小で収まった（AI は呼ばない）
+                break
+            attempts += 1                         # 縮小でも収まらない：はみ出したスライドだけ、もう1回
     if rep.errors and measured and data is not None and             all("画面の下に" in e or "画面に収まらない" in e for e in rep.errors):
         nums = {int(m.group(1)) for e in rep.errors for m in [re.match(r"スライド(\d+)・", e)] if m}
         if not auto_shrink(data, nums, L, theme_name):
