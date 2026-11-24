@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>本日のテストの使い方</title>
+<style>
+  /* かんたん使い方（quick.html）と同じ見た目：大きな文字・UD フォント・はっきりした色の差 */
+  :root { --ink: #1d1830; --bg: #fffaf0; --card: #ffffff; --line: #1d1830; --royal: #2b3a9a; --gold: #c8952e; --soft: #fff1c9; --red: #b3261e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 19px/1.8 "BIZ UDPGothic", "BIZ UDゴシック", "Yu Gothic UI", "Meiryo", sans-serif; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 32px; margin: 0 0 4px; color: var(--royal); }
+  .lead { margin: 0 0 18px; }
+  a { color: var(--royal); font-weight: 700; }
+  .box { background: var(--card); border: 3px solid var(--line); border-radius: 18px; padding: 14px 18px 12px; margin: 0 0 16px; box-shadow: 0 4px 0 var(--line); }
+  .box h2 { margin: 0 0 4px; font-size: 24px; line-height: 1.4; display: flex; gap: 10px; align-items: center; }
+  .box p { margin: 4px 0; }
+  .box ul { margin: 4px 0; padding-left: 1.3em; }
+  .ic { font-size: 28px; }
+  .key { background: var(--soft); border-color: var(--gold); box-shadow: 0 4px 0 var(--gold); }
+  .warn { border-color: var(--red); box-shadow: 0 4px 0 var(--red); }
+  .warn h2 { color: var(--red); }
+  .btn { display: inline-block; padding: 0 10px; border: 2px solid var(--royal); border-radius: 10px; background: var(--royal); color: #fff;
+         font-weight: 700; white-space: nowrap; line-height: 1.6; }
+  .btn.sub { background: #fff; color: var(--royal); }
+  .redbar { display: inline-block; background: var(--red); color: #fff; font-weight: 700; padding: 0 8px; border-radius: 6px; }
+  @media print { .box { box-shadow: none; break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>本日のテストの使い方</h1>
+  <p class="lead">きょうは、みんなで同時に1つのスタジオを使います。作り方そのものは <a href="quick.html">かんたん使い方</a> を見てください。ここには、きょうだけの決まりを書いています。</p>
+
+  <section class="box key">
+    <h2><span class="ic">📁</span>作業用のフォルダと原稿は、用意してあります</h2>
+    <p>画面の左の一覧から、<b>自分に割り当てられたフォルダ</b>（デモ用1〜6 など）を押します。中に台本のもと（Word の原稿）が入っています。</p>
+    <p>フォルダを作ったり、原稿を入れたりする必要はありません。<b>ほかの人のフォルダは開かないでください。</b></p>
+  </section>
+
+  <section class="box">
+    <h2><span class="ic">🙋</span>はじめに「担当」になります</h2>
+    <p>フォルダを開いたら、動画の名前の帯の <span class="btn">編集を始める（担当になる）</span> を押します。右の欄の「この工程の担当」で <span class="btn sub">担当になる</span> を押すこともできます。</p>
+    <p>担当を決めておくと、何人で使っても作業が重なりません。ほかの人が担当のときは、ボタンを押しても断られます。</p>
+    <p>ボタンを押して「ほかの人が変えました」と出たときは、画面が今の状態に描き直されています。確かめてから、もう一度押してください。</p>
+  </section>
+
+  <section class="box">
+    <h2><span class="ic">🔑</span>もらったアドレスは、自分だけのもの</h2>
+    <p>アドレスが、あなたの名前の合言葉になっています。<b>ほかの人に渡したり、チャットに貼ったりしないでください。</b></p>
+  </section>
+
+  <section class="box warn">
+    <h2><span class="ic">📶</span>かんたんな接続なので、途切れることがあります</h2>
+    <ul>
+      <li>「つながりません」と出たら、少し待ってから、もう一度押してください。</li>
+      <li>動画を書き出している間は、スタジオの窓を小さくしたり、ほかの窓の裏に隠したりしないでください。</li>
+      <li>画面のいちばん上に <span class="redbar">このアドレスは、いまは使えません</span> と赤い帯が出たら、そのアドレスはもう使えません。</li>
+    </ul>
+  </section>
+
+  <section class="box warn">
+    <h2><span class="ic">🔁</span>接続が切れたら、アドレスが変わることがあります</h2>
+    <p>スタジオの接続をやり直すと、アドレスが新しくなります。そのときは <b>新しいアドレスを配ります</b>。前のアドレスのページは閉じて、新しいアドレスで開き直してください。</p>
+    <p>作っていた台本・音声・スライドは、フォルダに残っています。開き直したら、続きから進められます。</p>
+  </section>
+
+  <section class="box key">
+    <h2><span class="ic">🙌</span>困ったら、すぐに声をかけてください</h2>
+    <p>迷ったら、右の「次にやること」のボタンを押せば進めます。それでも分からないとき、止まったように見えるときは、遠慮なく呼んでください。</p>
+  </section>
+</div>
+</body>
+</html>

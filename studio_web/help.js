@@ -9,6 +9,7 @@
     <div class="help-head">
       <b>使い方</b>
       <select id="helpPage" aria-label="どの説明を見るか">
+        <option value="today.html">本日のテストの使い方</option>
         <option value="quick.html">かんたん使い方（1ページ）</option>
         <option value="index.html#screen">画面の見方</option>
         <option value="index.html#start">はじめに</option>
