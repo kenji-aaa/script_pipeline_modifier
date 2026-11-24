@@ -929,6 +929,7 @@ function showTab(t) {
   if (TAB !== String(t)) stopBgmPreview();
   TAB = String(t);
   document.querySelectorAll("#tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === TAB));
+  if (window.walkToTab) window.walkToTab(TAB);     // 旅人が、押したタブまで歩く
   document.querySelectorAll("#projectView .pane").forEach((p) => { p.hidden = p.dataset.pane !== TAB; });
   placeSide();
   // html2video・SkitScope でも、ほかの工程と同じ並び（広く使いたいときは「⛶ 広げる」）
@@ -1059,7 +1060,7 @@ function hereAction(n) {
   // html2video・SkitScope は下のツールで書き出すので、ボタンは出さない
   return { text: n.text + "（このタブの下の画面で行います）" };
 }
-// 工程の下を歩く旅人（walker.js）の行き先：次にやることの工程。納品・完成したらゴール
+// 工程の下の「！」の目印（walker.js）：次にやることの工程。納品・完成したら目印を消して、ゴールの旗に色を付ける
 function walkerTarget(n) {
   const st = (PROJ.status || {}).stage;
   if (st === "review" || st === "done") return { done: true };

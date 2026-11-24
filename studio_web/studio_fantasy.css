@@ -134,10 +134,14 @@ html.ui-pop .walker.walking svg{animation:wk-bob .3s steps(2) infinite}
    歩くのは最長4秒（walker.js） */
 html.ui-pop .walker:not(.walking) svg{animation:wk-idle 1.6s ease-in-out 3}
 @keyframes wk-idle{0%,100%{translate:0 0}50%{translate:0 -1px}}
-/* ゴール：旗のそばで何回か跳ねて、止まる */
-html.ui-pop .walk-goal{position:absolute;right:14px;bottom:4px;font-size:26px;line-height:1}
-html.ui-pop .walker.goal:not(.walking) svg{animation:wk-jump .9s ease-in-out 5}
-@keyframes wk-jump{0%,60%,100%{translate:0 0}30%{translate:0 -8px}}
+/* ゴールの旗：納品・完成するまでは薄く、終わったら色が付く */
+html.ui-pop .walk-goal{position:absolute;right:14px;bottom:4px;font-size:26px;line-height:1;filter:grayscale(1);opacity:.5}
+html.ui-pop .walk-road.done .walk-goal{filter:none;opacity:1}
+/* 「次にやること」の工程の目印（旅人は押したタブへ歩くので、次の工程はこの「！」で分かる）。動かさない */
+html.ui-pop .walk-next{position:absolute;bottom:5px;width:18px;height:18px;border-radius:50%;
+  background:#ffd84d;border:2px solid #2b1a0e;color:#2b1a0e;font:900 13px/14px var(--ui-font,inherit);text-align:center;
+  box-shadow:0 2px 0 rgba(0,0,0,.25)}
+html.ui-pop .walker{z-index:1}
 @media (prefers-reduced-motion:reduce){html.ui-pop .walker svg,html.ui-pop .walker *{animation:none!important}}
 
 /* ---- ボタンの文字の位置：高さが決まっているボタン（act-row など）で、文字が下にずれないように ----
@@ -159,7 +163,7 @@ html.ui-pop .walk-road{height:32px;margin-top:-6px;
              linear-gradient(180deg,#7fc96b 0 8px,#5aa84a 8px 10px,#e2c48e 10px,#d6b47a)}
 html.ui-pop .walker{width:22px;height:29px;bottom:2px}
 html.ui-pop .walk-goal{font-size:20px;bottom:3px}
-@keyframes wk-jump{0%,60%,100%{translate:0 0}30%{translate:0 -5px}}
+html.ui-pop .walk-next{bottom:4px}
 
 /* 3. 小さい文字：いちばん小さくても 13px */
 html.ui-pop .tabs .tab .tmark,html.ui-pop .tabs .tab .tpart,html.ui-pop .tag,html.ui-pop .rd,html.ui-pop .hint,
