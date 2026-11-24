@@ -117,7 +117,7 @@ html.ui-pop .walk-road{display:block;position:relative;height:46px;margin:-4px 3
              linear-gradient(180deg,#7fc96b 0 14px,#5aa84a 14px 17px,#e2c48e 17px,#d6b47a);
   border:2px solid var(--gold);border-top:0;box-shadow:0 4px 0 rgba(122,84,16,.22)}
 html.ui-pop #projectView.folded .walk-road{display:none}
-html.ui-pop .walker{position:absolute;bottom:3px;left:0;width:30px;height:40px}
+html.ui-pop .walker{position:absolute;bottom:3px;left:0;width:34px;height:40px}   /* 勇者の絵は 17×20 */
 html.ui-pop .walker svg{width:100%;height:100%;display:block;filter:drop-shadow(0 2px 0 rgba(0,0,0,.25))}
 html.ui-pop .walker.left svg{transform:scaleX(-1)}
 html.ui-pop .walker .wk-b{display:none}
@@ -161,7 +161,7 @@ html.ui-pop .walk-road{height:32px;margin-top:-6px;
   background:radial-gradient(circle at 20% 70%,#a07a4a 0 1.5px,transparent 2px) 0 0/46px 32px,
              radial-gradient(circle at 70% 85%,#b48a56 0 1.5px,transparent 2px) 10px 0/58px 32px,
              linear-gradient(180deg,#7fc96b 0 8px,#5aa84a 8px 10px,#e2c48e 10px,#d6b47a)}
-html.ui-pop .walker{width:22px;height:29px;bottom:2px}
+html.ui-pop .walker{width:24px;height:28px;bottom:0}   /* 歩くときの上下の揺れ（2px）でも、かぶとが切れない高さ */
 html.ui-pop .walk-goal{font-size:20px;bottom:3px}
 html.ui-pop .walk-next{bottom:4px}
 

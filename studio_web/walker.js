@@ -1,31 +1,37 @@
-/* 工程の下の小道を、ドット絵の旅人が歩いて進む（ポップの見た目のときだけ）。
+/* 工程の下の小道を、ドット絵の勇者（旅人）が歩いて進む（ポップの見た目のときだけ）。
    旅人は、押したタブ（いま開いている工程）の下まで歩いていく。「次にやること」の工程の下には「！」の目印を立てる。
    納品・完成したら目印は消え、ゴールの旗の色が付く。
    飾りなので、読み上げソフトには読ませない（aria-hidden）・クリックの邪魔をしない（pointer-events:none）。
    動きを減らす設定（prefers-reduced-motion）のときは、歩かずにその場へ移る。 */
 (() => {
-  // 12×16 のドット絵（右向き）。文字は色：K 縁 / H 髪 / S 肌 / R スカーフ / B 服 / Y ベルト / P ズボン / D 靴
-  const COLORS = { K: "#2b1a0e", H: "#7a4320", S: "#f6c99a", R: "#d6334a", B: "#2f6fd0", Y: "#ffcc33", P: "#3a3f6c", D: "#6b3a1a" };
+  // 17×20 のドット絵の勇者（右向き）：金の飾りのかぶと・赤いマント・掲げた剣。文字は色：
+  // K 縁 / M m かぶと（銀・影） / G かぶとの金 / S s 肌（影） / C c マント（表・裏） / B b 服（影） / Y ベルト
+  // W w 剣の刃（影） / h 剣のつか / P ズボン / D くつ
+  const COLORS = { K: "#1d1830", M: "#dfe6ef", m: "#9aa7bb", G: "#ffcc33", S: "#f6c99a", s: "#d99a6c", C: "#d6334a", c: "#8f1d30",
+                   B: "#2f6fd0", b: "#1f4a9a", Y: "#ffcc33", W: "#f4f8fc", w: "#a9b8cc", h: "#7a4320", P: "#3a3f6c", D: "#6b3a1a" };
   const BODY = [
-    "...KKKKK....",
-    "..KHHHHHK...",
-    ".KHHHHHHHK..",
-    ".KHHSSSSSK..",
-    ".KHSSSSKSK..",
-    "..KSSSSSSK..",
-    "...KKSSKK...",
-    "..KRRRRRRK..",
-    ".KBBBBBBBBK.",
-    ".KSBBBBBBSK.",
-    "..KBBYYBBK..",
-    "..KPPPPPPK..",
+    "......KK.........",
+    ".....KGGK.....K..",
+    "....KMMMMK...KWK.",
+    "...KMMMMMMK..KWK.",
+    "..KmMMMMMMMK.KWK.",
+    "..KmmGGGGGGK.KWK.",
+    "..KmKSSSSSSK.KWK.",
+    ".KcKSSSSSKSK.KwK.",
+    "KCcKSSSSSSSKKGGGK",
+    "KCcKKsSSSSKKBKhK.",
+    "KCcKBKKKKKBBBSK..",
+    "KCcBBBBBBBBBSSK..",
+    "KCcbBBYYGYBBKK...",
+    "KCcbbBYYYYBK.....",
+    "KCcKPPPPPPPK.....",
   ];
-  const LEGS_A = ["..KPK..KPK..", "..KPK..KPK..", ".KDDK..KDDK.", ".KKK....KKK."];   // 足を開く
-  const LEGS_B = ["..KPPKKPPK..", "...KPKKPK...", "...KDKKDK...", "...KKKKKK..."];   // 足をそろえる
+  const LEGS_A = ["KCKPPK..KPPK.....", "KKKPK....KPPK....", "..KDDK...KDDK....", ".KDDDK..KDDDK....", ".KKKK...KKKK....."];   // 足を開く
+  const LEGS_B = ["KCcKPPKKPPK......", ".KKKPPKKPPK......", "...KDDKKDDK......", "..KDDDKKDDDK.....", "..KKKK.KKKK......"];   // 足をそろえる
   const rects = (rows, y0) => rows.map((r, y) => [...r].map((c, x) => (COLORS[c]
     ? `<rect x="${x}" y="${y + y0}" width="1.02" height="1.02" fill="${COLORS[c]}"/>` : "")).join("")).join("");
-  const SPRITE = `<svg viewBox="0 0 12 16" shape-rendering="crispEdges" aria-hidden="true">
-    ${rects(BODY, 0)}<g class="wk-a">${rects(LEGS_A, 12)}</g><g class="wk-b">${rects(LEGS_B, 12)}</g></svg>`;
+  const SPRITE = `<svg viewBox="0 0 17 20" shape-rendering="crispEdges" aria-hidden="true">
+    ${rects(BODY, 0)}<g class="wk-a">${rects(LEGS_A, 15)}</g><g class="wk-b">${rects(LEGS_B, 15)}</g></svg>`;
 
   const tabs = document.getElementById("tabs");
   if (!tabs) return;
