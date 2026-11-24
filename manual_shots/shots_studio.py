@@ -91,7 +91,7 @@ with sync_playwright() as p:
     # 5. スライド作成
     tab(page, "2")
     page.wait_for_timeout(1500)
-    marks(page, [("#selScript", "1", 2), ("#selTheme", "2", 2), ("#smSlides > summary", "3", 7),
+    marks(page, [("#selScript", "1", 2), ("#lookPick", "2", 2), ("#smSlides > summary", "3", 7),
                  ("#btnSlides", "4", 2), ("#slideList", "5", 2)])
     shot(page, "g05_slides")
 

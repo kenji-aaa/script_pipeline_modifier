@@ -208,7 +208,50 @@ function fillSlideOptions() {
   setTimeout(() => layoutPic(), 0);
   $("selLayout").value = ST.imageLayout || "theme";
   if (typeof smSummary === "function") smSummary();
+  showLook();
 }
+// スライドの見た目：テーマと画像のテイストの組み合わせ（カードで選ぶ）。どれにも当たらなければ「ほかの組み合わせ」
+const LOOKS = {
+  yawaraka: { theme: "soft-pop", taste: "softpop" },
+  hazumu: { theme: "bounce-pop", taste: "pop" },
+  colorful: { theme: "pop-blue", taste: "pop" },
+};
+let LOOK_CUSTOM = false;          // 「ほかの組み合わせ」を押した（選んだ値がたまたまセットと同じでも、選ぶ欄を出したままにする）
+function currentLook() {
+  if (LOOK_CUSTOM) return "custom";
+  const hit = Object.entries(LOOKS).find(([, v]) => v.theme === $("selTheme").value && v.taste === $("selTaste").value);
+  return hit ? hit[0] : "custom";
+}
+function showLook() {
+  const k = currentLook();
+  document.querySelectorAll('input[name="slideLook"]').forEach((r) => {
+    r.checked = r.value === k;
+    r.closest(".look-card").classList.toggle("on", r.checked);
+  });
+  $("lookCustom").hidden = k !== "custom";
+}
+async function setLook(k) {
+  LOOK_CUSTOM = k === "custom";
+  const v = LOOKS[k];
+  const has = (id, val) => [...$(id).options].some((o) => o.value === val);
+  if (v && has("selTheme", v.theme) && has("selTaste", v.taste)) {
+    // テーマと画像は1回でまとめて保存する（欄ごとに change を出すと2回に分かれ、返事の届く順で ST が古い値に戻ることがある）
+    const changed = $("selTheme").value !== v.theme || $("selTaste").value !== v.taste;
+    $("selTheme").value = v.theme;
+    $("selTaste").value = v.taste;
+    layoutPic();
+    renderImagePick();
+    if (changed) {
+      try { ST = { ...ST, ...await api("/api/settings", { theme: v.theme, imageTaste: v.taste }) }; }
+      catch (e) { toast(e.message); }
+    }
+  }
+  showLook();
+  smSummary();
+}
+document.querySelectorAll('input[name="slideLook"]').forEach((r) => { r.onchange = () => { if (r.checked) setLook(r.value); }; });
+$("selTheme").addEventListener("change", showLook);
+$("selTaste").addEventListener("change", showLook);
 // 画像の置き方の小さな絵（文字＝線、画像＝塗り）
 const LAYOUT_SVG = {
   side: '<rect x="1" y="1" width="46" height="26" rx="3" class="lp-bg"/><rect x="6" y="8" width="18" height="3" class="lp-tx"/><rect x="6" y="14" width="14" height="3" class="lp-tx"/><rect x="28" y="7" width="15" height="14" rx="2" class="lp-im"/>',
@@ -790,8 +833,7 @@ function smSummary() {
   set("smScript", "");          // 台本の作り方は、しまわずに画面に出している
   const eng = document.querySelector('input[name="ttsEngine"]:checked')?.value;
   set("smTts", eng === "voicevox" ? "VOICEVOX" : eng === "minimax" ? "MiniMax" : "");
-  set("smSlides", [$("selTaste").value === "none" ? "画像なし" : "画像あり",
-                   $("selLayout").value && $("selLayout").value !== "theme" && $("selLayout").selectedOptions[0]?.textContent,
+  set("smSlides", [$("selLayout").value && $("selLayout").value !== "theme" && $("selLayout").selectedOptions[0]?.textContent,
                    $("chkTelop").checked && "テロップ用に空ける",
                    $("chkReview").checked && "画像を確認", $("outName").value.trim() && "出力名あり"].filter(Boolean).join("・"));
 }

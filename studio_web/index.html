@@ -238,11 +238,30 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
         <h4 class="list-head redo-head">設定を変えてスライドを作り直す</h4>
         <article class="card make-card">
           <div class="row"><label>完成台本</label><select id="selScript"></select></div>
-          <div class="grid2">
+          <!-- スライドの見た目：テーマと画像のテイストの組み合わせを、見本の絵つきで選ぶ（かんたん表示でもしまわない）。
+               「ほかの組み合わせ」を選ぶと、テーマと画像を1つずつ選べる -->
+          <fieldset class="mode-pick look-pick" id="lookPick">
+            <legend>スライドの見た目を選ぶ</legend>
+            <label class="mode-card look-card"><input type="radio" name="slideLook" value="yawaraka">
+              <img src="/static/img/look_yawaraka.png" alt="">
+              <b>やわらか</b><span>やわらかポップ＋やわらかイラスト。絵本のようなやさしい色と絵</span></label>
+            <label class="mode-card look-card"><input type="radio" name="slideLook" value="hazumu">
+              <img src="/static/img/look_hazumu.png" alt="">
+              <b>はずむ</b><span>はずむポップ＋ポップな線画。くっきりした縁で、元気な印象</span></label>
+            <label class="mode-card look-card"><input type="radio" name="slideLook" value="colorful">
+              <img src="/static/img/look_colorful.png" alt="">
+              <b>カラフル</b><span>ポップ（カラフル）＋ポップな線画。白地に色の枠で、すっきり</span></label>
+            <label class="mode-card look-card"><input type="radio" name="slideLook" value="custom">
+              <span class="look-other" aria-hidden="true">🎨</span>
+              <b>ほかの組み合わせ</b><span>テーマ（13種類）と画像のテイストを、1つずつ選びます</span></label>
+          </fieldset>
+          <div class="grid2" id="lookCustom">
             <div class="row"><label>テーマ</label><select id="selTheme"></select>
               <button class="ghost small" id="btnThemeSample" title="このテーマで作ったときの見本">見本</button>
               <button class="ghost small" id="btnThemeGallery" title="全部のテーマの見本を並べて見る">テーマを見比べる</button></div>
-            <div class="row" data-sm="smSlides"><label>画像</label><select id="selTaste"></select></div>
+            <div class="row"><label>画像</label><select id="selTaste"></select></div>
+          </div>
+          <div class="grid2">
             <div class="row" data-sm="smSlides"><label>画像の置き方</label><select id="selLayout"
               title="文字の横に置く／画面の端まで（左右半分。ダイナミック）／画面全体をイラストに（文字は白いパネル）。テーマとは別に選べます"></select>
               <span class="layout-pic" id="layoutPic"></span></div>
