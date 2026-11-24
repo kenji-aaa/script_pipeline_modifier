@@ -20,6 +20,7 @@ API：POST https://api.minimax.io/v1/t2a_v2（Bearer キー）。音声は hex �
 import binascii
 import datetime
 import json
+from fsutil import write_text_atomic
 import math
 import os
 import re
@@ -377,7 +378,7 @@ def save_reading(project_dir, name, n, base, reading):
         data[str(n)] = {"base": base, "reading": reading.strip()}
     else:
         data.pop(str(n), None)
-    (d / READING_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_text_atomic(d / READING_FILE, json.dumps(data, ensure_ascii=False, indent=2))
     return data
 
 
@@ -947,7 +948,7 @@ def save_project(project_dir, name, st, items):
             "project": {"name": name, "createdAt": (old.get("project") or {}).get("createdAt", now), "updatedAt": now},
             "projectDir": str(d), "projectFilePath": str(mmxp), "audioDir": str(audio), "settings": st,
             "output": {"outputDir": str(audio), "baseName": name}, "items": items}
-    mmxp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_text_atomic(mmxp, json.dumps(data, ensure_ascii=False, indent=2))
     return mmxp
 
 

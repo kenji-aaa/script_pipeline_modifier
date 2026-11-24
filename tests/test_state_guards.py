@@ -34,6 +34,24 @@ class StateGuardTests(unittest.TestCase):
         (fin / "講座_テロップ入り.mp4").write_bytes(b"x")
         self.assertTrue(dict(studio.video_progress(self.d)["steps"])["仕上げ"])
 
+    def test_busy_writer_only_for_jobs_that_write_the_same_file(self):
+        job = studio.Job("tts", self.d)                # 音声づくりは台本を書かない：台本の保存はできる
+        studio.JOBS[job.id] = job
+        self.assertIsNone(studio.busy_writer(self.d, studio.SCRIPT_WRITERS))
+        job2 = studio.Job("script", self.d)            # 台本を作る作業：同じ台本を書くので断る
+        studio.JOBS[job2.id] = job2
+        self.assertIn("台本を作る", studio.busy_writer(self.d, studio.SCRIPT_WRITERS))
+        job2.status = "done"                           # 終わったら、また保存できる
+        self.assertIsNone(studio.busy_writer(self.d, studio.SCRIPT_WRITERS))
+
+    def test_atomic_write_leaves_no_temp_and_replaces(self):
+        from fsutil import write_text_atomic
+        f = self.d / "記録.json"
+        f.write_text('{"old": 1}', encoding="utf-8")
+        write_text_atomic(f, '{"new": 2}')
+        self.assertEqual(json.loads(f.read_text(encoding="utf-8")), {"new": 2})
+        self.assertEqual([x.name for x in self.d.iterdir()], ["記録.json"])
+
 
 if __name__ == "__main__":
     unittest.main()

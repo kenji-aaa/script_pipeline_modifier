@@ -70,28 +70,29 @@ making ──担当になる──▶ editing ──納品──▶ review ─�
 - 音声：スライドごとに「まだ／できた／台本が変わった」。`made_text`（作ったときの文）と、今の読み上げ用の文を比べる
   - 音声づくりが途中で止まっても（どんな失敗でも）、まだ作っていない後ろのスライドの記録（作ったときの文・エンジン）は残す
     （`tts.py` の `save_project(... items + olds[k:len(src)])`）。消すと、次に作るとき作ってある音声まで作り直して費用がかかる
-- テロップ・完成：ファイルの更新時刻で比べる。何秒の差まで同じと見るかは、場所によって違う（下の表。**まだそろえていない**）
+- テロップ・完成：ファイルの更新時刻で比べる。「1つのファイルが、もう1つより新しいか」は **`MTIME_SLACK`（2秒）より大きい差** のときだけ
+  「あとで変わった」と見る（サーバー `finish.MTIME_SLACK`・画面 `studio.js` の `MTIME_SLACK`。同じ値にする）。
+  exFAT・USB メモリの時刻は2秒きざみで、写し・書き出しの終わりにも数秒の揺れがあるため
+  - 使うところ：納品の確かめ（`deliver_sets`）、`changed_inputs`・`load_mix`・`kept_edit`、字幕調整の保存（`telop_save`）、
+    読みのチェックの古さ（`read_check_view`）、画面の古さの判定（テロップ・スライドの動画・対話の動画）
+- わざと別の値にしているところ（変えるときは理由ごと考える）
 
-| 差 | 場所 |
-|---|---|
-| +1 秒 | studio.py `deliver_sets`、finish.py `kept_edit` |
-| 差の大きさ 1 秒 | studio.py `telop_save`・`read_check_view` |
-| +2 秒 | finish.py `changed_inputs`、`load_mix`（差の大きさ）、studio.js の古さの判定（8か所） |
-| +5 秒 | studio.py `current_dialogue` |
-| 300 秒 | finish.py の stems |
-| 差なし（`>=`・`<`） | studio.py の原稿の概要、finish.py `premiere_safe`・ナレーションの写し・`pingpong` |
-| 秒に切り捨て | studio.py `part_sig` |
-
-- 納品の確かめ（+1 秒）と `changed_inputs`（+2 秒）は同じ MP4 を見ている。そろえるなら 2 秒に（`MTIME_SLACK`）
+| 差 | 場所 | 理由 |
+|---|---|---|
+| +5 秒 | studio.py `current_dialogue` | 対話のタイミング表を書いてから mp3 を書き終えるまでの差を、同じ作り直しと見る |
+| 300 秒 | finish.py の stems（声・BGM） | 同じ書き出しで続けて作る組かどうかを見る（数分かかる） |
+| 差なし | studio.py の原稿の概要、finish.py `premiere_safe`・ナレーションの写し・`pingpong` | 新しければ作り直す・写し直すだけ（余分にしても害がない） |
+| 秒に切り捨て | studio.py `part_sig` | 担当の「確定のあとに変わった」の印（大きさとの組で見る） |
 
 ### 6-2. 「できた」と見なすファイル（書きかけ・隠しファイル）
 
-- 出来上がりのファイルには直接書かない。**隠しファイルの名前（`.名前.part.拡張子`）に書いてから `os.replace`** で置き換える
-  （ffmpeg は拡張子で形式を決めるので、拡張子は残す）。途中で止まった書きかけを、次に「できた」と使い回さないため
-  - そうしているところ：`finish.pingpong`・`finish.fix_sar`、`tts._concat`、`images.save_image`、`videos._download`、
-    settings.json（下の 6-3）、slides.json の記録（`slides.rebuild_html`）
-  - まだ直接書いているところ（壊れても作業は止まらないが、記録が消えうる）：対応不要の記録（`SKIP_FILE`）、`.仕上げの音.json`、
-    字幕の直し（edits）、読みのチェック、`.mmxp`、原稿の概要
+- 出来上がりのファイルには直接書かない。**隠しファイルの名前に書いてから `os.replace`** で置き換える。途中で止まった書きかけを、
+  次に「できた」と使い回さないため。記録の JSON なら、半分だけのファイルが読めずに `{}` と見なされ、次の保存でほかの記録まで消えるため
+  - 記録（文字）：**`fsutil.write_text_atomic(パス, 文字)`** を使う。対応不要の印（`SKIP_FILE`）、`.仕上げの音.json`、字幕の直し（edits）、
+    この動画だけの見た目、1行だけの見た目、読みのチェック、`.mmxp`、読み上げの修正、原稿の概要
+  - 動画・音声・画像（ffmpeg・変換）：`.名前.part.拡張子` に書いてから置き換える（ffmpeg は拡張子で形式を決めるので、拡張子は残す）。
+    `finish.pingpong`・`finish.fix_sar`、`tts._concat`、`images.save_image`、`videos._download`
+  - settings.json は 6-3、slides.json の記録は `slides.rebuild_html`
 - 一覧の進み具合（`video_progress`）と担当の「変わった」（`part_files`）は、**名前が `.` で始まるもの・`.part` を含むものを数えない**（2つは同じ決まり）
 
 ### 6-3. 設定（settings.json）　メンバーの合言葉・見るフォルダ・接続先・音声の設定・テロップの見た目
@@ -103,10 +104,19 @@ making ──担当になる──▶ editing ──納品──▶ review ─�
   `/api/settings` では変えない
 - 本物の settings.json はテストで触らない（`tests/test_settings_write.py` は `llm.SETTINGS` を一時フォルダに差し替える）
 
-### 6-4. slides.json を書き直す作業と、画像の差し替え
+### 6-4. 作業が書き直すファイルと、画面からの保存
 
-- `SLIDES_WRITERS`（`all`・`slides`・`rebuild`・`addVideos`・`slidesPartial`・`regenImage`）がその動画で動いている間は、
-  `/api/slideImage` は 409 で断る（同時に書くと、どちらかの直しが消える）
+- 作業中は、**同じファイルを書く保存だけ** 409 で断る（`busy_writer(動画, 作業の種類)`）。ほかの保存は作業中でもできる
+  （台本を直しながら音声を作る、など）
+
+| 作業（その動画で動いている） | 書き直すファイル | 断る保存 |
+|---|---|---|
+| `SLIDES_WRITERS`：`all`・`slides`・`rebuild`・`addVideos`・`slidesPartial`・`regenImage` | slides.json | `/api/slideImage`（画像の差し替え） |
+| `SCRIPT_WRITERS`：`script`・`all`・`mergeScript` | 完成台本 | `/api/scriptSave`・`/api/scriptDropDialogue` |
+| `FINISH_SRT_WRITERS`：`finish` | 完成フォルダのテロップ | `/api/telopSave`（字幕調整の保存） |
+
+- 断らないもの：読み上げの修正（`/api/ttsReading`。書くのはこの保存だけ）、テロップの見た目（`/api/telopStyle`。設定は 6-3 のロック、
+  この動画だけの見た目はこの保存だけが書く）。作業は始めたときに読むので、途中で直しても、その作業には入らない（次の作業から）
 - `rebuild_html` は、テーマ・テロップの空き・クレジット・画像の置き方の記録を **HTML ができてから1回だけ** slides.json に書く
   （先に書くと、作り直しに失敗したとき「記録は新しい・HTML は古い」になり、スライドが変わったと誤って知らせる）
 
@@ -142,6 +152,9 @@ making ──担当になる──▶ editing ──納品──▶ review ─�
 - 確認（review）の画面は、ほかの画面（画像の差し替え・納品など）が開いていれば出さずに待つ
   - 作業の記録が無くなった（404/403）ときは、確認の画面を閉じる（閉じるボタンは確認中は効かないので、閉じないと動けなくなる）
   - 作り直しが終わって描き直すとき、書きかけの説明（場面・動き）と入力中の欄は残す（`keepTyping`）
+- 作業の終わりに出す画面（スライドのプレビュー・AI の修正案）は、ほかの画面を開いていれば、閉じるまで待つ（`whenModalFree`・`MODAL_WAIT`）。
+  動画を離れたら、待たせていたものは捨てる
+- `modal()` は開くときに、前の画面のクリック・変更の処理を外す（それぞれの画面は、開いたあとで付ける）
 
 ### 8. 開いている動画　`PROJ` / `CARRY` / `TAB`
 
@@ -159,6 +172,14 @@ making ──担当になる──▶ editing ──納品──▶ review ─�
 - `await` のあとで今の動画を使うときは、`await` の前に `dir` を覚えて、**`reopenIf(dir)`**（同じ動画を開いているときだけ読み直す）
   か `if (PROJ && PROJ.dir === dir)` で確かめる（ホームに戻ったあとは `PROJ` が null）
 - `CARRY`（工程から工程へ引き継ぐファイル）は、動画ごとに localStorage `studio.carry:<dir>`
+- 返事を待つ一覧（音声の一覧 `loadTts`・BGM の章分け `loadBgmPlan`）は、頼んだ順番（`TTS_SEQ`・`BGM_SEQ`）と動画を覚え、
+  遅れて届いた古い返事は捨てる
+
+### 8-3. 左の一覧　`CUR_DIR` / `TREE_OPEN` / `BULK` / `BULK_SEL` / `HIDE_SKIP`
+
+- フォルダを開く（`expand`）は、読み込み中にもう一度押しても中身を2回並べない（`data-loading`）
+- まとめて選ぶ（`BULK_SEL`）は、別のフォルダへ移ったら外す（見えない行に、まとめての操作をしない）
+- 合言葉なしで開いたときは、`init` が画面の中身を差し替える。そのあとに動く処理は、無い要素をつかまない（`?.`）
 
 ### 8-2. 使う人の状態　`ST`
 
@@ -258,12 +279,6 @@ making ──担当になる──▶ editing ──納品──▶ review ─�
 
 ---
 
-## まだ直していないこと（見つけたが、今回は手を入れなかった）
+## まだ直していないこと
 
-- 更新時刻の差（6 の表）がそろっていない
-- 6-2 の「まだ直接書いているところ」
-- `/api/scriptSave`・`/api/ttsReading`・`/api/telopSave`・`/api/telopStyle` は、作業中でも書ける（台本を直しながら音声を作る、などの使い方を止めないため。
-  同じファイルを作業が書くものは無いか、確かめてから決める）
-- 画像の確認・設定などの画面（`modal`）の上に、作業の終わりのプレビューが重なると、開いていた画面の入力が消える
-- まとめて選ぶ（`BULK_SEL`）は、別のフォルダへ移っても残る
-- `loadTts`・`loadBgmPlan` は、遅れて届いた古い返事で上書きしうる
+- いまは無し（2026-11-24 に、見つけたものは全部直した）。新しく見つけたら、ここに書く

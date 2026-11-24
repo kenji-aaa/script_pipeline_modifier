@@ -8,6 +8,7 @@ Whisper は「いちにち」も「ついたち」も「一日」と書くので
 
 import base64
 import json
+from fsutil import write_text_atomic
 import time
 import urllib.error
 import urllib.request
@@ -120,4 +121,4 @@ def load(project_dir):
 
 
 def save(project_dir, data):
-    (Path(project_dir) / CHECK_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_text_atomic(Path(project_dir) / CHECK_FILE, json.dumps(data, ensure_ascii=False, indent=1))

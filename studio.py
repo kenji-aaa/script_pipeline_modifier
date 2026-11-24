@@ -15,6 +15,7 @@
 
 import hashlib
 import json
+from fsutil import write_text_atomic
 import mimetypes
 import os
 import math
@@ -324,9 +325,9 @@ def deliver_sets(d):
             warn.append("テロップ入りの動画がありません。字幕の調整画面の「テロップ入りで書き出す」で作ってください")
         if not info["clean"]:
             warn.append("テロップなしの動画がありません。仕上げの「動画を書き出す」で作ってください")
-        if info["burned"] and info["srt"]["mtime"] > info["burned"]["mtime"] + 1:
+        if info["burned"] and info["srt"]["mtime"] > info["burned"]["mtime"] + FN.MTIME_SLACK:
             warn.append("字幕を直したあと、テロップ入りの動画を書き出し直していません")
-        if info["burned"] and info["clean"] and info["clean"]["mtime"] > info["burned"]["mtime"] + 1:
+        if info["burned"] and info["clean"] and info["clean"]["mtime"] > info["burned"]["mtime"] + FN.MTIME_SLACK:
             warn.append("テロップなしの動画を作り直したあと、テロップ入りの動画を書き出し直していません")
         changed = FN.changed_inputs(files["clean"]) if info["clean"] else []
         if changed:
@@ -606,7 +607,7 @@ def transcript_summary(path, user=""):
     m = re.search(r"\{.*\}", raw, re.S)
     data = json.loads(m.group(0) if m else raw)
     data["madeAt"] = time.strftime("%Y-%m-%d %H:%M")
-    summary_path(path).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_text_atomic(summary_path(path), json.dumps(data, ensure_ascii=False, indent=1))
     return transcript_info(path)
 
 
@@ -1295,8 +1296,17 @@ JOB_TITLES = {"script": "台本を作る", "all": "台本からスライドま�
               "telopBurn": "テロップの焼き込み", "regenImage": "画像を作り直す"}
 
 
-# slides.json を書き直す作業（動いている間は、画像の差し替えで slides.json を書かない）
-SLIDES_WRITERS = {"all", "slides", "rebuild", "addVideos", "slidesPartial", "regenImage"}
+# 作業が書き直すファイルと、同じファイルを画面から保存する操作（作業中に保存すると、どちらかの直しが消える）。
+# 作業中は、同じファイルを書く保存だけを断る（ほかの保存は、作業中でもできる）
+SLIDES_WRITERS = {"all", "slides", "rebuild", "addVideos", "slidesPartial", "regenImage"}   # slides.json ← 画像の差し替え
+SCRIPT_WRITERS = {"script", "all", "mergeScript"}                                         # 完成台本 ← 台本の保存・対話を外す
+FINISH_SRT_WRITERS = {"finish"}                                                            # 完成フォルダのテロップ ← 字幕調整の保存
+
+
+def busy_writer(project, kinds):
+    """その動画で、kinds の作業が動いていれば、断る理由の文。無ければ None。"""
+    j = next((j for j in active_jobs(project) if j.kind in kinds), None)
+    return f"「{JOB_TITLES.get(j.kind, j.kind)}」の作業中は保存できません。終わってからもう一度押してください。" if j else None
 
 
 def take_slot(job):
@@ -1742,7 +1752,7 @@ def telop_save(body):
     if srt.parent.name != FINISH_DIR or not srt.name.endswith("_テロップ.srt") or not in_root(srt):
         raise ValueError("このファイルは保存できません")
     # 画面を開いたあとに、仕上げの書き出しなどでテロップが作り直されていたら、古い直しで上書きしない
-    if body.get("srtMtime") and srt.exists() and abs(srt.stat().st_mtime - float(body["srtMtime"])) > 1:
+    if body.get("srtMtime") and srt.exists() and abs(srt.stat().st_mtime - float(body["srtMtime"])) > FN.MTIME_SLACK:
         raise ValueError("この画面を開いたあとに、テロップが作り直されています（仕上げで書き出し直した など）。"
                          "いまの直しは保存していません。画面を閉じて開き直してから、もう一度直してください")
     entries = []
@@ -1865,7 +1875,7 @@ def read_check_view(d, name, items):
         if not r:
             continue
         a = it.get("audio")
-        stale = not a or not Path(a).exists() or abs(Path(a).stat().st_mtime - r.get("audioMtime", 0)) > 1
+        stale = not a or not Path(a).exists() or abs(Path(a).stat().st_mtime - r.get("audioMtime", 0)) > FN.MTIME_SLACK
         out[str(it["n"])] = {"issues": r.get("issues") or [], "at": r.get("at"), "stale": stale,
                              "error": r.get("error")}
     return out
@@ -2360,9 +2370,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "フォルダを選んでください"})
                 f = d / SKIP_FILE
                 if body.get("on"):
-                    f.write_text(json.dumps({"by": self._user(q), "at": time.strftime("%Y-%m-%d %H:%M"),
-                                             "reason": str(body.get("reason") or "").strip()[:200]}, ensure_ascii=False),
-                                 encoding="utf-8")
+                    write_text_atomic(f, json.dumps({"by": self._user(q), "at": time.strftime("%Y-%m-%d %H:%M"),
+                                                     "reason": str(body.get("reason") or "").strip()[:200]}, ensure_ascii=False))
                 else:
                     if not f.exists() and skip_info(d):
                         return self._send(409, {"error": f"上の講座フォルダ（{Path(skip_info(d)['dir']).name}）が対応不要になっています。そちらを外してください。"})
@@ -2432,6 +2441,10 @@ class Handler(BaseHTTPRequestHandler):
                        "tts": run_tts, "ttsExport": run_tts_export, "slidesPartial": run_slides_partial,
                        "mergeScript": run_merge_script, "readCheck": run_read_check,
                        "regenImage": run_regen_image}
+            if path in ("/api/scriptDropDialogue", "/api/scriptSave") and self._ok_path(q, body.get("path", "")):
+                busy = busy_writer(Path(body["path"]).parent, SCRIPT_WRITERS)
+                if busy:
+                    return self._send(409, {"error": busy})
             if path == "/api/scriptDropDialogue":      # 完成台本から対話の場面を外す（前の版は「台本の履歴」へ）
                 if not self._ok_path(q, body.get("path", "")):
                     return self._send(403, {"error": "forbidden"})
@@ -2463,9 +2476,9 @@ class Handler(BaseHTTPRequestHandler):
                 src = body.get("src")
                 if not self._ok_path(q, p) or not Path(p).is_file() or (src and not self._ok_path(q, src)):
                     return self._send(403, {"error": "forbidden"})
-                busy = [j for j in active_jobs(Path(p).parent.parent) if j.kind in SLIDES_WRITERS]
+                busy = busy_writer(Path(p).parent.parent, SLIDES_WRITERS)
                 if busy:                               # 作業が slides.json を書き直している間に書くと、どちらかの直しが消える
-                    return self._send(409, {"error": f"「{JOB_TITLES.get(busy[0].kind, busy[0].kind)}」の作業中は、画像を差し替えられません。終わってからもう一度押してください。"})
+                    return self._send(409, {"error": busy.replace("保存できません", "画像を差し替えられません")})
                 try:
                     slot = SL.set_slide_image(p, body.get("n"), body.get("action"), src)
                 except SL.SlideError as e:
@@ -2491,6 +2504,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, TT.save_settings(TT.settings_from_mmxp(body["mmxp"])))
                 return self._send(200, TT.save_settings(body.get("settings") or {}))
             if path == "/api/telopSave":               # 字幕調整：直したテロップを保存
+                busy = busy_writer(Path(body.get("srt", "")).parent.parent, FINISH_SRT_WRITERS)
+                if busy:
+                    return self._send(409, {"error": busy})
                 return self._send(200, telop_save(body))
             if path == "/api/telopStyle":              # 字幕調整：テロップの見た目（全部の動画で共通／この動画だけ）
                 scope = body.get("scope") or "global"

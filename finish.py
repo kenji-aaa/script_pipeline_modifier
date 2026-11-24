@@ -17,6 +17,7 @@ ffmpeg / ffprobe が必要。
 
 import hashlib
 import json
+from fsutil import write_text_atomic
 import os
 import re
 import shutil
@@ -465,7 +466,7 @@ def save_video_style(finish_dir, style):
         return telop_style()
     f.parent.mkdir(parents=True, exist_ok=True)
     s = clean_style(style)
-    f.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_text_atomic(f, json.dumps(s, ensure_ascii=False, indent=2))
     return s
 
 
@@ -497,7 +498,7 @@ def save_block_styles(srt, entries):
     if not rows:
         f.unlink(missing_ok=True)
         return
-    f.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_text_atomic(f, json.dumps(rows, ensure_ascii=False, indent=1))
 
 
 def with_block_styles(srt, entries):
@@ -544,7 +545,7 @@ def mark_edited(srt, duration=None):
     if duration is not None:
         rec["duration"] = round(float(duration), 3)
     edits[srt.name] = rec
-    _edits_path(srt).write_text(json.dumps(edits, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_text_atomic(_edits_path(srt), json.dumps(edits, ensure_ascii=False, indent=1))
 
 
 def _note_source(srt, source, duration):
@@ -553,7 +554,7 @@ def _note_source(srt, source, duration):
     edits = load_edits(srt)
     edits[srt.name] = {"source": str(source), "sourceMtime": Path(source).stat().st_mtime,
                        "duration": round(float(duration), 3)}
-    _edits_path(srt).write_text(json.dumps(edits, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_text_atomic(_edits_path(srt), json.dumps(edits, ensure_ascii=False, indent=1))
 
 
 MIX_FILE = ".仕上げの音.json"            # 完成フォルダ：テロップなしの MP4 に入れた BGM・声の音量の記録
@@ -578,7 +579,7 @@ def record_mix(mp4, bgm, narration_gain, inputs=None):
             if proj in rp.parents:
                 ins[k]["rel"] = str(rp.relative_to(proj))
     data[mp4.name] = {"bgm": bgm, "narrationGain": narration_gain, "mtime": mp4.stat().st_mtime, "inputs": ins}
-    f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_text_atomic(f, json.dumps(data, ensure_ascii=False, indent=1))
 
 
 def load_mix(mp4):
@@ -588,9 +589,15 @@ def load_mix(mp4):
         rec = json.loads((mp4.parent / MIX_FILE).read_text(encoding="utf-8")).get(mp4.name)
     except (OSError, ValueError):
         return None
-    if not rec or not mp4.exists() or abs(mp4.stat().st_mtime - rec.get("mtime", 0)) > 2:
+    if not rec or not mp4.exists() or abs(mp4.stat().st_mtime - rec.get("mtime", 0)) > MTIME_SLACK:
         return None
     return rec
+
+
+# 「あとで変わった」と見なす更新時刻の差（秒）。これより小さい差は同じと見る
+# （exFAT・USB メモリの時刻は2秒きざみ。写し・書き出しの終わりの数秒の揺れで、変わったと誤って知らせない）。
+# 「1つのファイルが、もう1つより新しいか」を比べるところは、どこもこの値を使う（STATE_MACHINES.md の 6）
+MTIME_SLACK = 2
 
 
 def changed_inputs(mp4):
@@ -606,12 +613,12 @@ def changed_inputs(mp4):
         names = {"音声（timeline）": list(proj.glob("*/video_export/timeline.json")),
                  "テロップ": list(proj.glob("*/video_export/*_telop.srt")),
                  "スライド・対話の動画": list((proj / "動画素材").glob("*.mp4"))}
-        return [k for k, fs in names.items() if any(f.stat().st_mtime > made + 2 for f in fs)]
+        return [k for k, fs in names.items() if any(f.stat().st_mtime > made + MTIME_SLACK for f in fs)]
     for k, v in ((rec or {}).get("inputs") or {}).items():
         p = proj / v["rel"] if v.get("rel") else Path(v["path"])
         if not p.exists():
             out.append(f"{k}（見つかりません）")
-        elif p.stat().st_mtime > v["mtime"] + 2:
+        elif p.stat().st_mtime > v["mtime"] + MTIME_SLACK:
             out.append(k)
     return out
 
@@ -625,7 +632,7 @@ def kept_edit(srt, source, duration, lead=0.0):
         return None
     if Path(rec.get("source") or "").name != Path(source).name or not Path(source).exists():
         return False
-    if Path(source).stat().st_mtime > rec.get("sourceMtime", 0) + 1:
+    if Path(source).stat().st_mtime > rec.get("sourceMtime", 0) + MTIME_SLACK:
         return False
     was = rec.get("duration", -1)
     for before in (lead, 0.0, TITLE_SEC):          # 調整したときの動画の、冒頭のタイトルの秒数
@@ -642,7 +649,7 @@ def shift_kept(srt, shift, duration):
         write_srt(entries, srt)
         edits = load_edits(srt)
         edits.setdefault(srt.name, {})["duration"] = round(float(duration), 3)
-        _edits_path(srt).write_text(json.dumps(edits, ensure_ascii=False, indent=1), encoding="utf-8")
+        write_text_atomic(_edits_path(srt), json.dumps(edits, ensure_ascii=False, indent=1))
     return entries
 
 

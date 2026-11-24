@@ -25,6 +25,8 @@ async function api(path, body) {
 }
 const fileUrl = (p, v) => `/files?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(p)}${v ? `&v=${v}` : ""}`;
 const baseName = (p) => (p || "").split(/[\\/]/).pop();
+// 「あとで変わった」と見なす更新時刻の差（秒）。サーバーの finish.MTIME_SLACK と同じ値にする（STATE_MACHINES.md の 6）
+const MTIME_SLACK = 2;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function opt(sel, items, keep) {
   const prev = keep ? sel.value : null;
@@ -341,6 +343,7 @@ function treeRows(dirs, depth) {
 }
 async function browse(dir) {
   const r = await api(`/api/browse?dir=${encodeURIComponent(dir || "")}`);
+  if (BULK_SEL.size && CUR_DIR && CUR_DIR.dir !== r.dir) { BULK_SEL.clear(); bulkUpdate(); }   // 見えない行に、まとめての操作をしない
   CUR_DIR = r;
   $("crumb").textContent = r.dir;
   $("crumb").title = r.dir;
@@ -431,6 +434,7 @@ async function goHome() {
   OPEN_SEQ++;                       // 開いている途中の動画が、あとから出てこないように
   saveCarry();
   stopBgmPreview();                 // 試聴の曲がホームで鳴り続けないように
+  MODAL_WAIT.length = 0;            // 前の動画のプレビューなどを、あとで出さない
   resetTools();
   ED = null; renderScriptEditor();
   PROJ = null;
@@ -482,7 +486,7 @@ function toolExporting() { return frameExporting("frH2V") || frameExporting("frS
 async function openProject(dir, keep) {
   const changed = !PROJ || PROJ.dir !== dir;
   if (changed && PROJ && !await canLeave(false)) return;
-  if (changed) stopBgmPreview();
+  if (changed) { stopBgmPreview(); MODAL_WAIT.length = 0; }
   // 別の動画を開くときだけ順番を進める（同じ動画の読み直しで進めると、その間に押した別の動画を開くのを取り消してしまう）
   const seq = changed ? ++OPEN_SEQ : OPEN_SEQ;
   const p = await api(`/api/project?dir=${encodeURIComponent(dir)}`);
@@ -1011,7 +1015,7 @@ function nextAction() {
     if (!dv) return { text: `スライド${d.slide}の対話を SkitScope で動画にします。`, label: "対話へ", tab: "4" };
     if (staleSkitVideo(d)) return { text: `スライド${d.slide}の対話の音声を作り直したので、SkitScope で書き出し直してください。`, label: "対話へ", tab: "4" };
   }
-  if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + 2))) return { text: t.telop ? "音声が変わったので、テロップを作り直してください。" : "テロップを作ります。", label: "仕上げへ", tab: "5" };
+  if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK))) return { text: t.telop ? "音声が変わったので、テロップを作り直してください。" : "テロップを作ります。", label: "仕上げへ", tab: "5" };
   const openTelop = () => { showTab("5"); $("btnTelopEdit").click(); };
   if (!p.finished.length) return { text: "素材がそろいました。「字幕を調整する」を押すと、動画を組み立ててから字幕の調整画面が開きます。",
                                    label: "字幕を調整する", act: openTelop };
@@ -1101,7 +1105,7 @@ function renderSide() {
       : dv ? row("warn", `対話の動画（スライド${d.slide}）`, "前の音声のもの") : row("ok", `対話の動画（スライド${d.slide}）`, `${when(any.mtime)}`));
   }
   if (t) rows.push(!t.telop ? row("none", "テロップ", "まだ作っていません")
-    : t.telopMtime && t.timelineMtime > t.telopMtime + 2 ? row("warn", "テロップ", "前の音声で作ったもの") : row("ok", "テロップ", `${when(t.telopMtime)}`));
+    : t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK ? row("warn", "テロップ", "前の音声で作ったもの") : row("ok", "テロップ", `${when(t.telopMtime)}`));
   $("freshBox").innerHTML = rows.join("");
   const warns = rows.filter((r) => r.includes('<i class="warn">')).length;
   $("sideMoreSum").textContent = warns ? `⚠ ${warns}` : "";
@@ -1274,10 +1278,10 @@ function staleSlidesVideo(sd, timeline, video) {
   if (!v) return null;
   sd = sd || (PROJ.slideDirs || []).find((d) => slidesVideoOf(d) && baseName(v.path).startsWith(`スライド_${d.name.replace(/[\\/]/g, "_")}`));
   const smt = sd ? Math.max(sd.mtime || 0, sd.htmlMtime || 0) : 0;
-  if (smt > v.mtime + 2) return { video: v, why: "slides", at: smt };
+  if (smt > v.mtime + MTIME_SLACK) return { video: v, why: "slides", at: smt };
   const t = timeline && PROJ.tts.find((x) => x.timeline === timeline);
   if (!t || !t.timelineMtime) return null;
-  return t.timelineMtime > v.mtime + 2 ? { video: v, why: "audio", at: t.timelineMtime, tl: t.timelineMtime } : null;
+  return t.timelineMtime > v.mtime + MTIME_SLACK ? { video: v, why: "audio", at: t.timelineMtime, tl: t.timelineMtime } : null;
 }
 // SkitScope で書き出した対話の動画（対話_スライドN.mp4）が、対話の音声より古いか。古ければその動画
 // 「対話_スライドN」の動画か（スライド1 に スライド12 の動画を数えない）
@@ -1285,7 +1289,7 @@ const isDialogueOf = (name, n) => new RegExp(`^対話_スライド${n}(?!\\d)`).
 function staleSkitVideo(d, video) {
   const v = video || PROJ.materials.filter((m) => isDialogueOf(baseName(m.path), d.slide))
     .sort((a, b) => b.mtime - a.mtime)[0];
-  return v && d.audioMtime && d.audioMtime > v.mtime + 2 ? v : null;
+  return v && d.audioMtime && d.audioMtime > v.mtime + MTIME_SLACK ? v : null;
 }
 function relName(p) { return PROJ && p.startsWith(PROJ.dir) ? p.slice(PROJ.dir.length + 1) : baseName(p); }
 function themeLabel(t) { return (ST && ST.themes && ST.themes[t]) || t; }
@@ -1311,7 +1315,7 @@ function renderFinish() {
   const t = ttsOf(CARRY.timeline);
   const fin = (CARRY.finish ||= {});
   $("finTimeline").textContent = t ? `${t.name}（${Math.round(t.totalSec)}秒・対話 ${t.dialogueSlides.length}件）` : "timeline.json がありません（4 スライドを動画に で選んでください）";
-  const telopStale = t && t.telop && t.telopMtime && t.timelineMtime > t.telopMtime + 2;
+  const telopStale = t && t.telop && t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK;
   $("finTelop").innerHTML = !t ? "" : telopStale
     ? `<span class="warnline" title="${esc(baseName(t.telop))}">! 前の音声で作ったテロップです（テロップ ${when(t.telopMtime)}・音声 ${when(t.timelineMtime)}）。作り直してください</span>`
     : t.telop ? `<span class="okline">✓ ${esc(baseName(t.telop))}</span>`
@@ -1379,7 +1383,7 @@ function renderReady() {
   $("finAudioNote").innerHTML = t && sa ? `<div class="issue">⚠ ${esc(sa.text)}。このまま仕上げると古い読みの動画になります。
     <button class="small" id="finAudioGo">音声を作り直す →</button></div>` : "";
   if ($("finAudioGo")) $("finAudioGo").onclick = () => showTab("v");
-  set(rowOf($("finTelop")), !t || !t.telop ? "none" : t.telopMtime && t.timelineMtime > t.telopMtime + 2 ? "warn" : "ok");
+  set(rowOf($("finTelop")), !t || !t.telop ? "none" : t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK ? "warn" : "ok");
   const v = PROJ.materials.find((m) => m.path === $("finSlides").value);
   const off = v && t && v.duration && Math.abs(v.duration - t.totalSec) >= 2;
   set(rowOf($("finSlides")), !v ? "none" : staleSlidesVideo(null, CARRY.timeline, v) || off ? "warn" : "ok");
@@ -1404,7 +1408,7 @@ function renderFinNow() {
     step = 0;
     const t = ttsOf(CARRY.timeline);
     if (n.tab && n.tab !== "5") { text = n.text; btn = `${n.label} →`; act = () => showTab(n.tab); }
-    else if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + 2))) {
+    else if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK))) {
       text = t.telop ? "音声が変わったので、テロップを作り直します。" : "テロップを作ります（音声を聞き取って、台本どおりの文字にします）。";
       btn = $("btnTelop").textContent || "テロップを作る"; act = () => $("btnTelop").click();
     } else { text = `下の「素材のそろい具合」で ⚠・未の所をそろえてください（${notReady.join("・")}）。`; }
@@ -1445,6 +1449,7 @@ function renderFinSlidesNote() {
 }
 // ---- BGM：章ごとの区切りと曲（自動で割り当て、選び直せる） ----
 let BGM_PLAN = null;      // 最後に調べた章ごとの BGM（字幕調整の画面でも使う）
+let BGM_SEQ = 0;          // BGM の章分けを頼んだ順番（遅れて届いた古い返事で上書きしない）
 async function loadBgmPlan() {
   stopBgmPreview();         // 一覧を作り直すと「止める」ボタンが消えるので、試聴は止める
   const box = $("finBgmList");
@@ -1458,8 +1463,10 @@ async function loadBgmPlan() {
   const dialogues = {};
   document.querySelectorAll("#finDialogues select").forEach((sel) => { dialogues[sel.dataset.dlg] = sel.value; });
   box.innerHTML = `<p class="note" style="padding:8px 12px">章の区切りを調べています…</p>`;
+  const seq = ++BGM_SEQ, dir = PROJ && PROJ.dir;
   const r = await api("/api/bgmPlan", { timeline: t.timeline, slidesVideo: $("finSlides").value, dialogues,
                                          slidesJson: sd.slidesJson }).catch((e) => ({ error: e.message, sections: [] }));
+  if (seq !== BGM_SEQ || !PROJ || PROJ.dir !== dir) return null;   // 待つ間に選び直した・別の動画へ：遅れた古い返事は捨てる
   const saved = (CARRY.finish || {}).bgm || {};
   box.innerHTML = r.sections.map((sc, i) => `<label>
       <span style="width:190px;flex:none">${esc(sc.label)}</span>
@@ -2100,6 +2107,7 @@ async function saveTtsSettings(quiet) {
   if (!quiet) toast("音声の設定を保存しました。");
 }
 let TTS_JUST_MADE = false;      // 音声を作り終えた直後（案内を目立たせる）
+let TTS_SEQ = 0;          // 音声の一覧を頼んだ順番
 async function loadTts() {
   if (!PROJ) return;
   opt($("ttsScript"), PROJ.scripts.map((x) => [x, relName(x)]));
@@ -2113,7 +2121,11 @@ async function loadTts() {
   }
   const nameKey = `${PROJ.dir}|${$("ttsScript").value}`;
   const name = ((CARRY.ttsName || {})[nameKey]) || "";
-  TTS = await api(`/api/tts?dir=${encodeURIComponent(PROJ.dir)}&script=${encodeURIComponent($("ttsScript").value)}&name=${encodeURIComponent(name)}`);
+  const seq = ++TTS_SEQ, dir = PROJ.dir, script = $("ttsScript").value;
+  const t = await api(`/api/tts?dir=${encodeURIComponent(dir)}&script=${encodeURIComponent(script)}&name=${encodeURIComponent(name)}`);
+  // 待つ間に、台本を選び直した・別の動画を開いた・もう一度読み込んだ：遅れて届いた古い返事は捨てる
+  if (seq !== TTS_SEQ || !PROJ || PROJ.dir !== dir || $("ttsScript").value !== script) return;
+  TTS = t;
   $("ttsName").value = TTS.name;
   if (DICT === null) { DICT = TTS.dict || []; renderDict(); }
   if (PAUSES === null) { PAUSES = TTS.pauses || []; renderPauses(); }
@@ -2574,7 +2586,8 @@ async function reviseScript() {
   const edPath = ED.path;                  // 終わったとき、同じ台本を開いているときだけ修正案を出す
   if (job) job.onDone = (j) => {
     if (j.status !== "done" || !j.result) return;
-    if (ED && ED.path === edPath) showRevision(j.result);
+    if (ED && ED.path === edPath) whenModalFree(() => { if (ED && ED.path === edPath) showRevision(j.result); },
+                                                "AI の修正案ができました。開いている画面を閉じると出します。");
     else toast("AI の修正案ができましたが、台本の編集を閉じていたので出しませんでした。もう一度開いてやり直してください。");
   };
 }
@@ -3115,7 +3128,7 @@ async function pollJob() {
       renderProject(); renderCarry(); saveCarry();
       showNext(done.kind, r);
     }
-    if (here && r.html && done.kind !== "tasteTest") previewSlides(r.html);
+    if (here && r.html && done.kind !== "tasteTest") whenModalFree(() => previewSlides(r.html), "スライドができました。開いている画面を閉じると、できたスライドを出します。");
     if (done.kind === "finish" && r.outDir) openPath(r.outDir);
     if (!here && j.status === "done") toast(`「${done.title}」が終わりました（${baseName(done.project)}）。`);
     if (done.onDone && (here || done.anyProject)) done.onDone(j);
@@ -3232,13 +3245,25 @@ function watchVideo(path) {
   modal(baseName(path), `<video class="watch-video" controls autoplay playsinline src="${esc(fileUrl(path, Date.now()))}"></video>`, true);
 }
 function modal(title, html, wide) {
+  $("modalBody").onclick = $("modalBody").onchange = null;   // 前の画面の処理を残さない（開いたあとで、それぞれが付ける）
   $("modalTitle").textContent = title;
   $("modalBody").innerHTML = html;
   $("modalBody").dataset.key = "";
   $("modalBox").classList.toggle("wide", !!wide);
   $("modal").hidden = false;
 }
-function closeModal() { $("modal").hidden = true; $("modalBody").innerHTML = ""; $("modalBody").onclick = $("modalBody").onchange = null; REVIEW_OPEN = false; }
+function closeModal() {
+  $("modal").hidden = true; $("modalBody").innerHTML = ""; $("modalBody").onclick = $("modalBody").onchange = null; REVIEW_OPEN = false;
+  // 閉じるのを待っていた画面を出す（閉じてすぐ別の画面を開いたときは、それも閉じるまで待つ）
+  if (MODAL_WAIT.length) setTimeout(() => { if ($("modal").hidden && MODAL_WAIT.length) MODAL_WAIT.shift()(); }, 0);
+}
+// 作業の終わりに出す画面（スライドのプレビュー・AI の修正案）：ほかの画面を開いていれば、その入力を消さないよう、閉じるまで待つ
+const MODAL_WAIT = [];
+function whenModalFree(fn, note) {
+  if ($("modal").hidden) return fn();
+  MODAL_WAIT.push(fn);
+  if (note) toast(note);
+}
 $("modalClose").onclick = () => {
   if (REVIEW_OPEN) return toast("「この内容で続ける」を押して確認を終えてください。");
   closeModal();
@@ -3552,7 +3577,8 @@ function resetTools() {
 }
 
 init().catch((e) => toast(e.message));
-$("finDialogues").addEventListener("change", () => renderReady());
+// 合言葉なしで開いたときは、init が画面の中身を差し替えているので、この欄は無い（エラーにしない）
+$("finDialogues")?.addEventListener("change", () => renderReady());
 
 // 台本に保存していない修正があるまま、画面を閉じる・読み込み直すときは止める
 addEventListener("beforeunload", (e) => { if (ED && edDirty().length) { e.preventDefault(); e.returnValue = ""; } });
