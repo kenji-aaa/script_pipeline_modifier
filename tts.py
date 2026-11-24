@@ -20,6 +20,7 @@ API：POST https://api.minimax.io/v1/t2a_v2（Bearer キー）。音声は hex �
 import binascii
 import datetime
 import json
+from speaker_role import split_speaker, roles_of
 from fsutil import write_text_atomic
 import math
 import os
@@ -873,8 +874,13 @@ def dialogue_lines(text):
         sp, line = raw.split("：", 1)
         line = re.sub(r"\[[^\]]*\]", "", line).strip()
         if line:
-            lines.append((sp.strip(), line))
+            lines.append((split_speaker(sp)[0], line))     # 「本人（店長）」の役は外す（声は話者名で決まる）
     return lines
+
+
+def dialogue_roles(text):
+    """対話のスライドの文章 → {話者名: 場面の役}（「本人（店長）：」のように役が書いてあるものだけ）。"""
+    return roles_of(raw.split("：", 1)[0] for raw in text.split("\n")[1:] if "：" in raw)
 
 
 def display_lines(script_text):
@@ -917,8 +923,11 @@ def make_dialogue(text, dst, st, log=print, display=None):
                 files.append(sil)
                 cursor += gap
         _concat(files, dst)
-    dst.with_name(dst.stem + ".timing.json").write_text(
-        json.dumps({"audio": dst.name, "gapSec": gap, "lines": out}, ensure_ascii=False, indent=2), encoding="utf-8")
+    timing = {"audio": dst.name, "gapSec": gap, "lines": out}
+    roles = dialogue_roles(display or text)
+    if roles:
+        timing["labels"] = roles           # 名札に出す場面の役（SkitScope。スタジオが読み込むときに使う）
+    dst.with_name(dst.stem + ".timing.json").write_text(json.dumps(timing, ensure_ascii=False, indent=2), encoding="utf-8")
     return chars
 
 

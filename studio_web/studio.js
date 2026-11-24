@@ -3553,6 +3553,25 @@ function loadSkit(force) {
     doc.head.appendChild(hide);
     const [audio, timing] = await Promise.all([fetchFile(d.audio, "audio/mpeg"), fetchFile(d.timing, "application/json")]);
     if (!live()) return;                // 待つ間に、別の場面の読み込みが始まった
+    // 名札は台本に合わせる：「本人（店長）：」のように場面の役が書いてあれば役（店長）、無ければ台本の話者名（本人）。
+    // SkitScope の既定は「本人 → 利用者」「支援者 → 支援員」と言い換えるので、スタジオの中では台本にそろえる
+    // （SkitScope を単体で使うときの既定は変えない。声と立ち絵は話者名で決まる）
+    // SkitScope は全体が関数に包まれているので、SkitScope が用意した入り口（window.SkitScope）から渡す
+    try {
+      const sk = win.SkitScope;
+      if (!sk) throw new Error("SkitScope が古く、名札・立ち絵の指定を受け付けません");
+      const tj = JSON.parse(await timing.text()), labels = tj.labels || {}, cfg = sk.config;
+      // 立ち絵は話者名で決まっていて、場面の役（店長・店員）と立場や性別が合わないことがあるので、話者の色のシルエットにする
+      const 話者 = { ...cfg.話者 };
+      for (const n of new Set((tj.lines || []).map((l) => l.speaker))) {
+        if (話者[n] && 話者[n].role !== "narrator") 話者[n] = { ...話者[n], displayName: labels[n] || n };
+      }
+      sk.updateConfig({ 立ち絵の出し方: "シルエット", 話者 });
+    } catch (e) {
+      // 名札を変えられなくても読み込みは続けるが、黙って既定の名札（利用者・支援員）で書き出さないよう知らせる
+      console.warn(e);
+      toast(`対話の名札・立ち絵を台本に合わせられませんでした（${e.message}）`);
+    }
     putFile(doc, "audioFile", audio);
     putFile(doc, "timingFile", timing);
     doc.getElementById("loadProjectBtn").click();

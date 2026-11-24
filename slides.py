@@ -11,6 +11,7 @@ AIにはHTMLを書かせない。AIが書くのはスライドの中身（JSON�
 """
 
 import json
+from speaker_role import split_speaker
 import os
 import re
 import datetime
@@ -124,11 +125,16 @@ def parse_script(script_text):
 
 
 def _speakers(lines):
+    """対話のスライドに出す話者の札。「本人（店長）」のように役が書いてあれば、役（店長）を出す。"""
     seen = []
     for l in lines:
-        m = re.match(r"^([^：:]{1,12})[：:]", l)
-        if m and m.group(1) not in seen:
-            seen.append(m.group(1))
+        m = re.match(r"^([^：:]{1,16})[：:]", l)
+        if not m:
+            continue
+        key, role = split_speaker(m.group(1))
+        name = role or key
+        if name not in seen:
+            seen.append(name)
     return seen
 
 

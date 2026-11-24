@@ -15,6 +15,7 @@
 
 import hashlib
 import json
+from speaker_role import split_speaker
 from fsutil import write_text_atomic
 import mimetypes
 import os
@@ -1853,7 +1854,7 @@ def tts_info(q):
     name = q.get("name", [""])[0] or tts_name_for(d, script)
     items = TT.status(d, name, script)
     st = TT.settings()
-    speakers = sorted({l.split("：", 1)[0].strip() for it in items if it["kind"] == "dialogue"
+    speakers = sorted({split_speaker(l.split("：", 1)[0])[0] for it in items if it["kind"] == "dialogue"
                        for l in it["text"].split("\n")[1:] if "：" in l})
     todo = [it for it in items if it["kind"] != "silent" and not it["done"]]
     chars = sum(it["chars"] for it in todo)

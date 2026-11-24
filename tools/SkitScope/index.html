@@ -3740,6 +3740,16 @@ const exportOverlayPct = document.getElementById("exportOverlayPct");
 
 let LINES = [];
 let AUDIO_URL = "";
+
+// 紙芝居スタジオ（iframe）から設定を渡す入り口。配布版は全体が1つの関数に包まれていて、外から config に触れないため。
+// 単体で使うときは、だれも呼ばないので何も変わらない
+window.SkitScope = {
+  config,
+  updateConfig(partial) {
+    updateConfig(partial);
+    refreshControlValues();
+  },
+};
 let rafId = null;
 let isExporting = false; // 書き出し中は設定変更で映像が途中から変わる事故を防ぐため他の操作を止める
 let SMOOTHED_AMPS = null; // 無音判定用（平滑化済み音量）
