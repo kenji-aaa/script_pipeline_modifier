@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import render
 import slides
 
-BASE = Path(r"C:\Users\user\Desktop\紙芝居テスト\zz_台本と見た目の見比べ")
+BASE = Path(r"C:\Users\user\Desktop\紙芝居テスト\作成用\zz_台本と見た目の見比べ")
 OUT = ROOT / "studio_web" / "img"
 SLIDE = 7                       # 画像と文字が両方あるスライド
 # 見本の名前 → (使うスライドの動画フォルダ（画像のテイスト）, テーマ)

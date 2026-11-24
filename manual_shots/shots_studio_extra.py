@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 URL = "http://127.0.0.1:8786/?t=devpreview"
-PROJ = r"C:\Users\user\Desktop\紙芝居テスト\000_インバスケット_ケーキ屋_後編（デモ用）"
+PROJ = r"C:\Users\user\Desktop\紙芝居テスト\作成用\000_インバスケット_ケーキ屋_後編（デモ用）"
 OUT = Path(r"C:\Users\user\Desktop\ClaudeCode\script_pipeline_modifier\studio_web\manual\img")
 MARK_JS = (Path(__file__).parent / "shots_subtitle.py").read_text(encoding="utf-8").split('MARK_JS = """')[1].split('"""')[0]
 BOX_JS = """([x, y, w, h, n]) => { const d = document.createElement('div'); d.getBoundingClientRect = () => ({left:x, top:y, width:w, height:h});

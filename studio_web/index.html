@@ -19,7 +19,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
   <button class="rail-btn" id="btnOverview" data-tip="動画の一覧"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="rail-lbl">一覧</span></button>
   <button class="rail-btn" id="btnProgress" data-tip="進行状況"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span class="rail-lbl">進行</span></button>
   <button class="rail-btn" id="railCost" data-tip="費用" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M9 9l3 4 3-4M12 13v4M9.5 14h5"/></svg><span class="rail-lbl">費用</span></button>
-  <button class="rail-btn" id="btnTastes" data-tip="画像テイスト"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg><span class="rail-lbl">画像</span></button>
+  <button class="rail-btn" id="btnTastes" data-tip="画像テイスト" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg><span class="rail-lbl">画像</span></button>
   <div class="rail-grow"></div>
   <button class="rail-btn" id="railHelp" data-tip="使い方"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span class="rail-lbl">使い方</span></button>
   <button class="rail-btn" id="btnSettings" data-tip="設定"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span class="rail-lbl">設定</span></button>
@@ -42,7 +42,8 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <button class="ghost small" id="btnPickRoot" title="Windows のフォルダ選択で選ぶ">フォルダを選ぶ…</button>
     </div>
     <div class="side-tools">
-      <label class="hide-skip"><input type="checkbox" id="chkHideSkip"> 対応不要を隠す <span id="skipCount"></span></label>
+      <!-- 対応不要を隠す：設定は親（本番版）の画面だけで変える。モディファイア版には出さない（親で選んだ値を読むだけ） -->
+      <label class="hide-skip" hidden><input type="checkbox" id="chkHideSkip" tabindex="-1"> 対応不要を隠す <span id="skipCount"></span></label>
       <button class="ghost small" id="btnBulk" hidden title="チェックを入れたものをまとめて対応不要にする（管理者）">まとめて選ぶ</button>
     </div>
     <div class="bulk-bar" id="bulkBar" hidden>
@@ -56,7 +57,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <button class="icon-btn" id="btnHome" disabled title="開いている動画を閉じて、はじめの画面（左の一覧から動画を選ぶ画面）に戻る">🏠 ホーム</button>
       <button class="icon-btn" id="btnUp" title="ひとつ上へ" aria-label="ひとつ上へ">↑</button>
       <div class="crumb" id="crumb"></div>
-      <button class="icon-btn" id="btnNewFolder" title="ここに新しい動画フォルダを作る">＋</button>
+      <button class="icon-btn" id="btnNewFolder" title="ここに新しい動画フォルダを作る" hidden>＋</button>
     </div>
     <ul class="folders" id="folders"></ul>
     <p class="hint">● は台本や docx がある動画フォルダ</p>

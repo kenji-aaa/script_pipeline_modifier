@@ -309,15 +309,11 @@ for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"]
 let TREE_OPEN = new Set();
 try { TREE_OPEN = new Set(JSON.parse(localStorage.getItem("studio.treeOpen") || "[]")); } catch (e) {}
 const saveTree = () => { try { localStorage.setItem("studio.treeOpen", JSON.stringify([...TREE_OPEN])); } catch (e) {} };
-// 対応不要を隠す（この PC のブラウザに覚える）
+// 対応不要を隠す：設定は親（本番版）の画面だけで変える。モディファイア版はチェック欄を出さず、
+// 親が同じ場所（同じアドレス）で覚えた値（localStorage studio.hideSkip）を読むだけ
 let HIDE_SKIP = false;
 try { HIDE_SKIP = localStorage.getItem("studio.hideSkip") === "1"; } catch (e) {}
 $("chkHideSkip").checked = HIDE_SKIP;
-$("chkHideSkip").onchange = async () => {
-  HIDE_SKIP = $("chkHideSkip").checked;
-  try { localStorage.setItem("studio.hideSkip", HIDE_SKIP ? "1" : "0"); } catch (e) {}
-  if (CUR_DIR) await browse(CUR_DIR.dir);
-};
 let SKIP_HIDDEN = 0;
 // まとめて選ぶ（管理者）：チェックを入れたものを、まとめて対応不要にする／外す
 let BULK = false;
