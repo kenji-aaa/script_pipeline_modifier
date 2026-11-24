@@ -39,6 +39,7 @@ openai_key.txt
 custom_key.txt
 gateway_token*.txt
 settings.json
+settings.json.tmp
 .studio_session.json
 # 作業で増えるもの
 cache/

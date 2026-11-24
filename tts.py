@@ -130,12 +130,12 @@ def _fill_vv_speakers(st):
 
 
 def save_settings(new):
-    data = llm.load_settings()
-    cur = settings()
-    cur.update({k: v for k, v in (new or {}).items() if k in DEFAULT_SETTINGS})
-    data["tts"] = cur
-    llm.save_settings(data)
-    return cur
+    def upd(data):
+        cur = settings()
+        cur.update({k: v for k, v in (new or {}).items() if k in DEFAULT_SETTINGS})
+        data["tts"] = cur
+        return cur
+    return llm.update_settings(upd)
 
 
 def key_file():
@@ -798,13 +798,16 @@ def _silence_mp3(sec, dst):
 
 
 def _concat(files, dst):
+    part = Path(dst).with_name("." + Path(dst).stem + ".part.mp3")
     with tempfile.TemporaryDirectory() as tmp:
         lst = Path(tmp) / "list.txt"
         lst.write_text("".join(f"file '{str(Path(f)).replace(chr(92), '/')}'\n" for f in files), encoding="utf-8")
         r = subprocess.run([_ff("ffmpeg"), "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
-                            "-c:a", "libmp3lame", "-ar", "32000", "-ac", "1", str(dst)], capture_output=True, text=True)
+                            "-c:a", "libmp3lame", "-ar", "32000", "-ac", "1", str(part)], capture_output=True, text=True)
         if r.returncode != 0:
+            part.unlink(missing_ok=True)
             raise TTSError("音声をつなげませんでした。\n" + r.stderr[-300:])
+        os.replace(part, dst)          # つなぎ終わってから置き換える（書きかけの mp3 を「できた」と見なさない）
 
 
 # ---- 1スライド分 ----
@@ -1054,10 +1057,10 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
                     c = make_dialogue(it["text"], f, st, log, display=it["display"])
                 else:
                     c = make_narration(it["text"], f, st, log)
-            except BalanceError:
-                items.append(rec)
-                items += [dict(r) for r in olds[k:]]
-                save_project(project_dir, name, st, items)
+            except Exception:
+                # どんな失敗でも、まだ作っていない後ろのスライドの記録（前に作った文・エンジン）を残す。
+                # 残さないと、次に作るとき「台本が変わった」と見なされ、作ってある音声まで作り直して費用がかかる
+                save_project(project_dir, name, st, items + [rec] + [dict(r) for r in olds[k:len(src)]])
                 raise
             total_chars += c
             made += 1
@@ -1071,7 +1074,8 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
         elif it["kind"] == "silent":
             rec.update({"status": "OK", "generatedText": it["text"]})
         items.append(rec)
-        save_project(project_dir, name, st, items)       # 途中で止まっても、できたところまで残す
+        # 途中で止まっても、できたところまで残す（後ろのスライドは前の記録のまま）
+        save_project(project_dir, name, st, items + [dict(r) for r in olds[k:len(src)]])
     log(f"    音声 {made}枚を作りました（{total_chars}文字）" if made else "    作り直しが必要な音声はありませんでした")
     # エンジンを切り替えたあと、一部だけ作った：1本の動画に2つのエンジンの声が混ざっていることを知らせる
     mixed = [it["n"] for it, r in zip(src, items) if it["kind"] != "silent" and r.get("generatedText") is not None

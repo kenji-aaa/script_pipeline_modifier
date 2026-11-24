@@ -15,6 +15,7 @@ OpenAI の動画 API（Sora）は 2026-09-24 に終了したため、Gemini API 
 import base64
 import hashlib
 import json
+import os
 import time
 import urllib.error
 import urllib.request
@@ -104,7 +105,9 @@ def _download(uri, key, dst):
     req = urllib.request.Request(uri, headers={"x-goog-api-key": key})
     try:
         with urllib.request.urlopen(req, timeout=300) as r:   # urllib はリダイレクトをたどる
-            Path(dst).write_bytes(r.read())
+            tmp = Path(dst).with_name(Path(dst).name + ".part")
+            tmp.write_bytes(r.read())
+            os.replace(tmp, dst)       # 落としきってから置き換える（途中で切れた動画をキャッシュに残さない）
     except urllib.error.URLError as e:
         raise VideoError(f"できた動画をダウンロードできません：{e}")
 

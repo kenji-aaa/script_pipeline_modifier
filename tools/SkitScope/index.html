@@ -4010,6 +4010,8 @@ function rebuildLinesFromCurrentTiming() {
 // 音声(URLかBlobURL)とtiming生データを受け取り、画面全体をその内容で作り直す。
 // 起動時の既定サンプル読み込みと、「プロジェクト」欄からの新規/再読み込みの両方で使う。
 async function loadProject(timingData, audioUrl) {
+  stopPlayback();   // 前の場面を再生中なら止める（止めないと、新しい台詞を前の音声に合わせて描き続ける）
+  const oldUrl = AUDIO_URL;
   ensureSpeakersRegistered(timingData); // timing.jsonの話者名が未登録でも自動でconfig.話者に加える
   CURRENT_TIMING_DATA = timingData;
   LINES = buildLinesFromTimingData(timingData).lines;
@@ -4020,6 +4022,8 @@ async function loadProject(timingData, audioUrl) {
   SMOOTHED_AMPS = smoothed;
 
   player.src = AUDIO_URL;
+  // 前の音声（ブラウザーの中に作った blob:）は、もう使わないので片付ける
+  if (oldUrl && oldUrl !== AUDIO_URL && oldUrl.startsWith("blob:")) URL.revokeObjectURL(oldUrl);
   seek.value = "0";
   seek.max = String(Math.ceil(Math.max(...LINES.map((l) => l.end))));
 
@@ -4039,7 +4043,11 @@ function setExportLocked(locked) {
   const controls = document.querySelectorAll(
     "#panel input, #panel select, #panel textarea, #panel button, .overrides input, .overrides select, .overrides textarea, .overrides button, #seek, #playBtn"
   );
-  controls.forEach((el) => { el.disabled = locked; });
+  // 書き出しの前から押せなかったもの（表情が1つしかない欄など）は、書き出しのあとも押せないままにする
+  controls.forEach((el) => {
+    if (locked) { el.dataset.wasDisabled = el.disabled ? "1" : ""; el.disabled = true; }
+    else { el.disabled = el.dataset.wasDisabled === "1"; delete el.dataset.wasDisabled; }
+  });
 }
 
 (async () => {

@@ -11,6 +11,7 @@ AIにはHTMLを書かせない。AIが書くのはスライドの中身（JSON�
 """
 
 import json
+import os
 import re
 import datetime
 import time
@@ -1289,10 +1290,11 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, cr
     data = json.loads(slides_json.read_text(encoding="utf-8"))
     # テーマ：指定があればそれに、なければ slides.json の記録（無ければ設定）に従う
     theme = theme or data.get("theme") or llm.load_settings().get("theme") or render.DEFAULT_THEME
+    # slides.json の記録（テーマ・テロップの空き・クレジット・画像の置き方）は、HTML ができてから1回だけ書く。
+    # 先に書くと、作り直しに失敗したとき「記録は新しい・HTML は古い」になり、スライドが変わったと誤って知らせる
+    meta = {}                      # {キー: 値}（値が None なら消す）
     if data.get("theme") != theme:
-        raw_json = json.loads(slides_json.read_text(encoding="utf-8"))
-        raw_json["theme"] = theme
-        slides_json.write_text(json.dumps(raw_json, ensure_ascii=False, indent=2), encoding="utf-8")
+        meta["theme"] = theme
     if int(data.get("version", 1)) < SCHEMA_VERSION:
         raise SlideError("古い形式（version 1）の slides.json です。完成台本からスライドを作り直してください。")
     parsed = []
@@ -1312,18 +1314,11 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, cr
     if telop is None:
         telop = bool(data.get("telopSafe", telop_setting()))
     if bool(data.get("telopSafe")) != telop or "telopSafe" not in data:
-        raw_json = json.loads(slides_json.read_text(encoding="utf-8"))
-        raw_json["telopSafe"] = telop
-        slides_json.write_text(json.dumps(raw_json, ensure_ascii=False, indent=2), encoding="utf-8")
+        meta["telopSafe"] = telop
     data["telopSafe"] = telop
     # 表紙のクレジット：指定があれば記録を変える（"" なら消す。None なら今のまま）
     if credit is not None and (data.get("credit") or "") != credit:
-        raw_json = json.loads(slides_json.read_text(encoding="utf-8"))
-        if credit:
-            raw_json["credit"] = credit
-        else:
-            raw_json.pop("credit", None)
-        slides_json.write_text(json.dumps(raw_json, ensure_ascii=False, indent=2), encoding="utf-8")
+        meta["credit"] = credit or None
     if credit is not None:
         if credit:
             data["credit"] = credit
@@ -1333,12 +1328,7 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, cr
     if layout is not None:
         want = layout if layout in render.IMAGE_LAYOUTS else None
         if data.get("imageLayout") != want:
-            raw_json = json.loads(slides_json.read_text(encoding="utf-8"))
-            if want:
-                raw_json["imageLayout"] = want
-            else:
-                raw_json.pop("imageLayout", None)
-            slides_json.write_text(json.dumps(raw_json, ensure_ascii=False, indent=2), encoding="utf-8")
+            meta["imageLayout"] = want
         if want:
             data["imageLayout"] = want
         else:
@@ -1365,6 +1355,16 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, cr
     (out / "training_animated.html").write_text(
         render.render_html(data, theme_name, load_icons(), base_dir=out), encoding="utf-8")
     (out / "data-line対応表.md").write_text(line_table(data, parsed), encoding="utf-8")
+    if meta:                       # HTML ができたので、記録を合わせる（別名に書いてから置き換える）
+        raw_json = json.loads(slides_json.read_text(encoding="utf-8"))
+        for k, v in meta.items():
+            if v is None:
+                raw_json.pop(k, None)
+            else:
+                raw_json[k] = v
+        tmp = slides_json.with_name("." + slides_json.name + ".tmp")
+        tmp.write_text(json.dumps(raw_json, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, slides_json)
     log(f"✅ スライド: {out / 'training_animated.html'}")
     if any(isinstance(sl.get("video"), dict) for sl in data["slides"]):
         raw = json.loads(slides_json.read_text(encoding="utf-8"))

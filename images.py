@@ -12,6 +12,7 @@ import base64
 import hashlib
 import re
 import json
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -181,7 +182,9 @@ def save_image(raw, dst):
     with tempfile.TemporaryDirectory() as d:
         src = Path(d) / ("src.png" if raw[:4] == b"\x89PNG" else "src.jpg")
         src.write_bytes(raw)
-        _convert(src, dst, MAX_WIDTH, "jpeg")
+        tmp = dst.with_name("." + dst.stem + ".part" + dst.suffix)
+        _convert(src, tmp, MAX_WIDTH, "jpeg")
+        os.replace(tmp, dst)           # 変換しきってから置き換える（書きかけの画像をキャッシュに残さない）
     return dst
 
 

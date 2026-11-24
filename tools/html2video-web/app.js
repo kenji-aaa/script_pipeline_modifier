@@ -315,6 +315,8 @@ function restoreStyle(el, snap) {
 // ダブルクリックでテキスト編集、フォントサイズ欄で文字サイズ変更、Delete/Backspaceキーで削除。
 // スライドのコンテナ要素自体(pages[])やbody/htmlは保護する。
 // Ctrl+Z(元に戻す)/Ctrl+Y・Ctrl+Shift+Z(やり直す)に対応。
+// 十字キーで動かしている途中（手が止まるのを待っている）の確定。画面を閉じるときに、保存の前に確定する
+let pendingNudgeCommit = null;
 function enableEditing(stageEl, pages, scale, onChange) {
   const notifyChange = () => { try { onChange?.(); } catch (e) { console.warn(e); } };
   // 文字を打っている途中も保存の合図を出す（編集を終える前に画面が落ちても、打った分が残るように）
@@ -1076,7 +1078,7 @@ function enableEditing(stageEl, pages, scale, onChange) {
   // 十字キーで選択中の要素を動かす(1px、Shiftで10px)。CSS の translate で動かすので、元の並び(flex など)は崩さない。
   // 続けて押した分は、手を止めてから0.7秒で1つの「元に戻す」にまとめる。
   let nudge = null, nudgeTimer = null;
-  const commitNudge = () => {
+  const commitNudge = pendingNudgeCommit = () => {
     clearTimeout(nudgeTimer);
     showPosLabel(null);
     hideGuides();
@@ -1371,6 +1373,7 @@ function studioFlush(key) {
 }
 // 画面を閉じる・スタジオが読み込み直すとき、待っている保存をすぐにする
 addEventListener('pagehide', () => {
+  if (pendingNudgeCommit) pendingNudgeCommit();   // 十字キーで動かした直後でも、その動きを保存に入れる
   if (IN_STUDIO && studioTimer) { clearTimeout(studioTimer); studioFlush(studioKey); }
 });
 
@@ -2117,6 +2120,9 @@ startBtn.addEventListener('click', async () => {
     setProgress(1);
 
     const blob = new Blob([target.buffer], { type: 'video/mp4' });
+    // 前の書き出しの動画（数十〜数百MB）は、もう使わないので片付ける（書き出すたびにメモリーが増えないように）
+    const prevUrl = downloadLink.href;
+    if (prevUrl && prevUrl.startsWith('blob:')) URL.revokeObjectURL(prevUrl);
     const url = URL.createObjectURL(blob);
     preview.src = url;
     preview.style.display = 'block';

@@ -77,9 +77,7 @@ def members():
 
 
 def save_members(m):
-    st = llm.load_settings()
-    st["server_users"] = m
-    llm.save_settings(st)
+    llm.update_settings(lambda st: st.__setitem__("server_users", m))
 
 
 def member_by_token(tok):
@@ -150,11 +148,12 @@ def set_root(path):
     if not d.is_dir():
         raise ValueError(f"フォルダが見つかりません：{path}")
     prev = str(get_root())               # 変える前の起点も履歴に残す（戻れるように）
-    st = llm.load_settings()
-    st["studio_root"] = str(d)
-    old = [prev] + list(st.get("recent_roots") or [])
-    st["recent_roots"] = [str(d)] + [r for r in dict.fromkeys(old) if r != str(d)][:7]
-    llm.save_settings(st)
+
+    def upd(st):
+        st["studio_root"] = str(d)
+        old = [prev] + list(st.get("recent_roots") or [])
+        st["recent_roots"] = [str(d)] + [r for r in dict.fromkeys(old) if r != str(d)][:7]
+    llm.update_settings(upd)
     return str(d)
 
 
@@ -360,6 +359,8 @@ def stage_action(d, body, me, role):
                 raise ValueError("編集中の動画だけ納品できます")
             if editor and editor != me and not admin:
                 raise ValueError(f"納品は担当の{editor}さんか管理者だけができます")
+            if active_jobs(d):                        # 書き出しの途中の動画（前の版・書きかけ）を納品しない
+                raise ValueError("この動画で作業が動いています。終わってから納品してください")
             n = int(body.get("version") or 0)
             vdir = d / DELIVER_DIR / f"v{n}"
             if body.get("fromFinish") and n == len(st["versions"]) + 1:
@@ -443,7 +444,7 @@ def part_files(d, part):
             "edit": [f"{DELIVER_DIR}/*/*"]}[part]
     out = set()
     for pat in pats:
-        out.update(f for f in d.glob(pat) if f.is_file() and not f.name.endswith(".part")
+        out.update(f for f in d.glob(pat) if f.is_file() and ".part" not in f.name
                    and not f.name.startswith("."))          # 画像の差し替えのプレビューの下書きなど（作業中だけの隠しファイル）
     return sorted(out)
 
@@ -948,18 +949,18 @@ def state():
     }
 
 
+SETTINGS_KEYS = (("theme", "theme"), ("imageTaste", "image_taste"), ("maxImages", "max_images"),
+                 ("telopSafe", "telop_safe"), ("reviewImages", "review_images"),
+                 ("imageLayout", "image_layout"), ("titleCredit", "title_credit"),
+                 ("videoModel", "video_model"), ("videoResolution", "video_resolution"),
+                 ("videoEnd", "video_end"), ("bgmDir", "bgm_dir"), ("ttsKeyFile", "tts_key_file"),
+                 ("premiereTemplate", "premiere_template"),
+                 ("progressTarget", "progress_target"))
+
+
 def save_settings(body):
-    data = llm.load_settings()
-    for key, skey in (("theme", "theme"), ("imageTaste", "image_taste"), ("maxImages", "max_images"),
-                      ("telopSafe", "telop_safe"), ("reviewImages", "review_images"), ("root", "studio_root"),
-                      ("imageLayout", "image_layout"), ("titleCredit", "title_credit"),
-                      ("videoModel", "video_model"), ("videoResolution", "video_resolution"),
-                      ("videoEnd", "video_end"), ("bgmDir", "bgm_dir"), ("ttsKeyFile", "tts_key_file"),
-                      ("premiereTemplate", "premiere_template"),
-                      ("progressTarget", "progress_target")):
-        if key in body:
-            data[skey] = body[key]
-    llm.save_settings(data)
+    # 見るフォルダ（root）はここでは変えない。/api/setRoot だけ（サーバーの PC の管理者だけ・フォルダがあるか確かめる）
+    llm.update_settings(lambda data: data.update({skey: body[key] for key, skey in SETTINGS_KEYS if key in body}))
     if "textConnection" in body:
         llm.set_current_connection(body["textConnection"], "text")
     if "imageConnection" in body:
@@ -1006,7 +1007,9 @@ def video_progress(d):
     def has(pattern, base=None):
         base = base or d
         try:
-            return base.is_dir() and any(base.glob(pattern))
+            # 隠しファイル（見た目の設定・書き出し中の下書き）と書きかけ（.part）は「できた」に数えない（part_files と同じ決まり）
+            return base.is_dir() and any(f.is_file() and not f.name.startswith(".") and ".part" not in f.name
+                                         for f in base.glob(pattern))
         except OSError:
             return False
     steps = [["台本", has("*完成台本.txt")],
@@ -1292,6 +1295,10 @@ JOB_TITLES = {"script": "台本を作る", "all": "台本からスライドま�
               "telopBurn": "テロップの焼き込み", "regenImage": "画像を作り直す"}
 
 
+# slides.json を書き直す作業（動いている間は、画像の差し替えで slides.json を書かない）
+SLIDES_WRITERS = {"all", "slides", "rebuild", "addVideos", "slidesPartial", "regenImage"}
+
+
 def take_slot(job):
     """job の列の枠が空くまで待つ（待つ間は queued）。"""
     sem = POOLS[job.pool]
@@ -1317,6 +1324,7 @@ def start_job(kind, fn, project=None, user=""):
     def run():
         take_slot(job)
         CO.begin(project, JOB_TITLES.get(kind, kind), job.id, user)
+        job._cost_ctx = CO._local.ctx      # 確認画面の「作り直す」（別のスレッド）も、この作業の費用として記録する
         try:
             job.result = fn(job)
             total = CO.end()
@@ -1433,6 +1441,7 @@ def review_action(job, action, n, scene=None):
                 it["busy"] = True
 
         def work():
+            CO._local.ctx = getattr(job, "_cost_ctx", None)    # 費用をこの作業・この動画に付ける
             regenerate(sl)
             if job.review is not None and job._review_ctx[3] == "image":
                 job.review["items"] = review_items(out, data)
@@ -1467,6 +1476,7 @@ def video_review_action(job, out, data, regenerate, action, n, motion=None):
                 it["busy"] = True
 
         def work():
+            CO._local.ctx = getattr(job, "_cost_ctx", None)    # 費用をこの作業・この動画に付ける
             regenerate(sl)
             sl.pop("_videoDropped", None)
             if job.review is not None and job._review_ctx[3] == "video":
@@ -2453,6 +2463,9 @@ class Handler(BaseHTTPRequestHandler):
                 src = body.get("src")
                 if not self._ok_path(q, p) or not Path(p).is_file() or (src and not self._ok_path(q, src)):
                     return self._send(403, {"error": "forbidden"})
+                busy = [j for j in active_jobs(Path(p).parent.parent) if j.kind in SLIDES_WRITERS]
+                if busy:                               # 作業が slides.json を書き直している間に書くと、どちらかの直しが消える
+                    return self._send(409, {"error": f"「{JOB_TITLES.get(busy[0].kind, busy[0].kind)}」の作業中は、画像を差し替えられません。終わってからもう一度押してください。"})
                 try:
                     slot = SL.set_slide_image(p, body.get("n"), body.get("action"), src)
                 except SL.SlideError as e:

@@ -88,7 +88,8 @@ function ask(o) {
     };
     const val = (d) => (d === "1" ? true : d === "2" ? "alt" : false);   // 3つめのボタン（o.alt）は "alt"
     const key = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); done(false); }
+      // Esc は確認だけを閉じる（後ろのヘルプ・メニュー・広げたツールまで一緒に閉じない）
+      if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); done(false); }
       // Tab は確認の中だけを回る（後ろの画面へ抜けて、確認が開いたまま迷子にならないように）
       if (e.key === "Tab") {
         const bs = [...el.querySelectorAll("button")];
@@ -97,7 +98,7 @@ function ask(o) {
         bs[(i + (e.shiftKey ? -1 : 1) + bs.length) % bs.length].focus();
       }
       // Enter は、いま選ばれているボタン（Tab で「やめる」に移っていればやめる）
-      if (e.key === "Enter") { e.preventDefault(); const f = document.activeElement; done(f && f.dataset && f.dataset.ask ? val(f.dataset.ask) : true); }
+      if (e.key === "Enter") { e.preventDefault(); e.stopImmediatePropagation(); const f = document.activeElement; done(f && f.dataset && f.dataset.ask ? val(f.dataset.ask) : true); }
     };
     el.addEventListener("click", (e) => {
       const b = e.target.closest("[data-ask]");
@@ -228,7 +229,7 @@ for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"]
   $(id).addEventListener("change", async () => {
     const el = $(id);
     const v = conv === "checked" ? el.checked : conv ? conv(el.value) : el.value;
-    ST = await api("/api/settings", { [key]: v });
+    ST = { ...ST, ...await api("/api/settings", { [key]: v }) };   // 返事には役割・名前が無いので、上書きせずに足す
   });
 }
 
@@ -354,7 +355,12 @@ async function browse(dir) {
   $("skipCount").textContent = HIDE_SKIP && SKIP_HIDDEN ? `（${SKIP_HIDDEN}件を隠しています）` : "";
 }
 async function expand(li, quiet) {
-  const r = await api(`/api/browse?dir=${encodeURIComponent(li.dataset.path)}`);
+  if (li.dataset.loading) return;          // 読み込み中にもう一度押しても、中身を2回並べない
+  li.dataset.loading = "1";
+  let r;
+  try { r = await api(`/api/browse?dir=${encodeURIComponent(li.dataset.path)}`); }
+  finally { delete li.dataset.loading; }
+  if (!li.isConnected) return;             // 待つ間に一覧が描き直された
   const depth = Number(li.dataset.depth) + 1;
   li.insertAdjacentHTML("afterend", treeRows(r.dirs, depth));
   li.querySelector(".caret").textContent = "▾";
@@ -410,14 +416,21 @@ $("folders").addEventListener("dblclick", (e) => {
 });
 $("btnUp").onclick = () => CUR_DIR && CUR_DIR.parent && browse(CUR_DIR.parent);
 // 🏠 ホーム：開いている動画を閉じて、はじめの画面（左の一覧から動画を選んでください）に戻る
+// 開いている動画を離れる（ホームに戻る・別の動画を開く）前に、消えてしまうものがあれば確かめる。離れてよければ true
+async function canLeave(home) {
+  const go = home ? "ホームに戻る" : "別の動画を開く";
+  if (ED && edDirty().length && !await ask({ title: "台本に保存していない修正があります", ok: home ? "破棄してホームへ" : "破棄して開く",
+      note: `${go}と、保存していない台本の修正は消えます。` })) return false;
+  if (toolExporting() && !await ask({ title: "html2video・SkitScope で書き出し中です", ok: home ? "止めてホームへ" : "止めて開く",
+      note: `${go}と、書き出しは止まります。` })) return false;
+  return true;
+}
 async function goHome() {
   if (!PROJ) return showView("empty");
-  if (ED && edDirty().length && !await ask({ title: "台本に保存していない修正があります", ok: "破棄してホームへ",
-      note: "ホームに戻ると、保存していない台本の修正は消えます。" })) return;
-  if (toolExporting() && !await ask({ title: "html2video・SkitScope で書き出し中です", ok: "止めてホームへ",
-      note: "ホームに戻ると、書き出しは止まります。" })) return;
+  if (!await canLeave(true)) return;
   OPEN_SEQ++;                       // 開いている途中の動画が、あとから出てこないように
   saveCarry();
+  stopBgmPreview();                 // 試聴の曲がホームで鳴り続けないように
   resetTools();
   ED = null; renderScriptEditor();
   PROJ = null;
@@ -458,17 +471,23 @@ function carryKey() { return "studio.carry:" + (PROJ ? PROJ.dir : ""); }
 function saveCarry() { try { localStorage.setItem(carryKey(), JSON.stringify({ ...CARRY, tab: TAB })); } catch (e) {} }
 function loadCarry() { try { return JSON.parse(localStorage.getItem(carryKey()) || "{}"); } catch (e) { return {}; } }
 
-let OPEN_SEQ = 0;         // 動画を開く順番（続けて押したとき、遅れて届いた古い動画で上書きしない）
-function toolExporting() { return !$("m3busy").hidden || !$("m4busy").hidden; }
+let OPEN_SEQ = 0;
+// 待ったあとで、同じ動画をまだ開いているときだけ読み直す（ホームに戻った・別の動画を開いたなら、何もしない）
+function reopenIf(dir) { return PROJ && PROJ.dir === dir ? openProject(dir) : Promise.resolve(); }         // 動画を開く順番（続けて押したとき、遅れて届いた古い動画で上書きしない）
+function frameExporting(id) {
+  try { const ov = $(id).contentDocument && $(id).contentDocument.getElementById("exportOverlay"); return !!ov && !ov.hidden; }
+  catch (e) { return false; }
+}
+function toolExporting() { return frameExporting("frH2V") || frameExporting("frSkit") || !$("m3busy").hidden || !$("m4busy").hidden; }
 async function openProject(dir, keep) {
   const changed = !PROJ || PROJ.dir !== dir;
-  if (changed && PROJ) {
-    if (ED && edDirty().length && !confirm("台本に保存していない修正があります。破棄して別の動画を開きますか？")) return;
-    if (toolExporting() && !confirm("html2video・SkitScope で書き出し中です。別の動画を開くと、書き出しは止まります。開きますか？")) return;
-  }
-  const seq = ++OPEN_SEQ;
+  if (changed && PROJ && !await canLeave(false)) return;
+  if (changed) stopBgmPreview();
+  // 別の動画を開くときだけ順番を進める（同じ動画の読み直しで進めると、その間に押した別の動画を開くのを取り消してしまう）
+  const seq = changed ? ++OPEN_SEQ : OPEN_SEQ;
   const p = await api(`/api/project?dir=${encodeURIComponent(dir)}`);
   if (seq !== OPEN_SEQ) return;
+  if (!changed && (!PROJ || PROJ.dir !== dir)) return;   // 読み直しの間に、ホームに戻った・別の動画を開いた
   if (changed && window.walkReset) window.walkReset();     // 別の動画：旅人は歩かずにその工程に立つ
   PROJ = p;
   refreshCosts();
@@ -554,9 +573,10 @@ function renderDone() {
       ${vers ? `<ul>${vers}</ul>` : ""}${hist ? `<ul>${hist}</ul>` : ""}</details>` : ""}`;
 }
 async function flowAction(act, extra) {
-  try { await api("/api/stage", { dir: PROJ.dir, action: act, ...(extra || {}) }); }
+  const dir = PROJ.dir;
+  try { await api("/api/stage", { dir, action: act, ...(extra || {}) }); }
   catch (e) { return toast(e.message); }
-  await openProject(PROJ.dir);
+  await reopenIf(dir);
   if (CUR_DIR) browse(CUR_DIR.dir);
 }
 // 完成動画をスタジオの中で再生する
@@ -630,16 +650,17 @@ function submitDialog() {
     if (!mp4 && !(s && s.ok)) return toast("納品する動画がありません。「完成」フォルダに動画を作るか、MP4 を選んでください");
     if (!mp4 && s.warn.length && !confirm(`${s.warn.join("\n")}\n\nこのまま納品しますか？`)) return;
     $("dGo").disabled = true;
+    const pdir = PROJ.dir;
     try {
       const dir = `${PROJ.dir}\\納品\\v${n}`;
       if (mp4) {
         await uploadFile(mp4, `${dir}\\${mp4.name.replace(/[\\/:*?"<>|]/g, "_")}`,
                          (i, k) => { $("dStatus").textContent = `${mp4.name} を送っています… ${Math.round(i / k * 100)}%`; });
       } else $("dStatus").textContent = "「完成」フォルダの動画と字幕を写しています…";
-      await api("/api/stage", { dir: PROJ.dir, action: "submit", version: n, comment: $("dComment").value.trim(),
+      await api("/api/stage", { dir: pdir, action: "submit", version: n, comment: $("dComment").value.trim(),
                                 ...(mp4 ? {} : { fromFinish: s.name }) });
       closeModal();
-      await openProject(PROJ.dir);
+      await reopenIf(pdir);
       if (CUR_DIR) browse(CUR_DIR.dir);
       toast(`v${n} を納品しました。管理者の確認待ちです。`);
     } catch (e) { $("dGo").disabled = false; $("dStatus").textContent = ""; toast("納品できませんでした：" + e.message); }
@@ -734,13 +755,13 @@ $("btnOpenFolder").onclick = () => PROJ && openPath(PROJ.dir);
 // ファイルを動画フォルダに入れる（docx・台本・音声など。離れた場所からでも）
 $("btnAddFiles").onclick = () => PROJ && $("addFilesInput").click();
 $("addFilesInput").onchange = async () => {
-  const files = [...$("addFilesInput").files];
+  const files = [...$("addFilesInput").files], addDir = PROJ.dir;
   $("addFilesInput").value = "";
   for (const f of files) {
     try { await uploadFile(f, `${PROJ.dir}\\${f.name.replace(/[\\/:*?"<>|]/g, "_")}`); }
     catch (e) { toast(`${f.name} を入れられませんでした：${e.message}`); }
   }
-  if (files.length) await openProject(PROJ.dir);
+  if (files.length) await reopenIf(addDir);
 };
 // 新しい動画フォルダ（今見ているフォルダの中に）
 $("btnNewFolder").onclick = async () => {
@@ -868,9 +889,10 @@ async function dropDialogue(path) {
       note: "ナレーションのスライドはそのままです。スライドの番号は振り直します。前の台本は「台本の履歴」に残ります。音声・スライドをもう作っていたら、作り直しが要ります（右の「次にやること」が案内します）。",
       ok: "外す" })) return;
   try {
+    const dir = PROJ.dir;
     const r = await api("/api/scriptDropDialogue", { path });
     toast(r.dropped ? `対話の場面を ${r.dropped}枚 外しました。` : "外す対話の場面はありませんでした。");
-    await openProject(PROJ.dir);
+    await reopenIf(dir);
   } catch (e) { toast(e.message); }
 }
 // 古い音声のまま動画を組み立てようとしたら、一度止めて聞く
@@ -952,7 +974,9 @@ function renderParts() {
 }
 async function partAction(action, extra) {
   try {
-    const r = await api("/api/part", { dir: PROJ.dir, part: TAB_PART[TAB], action, ...(extra || {}) });
+    const dir = PROJ.dir;
+    const r = await api("/api/part", { dir, part: TAB_PART[TAB], action, ...(extra || {}) });
+    if (!PROJ || PROJ.dir !== dir) return;     // 待つ間に別の動画へ移った：その動画の担当の欄には入れない
     PROJ.parts = r.parts;
     renderParts();
   } catch (e) { toast(e.message); renderParts(); }
@@ -1743,6 +1767,7 @@ $("btnMerge").onclick = async () => {
     closeModal();
     const job = await runJob({ kind: "mergeScript", course: r.course, inputs: picked.map((i) => r.items[i].path), outName,
                    project: r.course.replace(/[\\/]+$/, "") + "\\" + outName.replace(/[\\/:*?"<>|]/g, "_") }, "まとめて1本の台本にする");
+    if (job) job.anyProject = true;          // 終わったら、できた動画を開く（どの動画を見ていても）
     if (job) job.onDone = async (j) => {
       if (j.status !== "done" || !j.result || !j.result.mergedDir) return;
       await browse(CUR_DIR ? CUR_DIR.dir : ST.root);
@@ -2464,7 +2489,9 @@ const CHARS_PER_SEC = 7;
 
 async function openScriptEditor(path) {
   if (ED && ED.path !== path && edDirty().length && !confirm("保存していない修正があります。破棄して別の台本を開きますか？")) return;
+  const seq = OPEN_SEQ;
   const d = await api(`/api/script?path=${encodeURIComponent(path)}`);
+  if (seq !== OPEN_SEQ || !PROJ) return;   // 読む間にホームに戻った・別の動画を開いた：その動画に台本の編集を出さない
   ED = { path, slides: d.slides, orig: Object.fromEntries(d.slides.map((x) => [x.n, x.text])) };
   CARRY.script = path; saveCarry();
   renderScriptEditor();
@@ -2529,11 +2556,13 @@ async function saveScript() {
   if ((used || tts) && !confirm(`この台本から、${used ? `スライド（${used}件）` : ""}${used && tts ? "と" : ""}${tts ? "音声" : ""}をもう作っています。`
       + "台本を変えると、それらは作り直しが必要になります（前の版は「台本の履歴」に残ります）。保存しますか？")) return;
   try {
-    const r = await api("/api/scriptSave", { path: ED.path, slides: ED.slides.map((x) => ({ n: x.n, text: x.text })) });
+    const dir = PROJ.dir, path = ED.path;
+    const r = await api("/api/scriptSave", { path, slides: ED.slides.map((x) => ({ n: x.n, text: x.text })) });
     if (!r.saved) return toast("変更はありませんでした。");
     toast("保存しました。" + (r.warnings.length ? "\n注意：\n" + r.warnings.join("\n") : "") + `\n前の版：${baseName(r.backup)}`);
-    await openProject(PROJ.dir);
-    await openScriptEditor(ED.path);
+    if (!PROJ || PROJ.dir !== dir) return;     // 保存の間にホームに戻った・別の動画を開いた
+    await openProject(dir);
+    await openScriptEditor(path);
   } catch (e) { toast(e.message); }
 }
 async function reviseScript() {
@@ -2542,7 +2571,12 @@ async function reviseScript() {
   const targets = [...document.querySelectorAll("input[data-pick-ed]:checked")].map((c) => Number(c.dataset.pickEd));
   const job = await runJob({ kind: "reviseScript", slides: ED.slides.map((x) => ({ n: x.n, text: x.text })), instruction: ask, targets },
                "台本を AI で直す");
-  if (job) job.onDone = (j) => { if (j.status === "done" && j.result) showRevision(j.result); };
+  const edPath = ED.path;                  // 終わったとき、同じ台本を開いているときだけ修正案を出す
+  if (job) job.onDone = (j) => {
+    if (j.status !== "done" || !j.result) return;
+    if (ED && ED.path === edPath) showRevision(j.result);
+    else toast("AI の修正案ができましたが、台本の編集を閉じていたので出しませんでした。もう一度開いてやり直してください。");
+  };
 }
 // 前後の違い：文（「。」と改行で区切る）ごとに、消えた文・増えた文に色を付ける
 function diffHtml(a, b) {
@@ -2564,6 +2598,7 @@ function showRevision(r) {
     <div class="row" style="justify-content:flex-end"><button class="ghost" id="rvNo">使わない</button><button id="rvYes">選んだ案を台本に入れる</button></div>`, true);
   $("rvNo").onclick = closeModal;
   $("rvYes").onclick = () => {
+    if (!ED) { closeModal(); return toast("台本の編集を閉じたので、入れられませんでした。"); }
     document.querySelectorAll("input[data-adopt]:checked").forEach((cb) => {
       const c = r.changes[Number(cb.dataset.adopt)];
       const x = ED.slides.find((s) => s.n === c.n);
@@ -2652,8 +2687,7 @@ function dropImgPreview() {
 }
 async function imagesDialog(sd) {
   const r = await api(`/api/slideImages?slidesJson=${encodeURIComponent(sd.slidesJson)}`);
-  IMG_DIRTY = null;
-  IMG_SD = sd;
+  IMG_SD = sd;                  // IMG_DIRTY はここで消さない（前に反映できなかった差し替えを、閉じたときに反映する）
   const slots = r.slots;
   const PV = { n: (slots.find((x) => x.file) || slots[0] || {}).n, order: [] };
   const card = (s) => {
@@ -2694,12 +2728,12 @@ async function imagesDialog(sd) {
       </div>
       <div class="review-grid" id="imGrid">${slots.map(card).join("") || `<p class="note">画像を置けるスライドがありません。</p>`}</div>
     </div>
-    <div class="row" style="justify-content:flex-end;margin-top:14px"><span class="note" id="imState"></span><button id="imApply" disabled>スライドに反映する</button></div>`, true);
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><span class="note" id="imState">${IMG_DIRTY && IMG_DIRTY.sd.slidesJson === sd.slidesJson ? "前に差し替えた画像を、まだスライドに反映していません" : ""}</span><button id="imApply" ${IMG_DIRTY && IMG_DIRTY.sd.slidesJson === sd.slidesJson ? "" : "disabled"}>スライドに反映する</button></div>`, true);
   const redraw = (s) => {
     const i = slots.findIndex((x) => String(x.n) === String(s.n));
     slots[i] = s;
     document.querySelector(`[data-imcard="${s.n}"]`).outerHTML = card(s);
-    IMG_DIRTY = { sd };
+    IMG_DIRTY = { sd, dir: PROJ.dir };
     $("imApply").disabled = false;
     $("imState").textContent = "まだスライドに反映していません";
     refresh(s.n);
@@ -2996,7 +3030,7 @@ async function runJob(body, title) {
   try { r = await api("/api/run", body); }
   catch (e) { toast(e.message); return null; }
   finally { RUN_PENDING = false; }
-  return watchJob({ id: r.id, next: 0, title, kind: body.kind }, true);
+  return watchJob({ id: r.id, next: 0, title, kind: body.kind, project: body.project || "" }, true);
 }
 // 作業の様子を見始める（頼んだとき・画面を開き直して、終わっていない作業を見つけたとき）
 function watchJob(job, fresh) {
@@ -3021,7 +3055,7 @@ async function attachJobs() {
   const mine = (r.jobs || []).filter((j) => (j.user || "") === (ST.user || ""));
   if (JOB || !PROJ || PROJ.dir !== dir || !mine.length) return;
   const j = mine[0];
-  const job = watchJob({ id: j.id, next: 0, title: j.title, kind: j.kind }, false);
+  const job = watchJob({ id: j.id, next: 0, title: j.title, kind: j.kind, project: dir }, false);
   if (j.kind === "tts" && vvLocalOn()) vvRelayLoop(job.id);   // このPCの VOICEVOX で作っていた作業なら、中継も続ける
   toast(`「${j.title}」が動いています。続きの様子を出します。`);
 }
@@ -3040,6 +3074,7 @@ async function pollJob() {
       // スタジオを開き直した（黒い窓を閉じた など）：作業の記録はもう無いので、待つのをやめる
       JOB = null;
       setButtons(false);
+      if (REVIEW_OPEN) closeModal();     // 確認の画面が開いたままだと、閉じるボタンも効かず動けなくなる
       $("jobStatus").textContent = "止まりました";
       $("log").textContent += "❌ 作業の様子が分からなくなりました（スタジオを開き直したか、止まりました）。"
         + "できたファイルを確かめて、足りなければもう一度実行してください。\n";
@@ -3066,21 +3101,24 @@ async function pollJob() {
     const done = JOB; JOB = null;
     setButtons(false);
     const r = j.status === "done" && j.result ? j.result : {};
+    // 作業を始めた動画を、まだ開いているか（ホームに戻った・別の動画を開いたなら、その動画の引き継ぎ・画面には入れない）
+    const here = !done.project || (PROJ && PROJ.dir === done.project);
     // できたファイルを次の工程へ引き継ぐ
-    if (r.script) CARRY.script = r.script;
-    if (r.html && done.kind !== "tasteTest") CARRY.slideDir = r.outDir;
+    if (here && r.script) CARRY.script = r.script;
+    if (here && r.html && done.kind !== "tasteTest") CARRY.slideDir = r.outDir;
     if (PROJ) await openProject(PROJ.dir);
     refreshCosts();
-    if (TAB === "v") loadTts();
-    if (PROJ && (r.script || r.outDir) && done.kind !== "tasteTest") {
+    if (TAB === "v" && PROJ) loadTts();
+    if (here && PROJ && (r.script || r.outDir) && done.kind !== "tasteTest") {
       fixCarry();
       if (r.outDir) CARRY.timeline = matchTimeline(slideOf(CARRY.slideDir)) || CARRY.timeline;
       renderProject(); renderCarry(); saveCarry();
       showNext(done.kind, r);
     }
-    if (r.html && done.kind !== "tasteTest") previewSlides(r.html);
+    if (here && r.html && done.kind !== "tasteTest") previewSlides(r.html);
     if (done.kind === "finish" && r.outDir) openPath(r.outDir);
-    if (done.onDone) done.onDone(j);
+    if (!here && j.status === "done") toast(`「${done.title}」が終わりました（${baseName(done.project)}）。`);
+    if (done.onDone && (here || done.anyProject)) done.onDone(j);
     return;
   }
   setTimeout(pollJob, 1000);
@@ -3113,6 +3151,18 @@ function rvScript(it) {
   if (!sc.head && !sc.text) return "";
   return `<div class="rv-script">${sc.head ? `<b>${esc(sc.head)}</b>` : ""}${sc.text ? `<div>${esc(sc.text)}</div>` : ""}</div>`;
 }
+// 確認画面を描き直す前に、書きかけの説明（場面・動き）と入力中の欄を覚え、描き直したあとで戻す
+function keepTyping() {
+  if (!REVIEW_OPEN) return () => {};
+  const kept = [...document.querySelectorAll("#modalBody textarea[data-scene]")]
+    .filter((t) => t.value !== t.defaultValue).map((t) => [t.dataset.scene, t.value]);
+  const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.scene : null;
+  return () => {
+    for (const [n, v] of kept) { const t = document.querySelector(`#modalBody textarea[data-scene="${n}"]`); if (t && !t.disabled) t.value = v; }
+    const f = focus && document.querySelector(`#modalBody textarea[data-scene="${focus}"]`);
+    if (f && !f.disabled) f.focus({ preventScroll: true });
+  };
+}
 function showReview(j) {
   const items = j.review.items;
   if (j.review.kind === "video") return showVideoReview(j);
@@ -3134,7 +3184,9 @@ function showReview(j) {
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button data-rv="done">この内容で続ける</button></div>`;
   const key = JSON.stringify(items.map((i) => [i.n, i.mode, i.v, i.busy, i.scene]));
   if (REVIEW_OPEN && $("modalBody").dataset.key === key) return;
+  const typing = keepTyping();
   modal("画像の確認", html, true);
+  typing();
   $("modalBody").dataset.key = key;
   REVIEW_OPEN = true;
 }
@@ -3157,7 +3209,9 @@ function showVideoReview(j) {
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button data-rv="done">この内容で続ける</button></div>`;
   const key = "v" + JSON.stringify(items.map((i) => [i.n, i.mode, i.v, i.busy, i.scene]));
   if (REVIEW_OPEN && $("modalBody").dataset.key === key) return;
+  const typing = keepTyping();
   modal("動画の確認", html, true);
+  typing();
   $("modalBody").dataset.key = key;
   REVIEW_OPEN = true;
 }
@@ -3189,7 +3243,7 @@ $("modalClose").onclick = () => {
   if (REVIEW_OPEN) return toast("「この内容で続ける」を押して確認を終えてください。");
   closeModal();
   dropImgPreview();
-  if (IMG_DIRTY) { toast("差し替えた画像をスライドに反映します。"); applyImages(); }   // 反映を押し忘れても、閉じたら反映する
+  if (IMG_DIRTY && PROJ && IMG_DIRTY.dir === PROJ.dir) { toast("差し替えた画像をスライドに反映します。"); applyImages(); }   // 反映を押し忘れても、閉じたら反映する
 };
 
 // ---- 設定 ----
@@ -3238,13 +3292,13 @@ $("btnSettings").onclick = () => {
     document.querySelectorAll("[data-k]").forEach((el) => { (conns[el.dataset.k] ||= {})[el.dataset.f] = el.value; });
     (conns[$("sTextConn").value] ||= {}).model = $("sTextModel").value;
     (conns[$("sImgConn").value] ||= {}).imageModel = $("sImgModel").value;
-    const rootChanged = $("sRoot").value !== ST.root;
-    ST = await api("/api/settings", { textConnection: $("sTextConn").value, imageConnection: $("sImgConn").value,
-                                      connections: conns, root: $("sRoot").value,
+    const newRoot = $("sRoot").value, rootChanged = newRoot !== ST.root;
+    ST = { ...ST, ...await api("/api/settings", { textConnection: $("sTextConn").value, imageConnection: $("sImgConn").value,
+                                      connections: conns,
                                       bgmDir: $("sBgmDir").value, ttsKeyFile: $("sTtsKey").value,
-                                      premiereTemplate: $("sPrTemplate").value.trim() === ST.premiereTemplateDefault ? "" : $("sPrTemplate").value.trim() });
+                                      premiereTemplate: $("sPrTemplate").value.trim() === ST.premiereTemplateDefault ? "" : $("sPrTemplate").value.trim() }) };
     renderConn(); closeModal();
-    if (rootChanged) changeRoot(await api("/api/setRoot", { root: ST.root }));
+    if (rootChanged) changeRoot(await api("/api/setRoot", { root: newRoot }));
   };
 };
 
@@ -3282,10 +3336,10 @@ $("btnTastes").onclick = () => {
   $("tDup").onclick = () => { const k = newKey(); TASTES[k] = { ...TASTES[TSEL], label: TASTES[TSEL].label + "（コピー）" }; TSEL = k; renderTastes(); };
   $("tDel").onclick = () => { if (Object.keys(TASTES).length <= 1) return; if (!confirm("削除しますか？")) return;
     delete TASTES[TSEL]; TSEL = Object.keys(TASTES)[0]; renderTastes(); };
-  $("tSave").onclick = async () => { ST = await api("/api/tastes", { tastes: TASTES }); fillSlideOptions(); toast("保存しました"); };
+  $("tSave").onclick = async () => { ST = { ...ST, ...await api("/api/tastes", { tastes: TASTES }) }; fillSlideOptions(); toast("保存しました"); };
   const tryGen = (redo) => runJob({ kind: "tasteTest", key: TSEL, taste: TASTES[TSEL], scene: $("tScene").value,
       cast: $("tCast").value, aspect: $("tAspect").value, theme: $("selTheme").value, redo }, "画像テイストの試し生成")
-    .then((job) => { if (job) job.onDone = (j) => { if (j.result) $("tSample").innerHTML = `<img class="sample" src="${fileUrl(j.result.file, j.result.v)}">`; }; });
+    .then((job) => { if (job) job.anyProject = true; if (job) job.onDone = (j) => { if (j.result && $("tSample")) $("tSample").innerHTML = `<img class="sample" src="${fileUrl(j.result.file, j.result.v)}">`; }; });
   $("tTry").onclick = () => tryGen(false);
   $("tRedo").onclick = () => tryGen(true);
 };
@@ -3320,9 +3374,17 @@ function putFile(doc, inputId, file) {
 }
 // ツールを開いてファイルを読み込ませる。引き継ぎが前回と同じなら開き直さない（編集中の内容を消さないため）
 // key は「ファイル#版」。同じファイルが作り直されて版だけ変わったときは、直した内容を消さないよう自動では読み直さず、知らせる
+const LOAD_SEQ = { h2v: 0, skit: 0 };   // 読み込みの順番（重なったとき、前の読み込みの続きで新しいツールを書き換えない）
 function loadTool(frame, status, name, key, slot, force, onload) {
   if (!key) { $(status).textContent = "読み込むファイルがありません"; return; }
   if (!force && LOADED[slot] === key) return;
+  if (!force && LOADED[slot] && frameExporting(frame)) {
+    // 書き出し中は、タブの切り替えなどで勝手に読み込み直さない（書き出しが止まり、直した内容も消える）
+    const chk = $(slot === "h2v" ? "h2vCheck" : "skitCheck");     // 下のお知らせにボタンがあれば、ここには出さない（二重にしない）
+    $(status).innerHTML = `<span class="warn">⚠ 書き出し中なので、新しい内容はまだ読み込んでいません。</span>`
+      + (chk && chk.querySelector("[data-toolreload]") ? "" : ` <button class="small" data-toolreload="${slot}">新しい内容を読み込む</button>`);
+    return;
+  }
   if (!force && LOADED[slot] && LOADED[slot].split("#")[0] === key.split("#")[0]) {
     // 下のお知らせに読み込むボタンがもう出ていれば、ここには出さない（二重にしない）
     const chk = $(slot === "h2v" ? "h2vCheck" : "skitCheck");
@@ -3332,15 +3394,16 @@ function loadTool(frame, status, name, key, slot, force, onload) {
   }
   LOADED[slot] = key;
   $(status).textContent = "読み込み中…";
-  const fr = $(frame);
+  const fr = $(frame), my = ++LOAD_SEQ[slot];
+  const live = () => LOAD_SEQ[slot] === my;
   fr.onload = async () => {
     try {      // 見た目だけスタジオに合わせる（並びは変えない）
       const doc = fr.contentDocument, link = doc.createElement("link");
       link.rel = "stylesheet"; link.href = `/static/skin_${slot}.css`;
       doc.head.appendChild(link);
     } catch (e) {}
-    try { await onload(fr.contentWindow, fr.contentDocument); $(status).textContent = ""; if (PROJ) renderToolNotes(); }
-    catch (e) { $(status).textContent = "自動読み込みに失敗：" + e.message; }
+    try { await onload(fr.contentWindow, fr.contentDocument, live); if (!live()) return; $(status).textContent = ""; if (PROJ) renderToolNotes(); }
+    catch (e) { if (live()) $(status).textContent = "自動読み込みに失敗：" + e.message; }
   };
   fr.src = `/tools/${name}/index.html?studio=1`;     // スタジオの中：前回の編集の復元などはしない
 }
@@ -3360,6 +3423,7 @@ async function uploadFile(blob, dest, onProgress) {
 }
 // 書き出した MP4 を 動画素材\ に保存する
 async function saveMaterial(blob, name, status) {
+  const dir = PROJ.dir;
   const dest = `${PROJ.dir}\\動画素材\\${name.replace(/[\\/:*?"<>|]/g, "_")}`;
   $(status).textContent = "書き出した動画を「動画素材」に保存中…";
   try {
@@ -3367,8 +3431,9 @@ async function saveMaterial(blob, name, status) {
     $(status).textContent = res && res.note ? `⚠ ${res.note}（6 仕上げで使えます）`
       : `「動画素材\\${baseName(dest)}」に保存しました（6 仕上げで使えます）`;
     if (res && res.note) toast(res.note);
-    PROJ = await api(`/api/project?dir=${encodeURIComponent(PROJ.dir)}`);
-    fixCarry(); renderProject();
+    // 送っている間に、ホームに戻った・別の動画を開いたなら、そちらの画面は変えない
+    const p = await api(`/api/project?dir=${encodeURIComponent(dir)}`);
+    if (PROJ && PROJ.dir === dir) { PROJ = p; fixCarry(); renderProject(); }
   } catch (e) {
     $(status).textContent = "動画素材への保存に失敗：" + e.message + "（ツールのダウンロードで保存してください）";
   }
@@ -3431,13 +3496,14 @@ function h2vKey() {
 const skitKey = (d) => (d ? `${d.timing}#${d.audioMtime || ""}` : "");
 function loadH2V(force) {
   const sd = slideOf(CARRY.slideDir), tl = CARRY.timeline;
-  loadTool("frH2V", "h2vStatus", "html2video", h2vKey(), "h2v", force, async (win, doc) => {
+  loadTool("frH2V", "h2vStatus", "html2video", h2vKey(), "h2v", force, async (win, doc, live) => {
     const hide = doc.createElement("style");
     hide.textContent = "body > header, #fileInput, #fileInput + .hint { display: none !important; }";
     doc.head.appendChild(hide);
     const h2 = doc.querySelector("main .panel h2");
     if (h2 && /HTMLファイルを選ぶ/.test(h2.textContent)) h2.textContent = $("h2vPickS").hidden ? "① プレビューで編集" : "① プレビューで編集（スライドは上の欄で選びます）";
     const f = await fetchFile(sd.html, "text/html");
+    if (!live()) return;                // 待つ間に、別のスライドの読み込みが始まった
     if (typeof win.setupFromHtml !== "function") throw new Error("html2video の読み込み口が見つかりません");
     await win.setupFromHtml(await f.text(), f.name);
     // 切り替えの既定：プッシュ・← 左へ・1秒（html2video は前回の設定を自動で戻すので、毎回ここで揃える）
@@ -3445,19 +3511,22 @@ function loadH2V(force) {
       const el = doc.getElementById(id);
       if (el) { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
     }
-    if (tl) putFile(doc, "timelineInput", await fetchFile(tl, "application/json"));
+    const tlFile = tl ? await fetchFile(tl, "application/json") : null;
+    if (!live()) return;
+    if (tlFile) putFile(doc, "timelineInput", tlFile);
     hookH2VExport(win, doc, sd);
   });
 }
 function loadSkit(force) {
   const d = dialoguesFor(CARRY.timeline).find((x) => x.timing === CARRY.dialogue);
-  loadTool("frSkit", "skitStatus", "skitscope", skitKey(d), "skit", force, async (win, doc) => {
+  loadTool("frSkit", "skitStatus", "skitscope", skitKey(d), "skit", force, async (win, doc, live) => {
     // スタジオの中では SkitScope の見出し（ロゴ・新規／開く／保存）は要らないので隠す。
     // 読み込みのボタン（見出しの中にある）は、隠れていても下で押せる
     const hide = doc.createElement("style");
     hide.textContent = "body > header { display: none !important; }";
     doc.head.appendChild(hide);
     const [audio, timing] = await Promise.all([fetchFile(d.audio, "audio/mpeg"), fetchFile(d.timing, "application/json")]);
+    if (!live()) return;                // 待つ間に、別の場面の読み込みが始まった
     putFile(doc, "audioFile", audio);
     putFile(doc, "timingFile", timing);
     doc.getElementById("loadProjectBtn").click();
@@ -3465,16 +3534,18 @@ function loadSkit(force) {
   });
 }
 async function reloadTool(slot) {
-  const h2v = slot === "h2v";
+  const h2v = slot === "h2v", busy = frameExporting(h2v ? "frH2V" : "frSkit");
   if (!await ask({ title: h2v ? "スライドと音声を読み込み直します" : "対話の場面を読み込み直します", ok: "読み込み直す",
-                   note: h2v ? "html2video を開き直します。html2video で直した内容は、開き直したあとに出る「続きから直す」で戻せます。"
-                             : "SkitScope を開き直します。SkitScope で編集中の内容は消えます。" })) return;
+                   note: (busy ? "いま書き出し中です。読み込み直すと、書き出しは止まります。\n" : "")
+                       + (h2v ? "html2video を開き直します。html2video で直した内容は、開き直したあとに出る「続きから直す」で戻せます。"
+                              : "SkitScope を開き直します。SkitScope で編集中の内容は消えます。") })) return;
   if (h2v) loadH2V(true); else loadSkit(true);
 }
 $("btnH2V").onclick = () => { $("btnH2V").closest(".menu").classList.remove("open"); reloadTool("h2v"); };
 $("btnSkit").onclick = () => { $("btnSkit").closest(".menu").classList.remove("open"); reloadTool("skit"); };
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-toolreload]"); if (b) reloadTool(b.dataset.toolreload); });
 function resetTools() {
+  LOAD_SEQ.h2v++; LOAD_SEQ.skit++;      // 読み込みの途中のものは、続きをしない
   for (const f of ["frH2V", "frSkit"]) { $(f).onload = null; $(f).src = "about:blank"; }
   LOADED.h2v = LOADED.skit = "";
   $("h2vStatus").textContent = $("skitStatus").textContent = "";

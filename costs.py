@@ -144,7 +144,10 @@ def summary(project=None):
             byp[r.get("project") or "（スタジオ外）"] += r["usd"]
     res["byProject"] = sorted(([k, round(v, 4)] for k, v in byp.items()), key=lambda x: -x[1])
     if project is not None:
-        mine = [r for r in rows if r.get("project") == str(project)]
+        # 動画フォルダの見分け方は、一覧（studio.overview）と同じ：大文字・小文字やパスの書き方の違いを同じと見る
+        norm = lambda x: str(Path(x).resolve()).lower()
+        want = norm(project)
+        mine = [r for r in rows if r.get("project") and norm(r["project"]) == want]
         kinds = defaultdict(float)
         jobs = {}
         for r in mine:

@@ -193,15 +193,13 @@ class App:
 
     def on_theme_change(self, _e=None):
         name = next(k for k, v in self.themes.items() if v == self.theme_var.get())
-        data = llm.load_settings()
-        data["theme"] = name
-        llm.save_settings(data)
+        llm.update_settings(lambda data: data.__setitem__("theme", name))
 
     def _theme(self):
         return next((k for k, v in self.themes.items() if v == self.theme_var.get()), None)
 
     def _save_opts(self):
-        data = llm.load_settings()
+        data = {}
         data["make_slides"] = bool(self.slides_var.get())
         if hasattr(self, "telop_var"):
             data["telop_safe"] = bool(self.telop_var.get())
@@ -212,7 +210,7 @@ class App:
             except (tk.TclError, ValueError):
                 pass
             data["review_images"] = bool(self.review_var.get())
-        llm.save_settings(data)
+        llm.update_settings(lambda st: st.update(data))
 
     def open_taste_editor(self):
         import taste_editor

@@ -17,6 +17,7 @@ APIキーはキーを1行書いたテキストファイルから読む（ファ�
 
 import json
 import os
+import threading
 
 import costs
 import re
@@ -108,17 +109,55 @@ class LLMError(Exception):
 
 # ---- 設定 -------------------------------------------------------------------
 
-def load_settings():
-    if SETTINGS.exists():
+# settings.json は、メンバーの合言葉・見るフォルダ・接続先などをまとめて持つ。何か所からも書くので、
+# 書くときは必ず update_settings(関数) を使う（ロックの中で 読む→直す→書く。別名に書いてから置き換える）。
+# 読み損ねた（書いている途中・壊れている）ときに {} として上書きすると全部消えるので、書く側は読めなければ止める。
+_SETTINGS_LOCK = threading.RLock()
+
+
+def _read_settings(strict):
+    for i in range(5):
+        if not SETTINGS.exists():
+            return {}
         try:
             return json.loads(SETTINGS.read_text(encoding="utf-8"))
         except (ValueError, OSError):
-            pass
+            if i < 4:
+                time.sleep(0.05)          # ほかのプログラムが置き換えている途中かもしれない
+    if strict:
+        raise LLMError("settings.json を読めませんでした（壊れているかもしれません）。消さないよう、保存をやめました。")
     return {}
 
 
+def load_settings():
+    return _read_settings(False)
+
+
+def _write_settings(data):
+    tmp = SETTINGS.with_name(SETTINGS.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    for i in range(20):
+        try:
+            os.replace(tmp, SETTINGS)
+            return
+        except PermissionError:           # Windows：ほかのプログラムが読んでいる間は置き換えられない
+            time.sleep(0.05)
+    os.replace(tmp, SETTINGS)
+
+
+def update_settings(fn):
+    """settings.json を安全に直す。fn(data) が data を直す（戻り値はそのまま返す）。"""
+    with _SETTINGS_LOCK:
+        data = _read_settings(True)
+        out = fn(data)
+        _write_settings(data)
+        return out
+
+
 def save_settings(data):
-    SETTINGS.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    """丸ごと置き換える（古い呼び方。新しく書くところは update_settings を使う）。"""
+    with _SETTINGS_LOCK:
+        _write_settings(data)
 
 
 # ---- 中継役（API 管理ツール・Cloudflare Worker） ----
@@ -155,9 +194,7 @@ def _conn_settings(name):
 
 
 def update_connection(name, **values):
-    data = load_settings()
-    data.setdefault("connections", {}).setdefault(name, {}).update(values)
-    save_settings(data)
+    update_settings(lambda data: data.setdefault("connections", {}).setdefault(name, {}).update(values))
 
 
 # 既定の接続先：テキストは OpenAI gpt-6-luna（スライド1本 約$0.003。Gemini の無料枠は1日2本程度で量産に向かない）、
@@ -173,9 +210,7 @@ def current_connection_name(role="text"):
 
 
 def set_current_connection(name, role="text"):
-    data = load_settings()
-    data[f"{role}_connection"] = name
-    save_settings(data)
+    update_settings(lambda data: data.__setitem__(f"{role}_connection", name))
 
 
 def key_env(name):

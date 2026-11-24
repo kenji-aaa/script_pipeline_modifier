@@ -204,6 +204,8 @@
     el.hidden = true;
     document.body.style.overflow = "";
     TE.dirty = false;
+    TE.drag = null;
+    clearTimeout(TE.listTimer);
   }
   function pickItem(i) {
     const it = TE.data.items[i];
@@ -478,7 +480,11 @@
     if (act === "b=" && t <= en.a + STEP) return toast("「消える」は「出る」より後にしてください。");
     if (act === "del") {
       ask({ title: `${i + 1}行目を消しますか？`, note: `「${en.t.replace(/\n/g, " ")}」\n消したあとでも「元に戻す」（Ctrl+Z）で戻せます。`, ok: "消す", safeDefault: true })
-        .then((ok) => { if (!ok) return; pushUndo(); TE.entries.splice(i, 1); TE.sel = -1; setDirty(true); renderList(); renderCap(); });
+        .then((ok) => {
+          const k = TE.entries.indexOf(en);          // 確認を待つ間に一覧が入れ替わっていたら、消さない
+          if (!ok || k < 0) return;
+          pushUndo(); TE.entries.splice(k, 1); TE.sel = -1; setDirty(true); renderList(); renderCap();
+        });
       return;
       pushUndo();
       TE.entries.splice(i, 1);
@@ -501,7 +507,9 @@
   q("teList").addEventListener("input", (e) => {
     if (!e.target.matches("textarea[data-text]")) return;
     const i = Number(e.target.closest(".te-row").dataset.i);
+    const before = JSON.stringify(TE.entries);
     TE.entries[i].t = e.target.value.replace(/\r/g, "");
+    pushUndoState(before, "text:" + i);
     setDirty(true);
     refreshRow(i);
     renderCap();
@@ -668,8 +676,22 @@
   }
 
   // 元に戻す
-  function pushUndo() {
+  // group：続けた操作を1回ぶんにまとめる印（同じ行の文字の入力・同じブロックのキー移動・同じ見た目のスライダー）。
+  // 印が変わった・1.5秒あいた・ほかの操作をはさんだら、新しく記録する
+  let undoGroup = "", undoAt = 0;
+  function pushUndo(group) {
+    const now = Date.now();
+    if (group && group === undoGroup && now - undoAt < 1500) { undoAt = now; return; }
+    undoGroup = group || ""; undoAt = now;
     TE.undo.push(JSON.stringify(TE.entries));
+    if (TE.undo.length > 100) TE.undo.shift();
+    updateUndo();
+  }
+  function pushUndoState(before, group) {
+    const now = Date.now();
+    if (group === undoGroup && now - undoAt < 1500) { undoAt = now; return; }
+    undoGroup = group; undoAt = now;
+    TE.undo.push(before);
     if (TE.undo.length > 100) TE.undo.shift();
     updateUndo();
   }
@@ -678,6 +700,8 @@
     if (!TE.undo.length) return;
     const onClip = document.activeElement && document.activeElement.closest && document.activeElement.closest(".te-clip");
     TE.entries = JSON.parse(TE.undo.pop());
+    undoGroup = "";                                // 戻したあとの操作は、新しい1回として記録する
+    TE.drag = null;                                // ドラッグの途中で戻したら、そのドラッグはやめる（戻した中身を動かさない）
     if (TE.sel >= TE.entries.length) TE.sel = -1;
     updateUndo();
     setDirty(true);
@@ -783,7 +807,6 @@
   // キーボードで動かす（マウスでドラッグできない人のため。ボタンは増やさない）
   //   ←→：まるごと 0.1 秒ずらす（Alt を押しながらだと 0.01 秒）　Shift+←→：出る時間　Ctrl+←→：消える時間
   //   ↑↓：前・次のテロップへ　Enter・スペース：その行を再生
-  let keyUndoAt = 0;
   q("teTlClips").addEventListener("keydown", (ev) => {
     const clip = ev.target.closest(".te-clip");
     if (!clip) return;
@@ -807,10 +830,8 @@
     else { const len = e.b - e.a; na = Math.min(Math.max(e.a + d, lo), hi - len); nb = na + len; }
     na = Math.round(na * 100) / 100; nb = Math.round(nb * 100) / 100;
     if (na === a0 && nb === b0) { q("teTlInfo").textContent = `${i + 1}行目は、となりのテロップ（または動画の端）に当たっていて、これ以上動かせません`; return; }
-    // 続けて押している間は、元に戻すを1回ぶんにまとめる
-    const nowT = Date.now();
-    if (nowT - keyUndoAt > 1500) pushUndo();
-    keyUndoAt = nowT;
+    // 続けて押している間は、元に戻すを1回ぶんにまとめる（同じブロック・同じ動かし方のとき）
+    pushUndo(`key:${i}:${mode}`);
     const en = TE.entries[i];
     en.a = na; en.b = nb;
     setDirty(true);
@@ -904,7 +925,7 @@
   function setStyle(k, v) {
     if (!blockMode()) { TE.style[k] = v; saveStyleSoon(); return; }
     const e = TE.entries[TE.sel];
-    pushUndo();
+    pushUndo(`style:${TE.sel}:${k}`);              // スライダーを動かしている間は1回ぶん
     const s = { ...(e.s || {}), [k]: v };
     Object.keys(s).forEach((x) => { if (s[x] === TE.style[x]) delete s[x]; });
     if (Object.keys(s).length) e.s = s; else delete e.s;
@@ -1077,7 +1098,7 @@
     if (mix.rebuild && typeof mix.body === "string") return toast(mix.body);
     video.pause();
     closeViewer();
-    const name = TE.item.name;
+    const name = TE.item.name, dir = PROJ.dir;
     let job = null;
     if (mix.rebuild) {
       const why = changed.length ? `動画を組み立てたあとに、素材（${changed.join("・")}）が変わりました。`
@@ -1113,7 +1134,7 @@
         hideBusy();
         q("teBurn").disabled = false;
         const ok = /✅ テロップ入り MP4/.test($("log").textContent);
-        await refresh(name, ok);
+        await refresh(name, ok, dir);
         q("teJob").textContent = ok ? `書き出しました：${name}_テロップ入り.mp4（完成フォルダ）` : "書き出せませんでした。下の記録を見てください";
         if (ok && !el.hidden) openViewer(true);
       }
@@ -1137,14 +1158,18 @@
   }
 
   // 書き出した後：ファイルの情報を読み直す（動画を組み立て直したときは再生する動画も新しくする）
-  async function refresh(name, ok) {
+  async function refresh(name, ok, dir) {
+    dir = dir || (PROJ && PROJ.dir);
+    if (!dir || !PROJ || PROJ.dir !== dir) return;   // 書き出しの間に、ホームに戻った・別の動画を開いた
     let d;
-    try { d = await api(`/api/telop?dir=${encodeURIComponent(PROJ.dir)}`); } catch (e) { return; }
+    try { d = await api(`/api/telop?dir=${encodeURIComponent(dir)}`); } catch (e) { return; }
+    if (!PROJ || PROJ.dir !== dir) return;
     const i = d.items.findIndex((x) => x.name === name);
     if (i < 0) return;
     const it = d.items[i];
     TE.data.items = d.items;
     if (ok) TE.bgmTouched = false;        // 書き出せなかったときは、変えた BGM を覚えたまま（次の書き出しで組み立て直す）
+    if (el.hidden) return;                // 画面を閉じた：一覧の記録だけ新しくする（閉じた画面に動画・音を読み込み直さない）
     if (TE.item && TE.item.name !== name) {
       // 書き出している間に、別のファイルに切り替えた：そちらの直しはそのまま。一覧の番号だけ合わせる
       const cur = d.items.findIndex((x) => x.name === TE.item.name);
@@ -1408,11 +1433,15 @@
   });
   q("teClose").onclick = () => closeEditor();
   q("teFile").onchange = async () => {
+    // 選んだファイルは名前で覚える（確認を待つ間に、書き出しの終わりで一覧が読み直されても取り違えない）
+    const want = (TE.data.items[Number(q("teFile").value)] || {}).name;
+    const indexOf = (name) => TE.data.items.findIndex((x) => x.name === name);
     if (TE.dirty && !await askDiscard("切り替える")) {
-      q("teFile").value = String(TE.data.items.indexOf(TE.item));
+      q("teFile").value = String(indexOf(TE.item && TE.item.name));
       return;
     }
-    pickItem(Number(q("teFile").value));
+    const i = indexOf(want);
+    if (i >= 0) pickItem(i);
   };
   addEventListener("beforeunload", (e) => { if (!el.hidden && TE.dirty) { e.preventDefault(); e.returnValue = ""; } });
   // 字幕を調整する：調整に使うテロップなしの動画が無い・素材が変わって古いときは、先にそれだけ組み立てる

@@ -205,7 +205,7 @@ def needs_sar_fix(path):
 def fix_sar(src, dst):
     """ピクセル比の書き方を標準（1:1）に差し替えたコピーを作る（映像・音声は作り直さない）。"""
     dst = Path(dst)
-    tmp = dst.with_name(dst.stem + ".part.mp4")
+    tmp = dst.with_name("." + dst.stem + ".part.mp4")     # 隠しファイル名：一覧・担当の「変わった」に数えない
     r = subprocess.run([_tool("ffmpeg"), "-y", "-v", "error", "-i", str(src), "-map", "0", "-c", "copy",
                         "-bsf:v", "h264_metadata=sample_aspect_ratio=1/1", "-movflags", "+faststart", str(tmp)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -440,10 +440,9 @@ def telop_style():
 def save_telop_style(style):
     sys.path.insert(0, str(BASE))
     import llm
-    data = llm.load_settings()
-    data["telop_style"] = clean_style(style)
-    llm.save_settings(data)
-    return data["telop_style"]
+    st = clean_style(style)
+    llm.update_settings(lambda data: data.__setitem__("telop_style", st))
+    return st
 
 
 # この動画だけの見た目（字幕調整の画面で「この動画だけ」を選んだとき）。完成フォルダに置き、あれば全体の設定より優先する
@@ -761,8 +760,15 @@ def pingpong(src, dst):
         return Path(dst)
     _run([_tool("ffmpeg"), "-y", "-v", "error", "-i", str(src), "-filter_complex",
           "[0:v]split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1:a=0,format=yuv420p[v]", "-map", "[v]", "-an",
-          "-c:v", "libx264", "-preset", "fast", "-crf", "16", str(dst)], "動画の往復再生づくり")
+          "-c:v", "libx264", "-preset", "fast", "-crf", "16", str(tmp := _part(dst))], "動画の往復再生づくり")
+    os.replace(tmp, dst)           # 書き終わってから置き換える（途中で止まった書きかけを、次に「できた」と使わない）
     return Path(dst)
+
+
+def _part(dst):
+    """書きかけの名前（隠しファイル・同じ拡張子。ffmpeg は拡張子で形式を決める）。"""
+    dst = Path(dst)
+    return dst.with_name("." + dst.stem + ".part" + dst.suffix)
 
 
 def _round_mask(w, h, r, dst):
