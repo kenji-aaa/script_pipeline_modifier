@@ -523,21 +523,24 @@ BOUNCE_CSS = """
 .bounce .page.active .em{animation:bnMark .6s ease-out calc(var(--delay,0s) + .55s) 1 forwards}
 @keyframes bnMark{to{background-size:100% 100%}}
 
-/* ---- 動き ---- */
-.bounce .page.active [data-anim="slide-up"]{animation-name:bnUp;animation-duration:.75s;animation-timing-function:ease-out}
-.bounce .page.active [data-anim="slide-left"]{animation-name:bnLeft;animation-duration:.75s;animation-timing-function:ease-out}
-.bounce .page.active [data-anim="slide-right"]{animation-name:bnRight;animation-duration:.75s;animation-timing-function:ease-out}
-.bounce .page.active [data-anim="scale-in"],.bounce .page.active [data-anim="emphasize"]{animation-name:bnPop;animation-duration:.7s;animation-timing-function:ease-out}
-.bounce .page.active [data-anim="fade-in"]{animation-name:bnPop;animation-duration:.6s;animation-timing-function:ease-out}
-.bounce .page.active .kicker[data-anim],.bounce .page.active .chapter-label[data-anim]{animation-name:bnStamp;animation-duration:.55s}
-@keyframes bnUp{0%{opacity:0;transform:translateY(70px) scale(.85)}55%{opacity:1;transform:translateY(-12px) scale(1.03)}78%{transform:translateY(4px) scale(.99)}100%{opacity:1;transform:none}}
-@keyframes bnLeft{0%{opacity:0;transform:translateX(-140px) rotate(-6deg)}60%{opacity:1;transform:translateX(14px) rotate(2deg)}82%{transform:translateX(-4px)}100%{opacity:1;transform:none}}
-@keyframes bnRight{0%{opacity:0;transform:translateX(140px) rotate(6deg)}60%{opacity:1;transform:translateX(-14px) rotate(-2deg)}82%{transform:translateX(4px)}100%{opacity:1;transform:none}}
-@keyframes bnPop{0%{opacity:0;transform:scale(.4)}55%{opacity:1;transform:scale(1.12)}78%{transform:scale(.96)}100%{opacity:1;transform:none}}
-@keyframes bnStamp{0%{opacity:0;transform:scale(1.9)}60%{opacity:1;transform:scale(.9)}100%{opacity:1;transform:none}}
-/* アイコン：カードが出たあと、1回だけ ぴょこっと揺れる */
-.bounce .page.active .card .icon,.bounce .page.active .speaker .icon{animation:bnWiggle .7s ease-in-out calc(var(--delay,0s) + .6s) 1 both}
-@keyframes bnWiggle{0%,100%{transform:none}20%{transform:rotate(-14deg) scale(1.12)}40%{transform:rotate(10deg) scale(1.12)}60%{transform:rotate(-6deg)}80%{transform:rotate(3deg)}}
+/* ---- 動き（2026-11-24 おさえめに：「ちょっと酔う」） ----
+   酔いにくくするため：動く幅は小さく（24px まで）、回さない、伸び縮みさせない、行きすぎて戻るのは小さく1回だけ。
+   大きな文字（題名）は動かさず、ふわっと出るだけ */
+.bounce .page.active [data-anim="slide-up"]{animation-name:bnUp;animation-duration:.6s;animation-timing-function:ease-out}
+.bounce .page.active [data-anim="slide-left"]{animation-name:bnLeft;animation-duration:.6s;animation-timing-function:ease-out}
+.bounce .page.active [data-anim="slide-right"]{animation-name:bnRight;animation-duration:.6s;animation-timing-function:ease-out}
+.bounce .page.active [data-anim="scale-in"],.bounce .page.active [data-anim="emphasize"]{animation-name:bnPop;animation-duration:.55s;animation-timing-function:ease-out}
+.bounce .page.active [data-anim="fade-in"]{animation-name:bnPop;animation-duration:.5s;animation-timing-function:ease-out}
+.bounce .page.active .slide-title[data-anim],.bounce .page.active h1[data-anim],.bounce .page.active h2[data-anim]{animation-name:fade;animation-duration:.5s;animation-timing-function:ease-out}
+.bounce .page.active .kicker[data-anim],.bounce .page.active .chapter-label[data-anim]{animation-name:bnStamp;animation-duration:.45s;animation-timing-function:ease-out}
+@keyframes bnUp{0%{opacity:0;transform:translateY(24px)}65%{opacity:1;transform:translateY(-3px)}100%{opacity:1;transform:none}}
+@keyframes bnLeft{0%{opacity:0;transform:translateX(-24px)}65%{opacity:1;transform:translateX(3px)}100%{opacity:1;transform:none}}
+@keyframes bnRight{0%{opacity:0;transform:translateX(24px)}65%{opacity:1;transform:translateX(-3px)}100%{opacity:1;transform:none}}
+@keyframes bnPop{0%{opacity:0;transform:scale(.92)}65%{opacity:1;transform:scale(1.02)}100%{opacity:1;transform:none}}
+@keyframes bnStamp{0%{opacity:0;transform:scale(1.12)}100%{opacity:1;transform:none}}
+/* アイコン：カードが出たあと、1回だけ 小さく ぴょこっと跳ねる（回さない） */
+.bounce .page.active .card .icon,.bounce .page.active .speaker .icon{animation:bnHop .5s ease-out calc(var(--delay,0s) + .5s) 1 both}
+@keyframes bnHop{0%,100%{transform:none}40%{transform:translateY(-6px)}}
 /* ---- もっと派手に（2026-11-20）：上の決まりを上書きする ---- */
 /* 地：右上から光の筋（サンバースト）と、すみのキラキラ。紙吹雪の点は入れない（にぎやかすぎるので） */
 .bounce .page{background-image:SPARK_Y,SPARK_P,SPARK_B,SPARK_Y,
@@ -574,18 +577,6 @@ BOUNCE_CSS = """
 /* 章の番号：大きな丸に、色の太い輪 */
 .bounce .chapter-no{box-shadow:0 0 0 10px #ffd84d,0 0 0 18px #fff,0 14px 0 18px rgba(0,0,0,.08)}
 
-/* ---- 動き：もっと大きく弾む ---- */
-.bounce .page.active [data-anim="slide-up"]{animation-name:bnDrop;animation-duration:.85s}
-.bounce .page.active .slide-title[data-anim],.bounce .page.active h1[data-anim],.bounce .page.active h2[data-anim]{animation-name:bnJelly;animation-duration:.9s}
-.bounce .page.active [data-anim="scale-in"],.bounce .page.active [data-anim="emphasize"]{animation-name:bnSpinPop;animation-duration:.85s}
-@keyframes bnDrop{0%{opacity:0;transform:translateY(-140px) rotate(-7deg) scale(.8)}45%{opacity:1;transform:translateY(16px) rotate(2deg) scale(1.04,.96)}
-  65%{transform:translateY(-10px) rotate(-1deg) scale(.98,1.02)}82%{transform:translateY(4px)}100%{opacity:1;transform:none}}
-@keyframes bnJelly{0%{opacity:0;transform:scale(.3,.3)}40%{opacity:1;transform:scale(1.15,.85)}60%{transform:scale(.92,1.08)}78%{transform:scale(1.04,.97)}100%{opacity:1;transform:none}}
-@keyframes bnSpinPop{0%{opacity:0;transform:scale(.2) rotate(-200deg)}60%{opacity:1;transform:scale(1.15) rotate(8deg)}80%{transform:scale(.95) rotate(-3deg)}100%{opacity:1;transform:none}}
-/* アイコン：カードが出たあと、ぴょんと跳ねてから揺れる */
-.bounce .page.active .card .icon,.bounce .page.active .speaker .icon{animation:bnHop .9s ease-out calc(var(--delay,0s) + .6s) 1 both}
-@keyframes bnHop{0%,100%{transform:none}25%{transform:translateY(-22px) scale(1.15) rotate(-10deg)}45%{transform:translateY(0) scale(1.05,.92)}
-  60%{transform:rotate(12deg)}75%{transform:rotate(-7deg)}90%{transform:rotate(3deg)}}
 /* 動きを減らす設定：弾まず、ふわっと出るだけ。揺れ・蛍光ペンの動きはしない（はじめから引いてある） */
 @media (prefers-reduced-motion:reduce){
   .bounce .page.active [data-anim]{animation-name:fade!important;animation-duration:.3s!important}
