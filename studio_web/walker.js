@@ -1,5 +1,5 @@
 /* 工程の下の小道を、ドット絵の勇者（旅人）が歩いて進む（ポップの見た目のときだけ）。
-   旅人は、押したタブ（いま開いている工程）の下まで歩いていく。「次にやること」の工程の下には「！」の目印を立てる。
+   旅人は、押したタブ（いま開いている工程）の下まで歩いていく。「次にやること」の工程の下には旗を立てる。
    納品・完成したら目印は消え、ゴールの旗の色が付く。
    飾りなので、読み上げソフトには読ませない（aria-hidden）・クリックの邪魔をしない（pointer-events:none）。
    動きを減らす設定（prefers-reduced-motion）のときは、歩かずにその場へ移る。 */
@@ -61,7 +61,7 @@
   const road = document.createElement("div");
   road.className = "walk-road";
   road.setAttribute("aria-hidden", "true");
-  road.innerHTML = `<span class="walk-goal">🚩</span><span class="walk-next" hidden>!</span><span class="walker">${SPRITE}</span>`;
+  road.innerHTML = `<span class="walk-goal">🚩</span><span class="walk-next" hidden>🚩</span><span class="walker">${SPRITE}</span>`;
   tabs.insertAdjacentElement("afterend", road);
   const walker = road.querySelector(".walker"), next = road.querySelector(".walk-next");
   // tab：旅人が立つ工程（押したタブ）　next：次にやることの工程（目印）　done：納品・完成した
@@ -109,7 +109,7 @@
     clearTimeout(W.mt);
     W.mt = setTimeout(() => walker.classList.remove("march"), 4000);
   }
-  // 「次にやること」の目印：その工程のアイコンの右下に立てる（旅人と重ならないよう少し右へ）
+  // 「次にやること」の旗：その工程のアイコンの右下に立てる（旅人と重ならないよう少し右へ）
   function placeNext() {
     const c = W.done ? null : centerOf(W.next);
     next.hidden = c == null;
