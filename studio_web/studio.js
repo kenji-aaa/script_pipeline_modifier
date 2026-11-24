@@ -188,6 +188,7 @@ function renderServer() {
     (IS_ADMIN() ? `<button class="ghost small" id="btnMembers">メンバー</button>` : "");
   if ($("btnMembers")) $("btnMembers").onclick = openMembers;
   $("btnPickRoot").hidden = $("btnPickRoot2").hidden = !CAN_PICK();
+  document.querySelector(".hide-skip").hidden = !IS_ADMIN();      // 対応不要を隠すの欄は管理者だけ
   $("rootSel").disabled = !CAN_PICK();
   if (ST.remote) $("btnOpenFolder").textContent = "ファイル一覧";
 }
@@ -328,11 +329,17 @@ for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"]
 let TREE_OPEN = new Set();
 try { TREE_OPEN = new Set(JSON.parse(localStorage.getItem("studio.treeOpen") || "[]")); } catch (e) {}
 const saveTree = () => { try { localStorage.setItem("studio.treeOpen", JSON.stringify([...TREE_OPEN])); } catch (e) {} };
-// 対応不要を隠す：設定は親（本番版）の画面だけで変える。モディファイア版はチェック欄を出さず、
-// 親が同じ場所（同じアドレス）で覚えた値（localStorage studio.hideSkip）を読むだけ
+// 対応不要を隠す：チェック欄は管理者（対応不要の印を付ける人）だけに出す（入り・切りはこのブラウザーに覚える）。
+// メンバーには欄を出さず、対応不要の動画はいつも隠す（作らなくてよい動画を一覧に出さない）
 let HIDE_SKIP = false;
 try { HIDE_SKIP = localStorage.getItem("studio.hideSkip") === "1"; } catch (e) {}
 $("chkHideSkip").checked = HIDE_SKIP;
+$("chkHideSkip").onchange = async () => {
+  HIDE_SKIP = $("chkHideSkip").checked;
+  try { localStorage.setItem("studio.hideSkip", HIDE_SKIP ? "1" : "0"); } catch (e) {}
+  if (CUR_DIR) await browse(CUR_DIR.dir);
+};
+const hideSkip = () => HIDE_SKIP || !IS_ADMIN();
 let SKIP_HIDDEN = 0;
 // まとめて選ぶ（管理者）：チェックを入れたものを、まとめて対応不要にする／外す
 let BULK = false;
@@ -385,7 +392,7 @@ function progBar(d) {
   return `<span class="prog" title="進み具合 ${n}/${s.length}：${s.map(([k, ok]) => `${k}${ok ? "✓" : "—"}`).join("　")}"><i style="width:${n / s.length * 100}%"></i></span>`;
 }
 function treeRows(dirs, depth) {
-  if (HIDE_SKIP) { SKIP_HIDDEN += dirs.filter((d) => d.skip).length; dirs = dirs.filter((d) => !d.skip); }
+  if (hideSkip()) { SKIP_HIDDEN += dirs.filter((d) => d.skip).length; dirs = dirs.filter((d) => !d.skip); }
   return dirs.map((d) => {
     const fold = !d.isVideo && d.hasChildren;
     if (d.skip) return `<li class="skip ${d.isVideo ? "video" : ""} ${PROJ && PROJ.dir === d.path ? "sel" : ""}" data-path="${esc(d.path)}"
@@ -413,7 +420,7 @@ async function browse(dir) {
     const li = $("folders").children[i];
     if (li.dataset.fold === "true" && TREE_OPEN.has(li.dataset.path)) await expand(li, true);
   }
-  $("skipCount").textContent = HIDE_SKIP && SKIP_HIDDEN ? `（${SKIP_HIDDEN}件を隠しています）` : "";
+  $("skipCount").textContent = hideSkip() && SKIP_HIDDEN ? `（${SKIP_HIDDEN}件を隠しています）` : "";
 }
 async function expand(li, quiet) {
   if (li.dataset.loading) return;          // 読み込み中にもう一度押しても、中身を2回並べない

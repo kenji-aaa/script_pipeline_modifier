@@ -42,8 +42,8 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <button class="ghost small" id="btnPickRoot" title="Windows のフォルダ選択で選ぶ">フォルダを選ぶ…</button>
     </div>
     <div class="side-tools">
-      <!-- 対応不要を隠す：設定は親（本番版）の画面だけで変える。モディファイア版には出さない（親で選んだ値を読むだけ） -->
-      <label class="hide-skip" hidden><input type="checkbox" id="chkHideSkip" tabindex="-1"> 対応不要を隠す <span id="skipCount"></span></label>
+      <!-- 対応不要を隠す：管理者だけに出す（メンバーには出さず、いつも隠す。renderServer で出し分け） -->
+      <label class="hide-skip"><input type="checkbox" id="chkHideSkip"> 対応不要を隠す <span id="skipCount"></span></label>
       <button class="ghost small" id="btnBulk" hidden title="チェックを入れたものをまとめて対応不要にする（管理者）">まとめて選ぶ</button>
     </div>
     <div class="bulk-bar" id="bulkBar" hidden>

@@ -177,6 +177,7 @@ making ──担当になる──▶ editing ──納品──▶ review ─�
 
 ### 8-3. 左の一覧　`CUR_DIR` / `TREE_OPEN` / `BULK` / `BULK_SEL` / `HIDE_SKIP`
 
+- 対応不要を隠す（`HIDE_SKIP`・localStorage `studio.hideSkip`）：チェック欄は管理者だけ（`renderServer`）。メンバーには出さず、いつも隠す（`hideSkip()`）
 - フォルダを開く（`expand`）は、読み込み中にもう一度押しても中身を2回並べない（`data-loading`）
 - まとめて選ぶ（`BULK_SEL`）は、別のフォルダへ移ったら外す（見えない行に、まとめての操作をしない）
 - 合言葉なしで開いたときは、`init` が画面の中身を差し替える。そのあとに動く処理は、無い要素をつかまない（`?.`）
