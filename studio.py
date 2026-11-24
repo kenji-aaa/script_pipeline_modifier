@@ -13,6 +13,7 @@
 - 外部からは接続できない（127.0.0.1 のみ）。API とファイルの配信には起動ごとのトークンが必要
 """
 
+import glob
 import hashlib
 import json
 from speaker_role import split_speaker
@@ -71,6 +72,11 @@ UPLOAD_EXTS = {".prproj", ".mp4", ".docx", ".txt", ".md", ".mp3", ".wav", ".m4a"
 MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "reviewImages", "imageLayout", "titleCredit",
                    "videoModel", "videoResolution", "videoEnd"}    # メンバーが変えてよい設定（キー・場所は不可）
 ROLES = {"admin": "管理者（確認・承認）", "member": "メンバー"}
+# 頼みごとの中で、値がファイル・フォルダのパスになるキー（値は相対パスでも場所を確かめる。Handler._bad_paths）
+PATH_KEYS = {"dir", "path", "input", "inputs", "script", "slidesJson", "timeline", "telop", "srt", "slidesVideo",
+             "dialogues", "mmxp", "course", "src", "premiereProject", "audio", "timing", "outDir"}
+_BAD_NAME = re.compile(r"[\\/:]|\.\.")      # 名前（音声の名前など）にフォルダの区切り・.. を入れさせない
+_ABS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\|/)")     # 絶対パスに見える文字（キーが何でも確かめる）
 OWNER_NAME = "管理者"                         # サーバーの PC で開いた画面（起動時のトークン）の名前
 
 
@@ -101,27 +107,40 @@ def member_list():
 
 
 def member_action(body):
-    m, name = members(), str(body.get("name", "")).strip()[:40]
+    """メンバーの追加・役割・停止・アドレスの作り直し・削除。読む→直す→書くを settings のロックの中で1回にする
+    （管理者が2つの画面で同時に直しても、片方の変更が消えない）"""
+    name = str(body.get("name", "")).strip()[:40]
     act = body.get("action")
     if not name:
         raise ValueError("名前を入れてください")
-    if act == "add":
-        if name in m:
-            raise ValueError(f"{name}さんはもういます")
-        m[name] = {"token": "m_" + secrets.token_urlsafe(18), "role": body.get("role") if body.get("role") in ROLES else "member",
-                   "active": True, "created": time.strftime("%Y-%m-%d")}
-    elif name not in m:
-        raise ValueError(f"{name}さんはいません")
-    elif act == "role":
-        m[name]["role"] = body.get("role") if body.get("role") in ROLES else "member"
-    elif act in ("disable", "enable"):
-        m[name]["active"] = act == "enable"
-    elif act == "reset":                      # アドレスが漏れたとき：作り直すと前のアドレスは使えなくなる
-        m[name]["token"] = "m_" + secrets.token_urlsafe(18)
-    elif act == "remove":
-        del m[name]
-    save_members(m)
+    if act == "add" and name == OWNER_NAME:
+        # 「管理者」はサーバーの PC の画面の名前。同じ名前のメンバーは、担当・納品・作業で管理者と同じ人に見えてしまう
+        raise ValueError(f"「{OWNER_NAME}」はサーバーの PC の名前なので使えません。別の名前にしてください")
+
+    def upd(st):
+        m = dict(st.get("server_users") or {})
+        if act == "add":
+            if name in m:
+                raise ValueError(f"{name}さんはもういます")
+            m[name] = {"token": "m_" + secrets.token_urlsafe(18),
+                       "role": body.get("role") if body.get("role") in ROLES else "member",
+                       "active": True, "created": time.strftime("%Y-%m-%d")}
+        elif name not in m:
+            raise ValueError(f"{name}さんはいません")
+        elif act == "role":
+            m[name] = {**m[name], "role": body.get("role") if body.get("role") in ROLES else "member"}
+        elif act in ("disable", "enable"):
+            m[name] = {**m[name], "active": act == "enable"}
+        elif act == "reset":                  # アドレスが漏れたとき：作り直すと前のアドレスは使えなくなる
+            m[name] = {**m[name], "token": "m_" + secrets.token_urlsafe(18)}
+        elif act == "remove":
+            del m[name]
+        else:
+            raise ValueError("不明な操作です")
+        st["server_users"] = m
+    llm.update_settings(upd)
     return member_list()
+
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
@@ -274,6 +293,49 @@ def write_status(d, st):
     os.replace(tmp, f)
 
 
+def watch_sig(d):
+    """動画の段階・担当・完成・対応不要の印が変わったかを見る目印（記録のファイルの更新時刻）。
+    画面は開いたときの値と比べて、ほかの人の変更に気づく（/api/watch）"""
+    d = Path(d)
+    parts = []
+    for f in (d / STATUS_FILE, d / DONE_FILE, d / SKIP_FILE):
+        try:
+            parts.append(str(f.stat().st_mtime_ns))
+        except OSError:
+            parts.append("-")
+    return ":".join(parts)
+
+
+DICT_LOCK = threading.Lock()      # 読み替え辞書・間の辞書の 読む→合わせる→書く を1つずつ
+
+
+def merge_entries(current, base, new, key):
+    """全員で共通の一覧（辞書など）を、ほかの人の変更を消さずに保存する（3方向の突き合わせ）。
+    base：画面が読んだときの一覧、new：画面で直した一覧、current：いまファイルにある一覧。
+    画面で消した行（base にあって new に無い）は消し、足した・直した行（base と違う）は入れる。
+    それ以外（ほかの人が足した・直した行）は current のまま残す。base が無い（古い画面）ときは new で置き換える"""
+    if not isinstance(base, list):
+        return new
+    b = {key(x): x for x in base if isinstance(x, dict)}
+    n = {key(x): x for x in new if isinstance(x, dict)}
+    out = {key(x): x for x in current}
+    for k in b:
+        if k not in n:
+            out.pop(k, None)                       # 画面で消した
+    for k, x in n.items():
+        if k not in b or b[k] != x:
+            out[k] = x                             # 画面で足した・直した（同じ行をほかの人も直していたら、後の保存が勝つ）
+    return list(out.values())
+
+
+def file_hash(p):
+    """ファイルの中身の印（無ければ空）。更新時刻ではなく中身で比べる（exFAT の2秒きざみ・写しで変わる時刻に左右されない）"""
+    try:
+        return hashlib.sha1(Path(p).read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
 def stage_info(d):
     f = Path(d) / STATUS_FILE
     try:
@@ -340,6 +402,24 @@ def deliver_sets(d):
     return out
 
 
+class StaleView(ValueError):
+    """画面が見ていた状態（担当・段階・版の数）が、もう変わっている。画面は読み直して、もう一度確かめてもらう。"""
+
+
+def stale_check(body, now):
+    """body["seen"]（画面が押したときに見ていた状態）と今の状態を比べる。違えば StaleView。
+    サーバーモードでは、ほかの人が先に担当・段階を変えていることがある。古い画面のまま押して、
+    人の担当を黙って奪う・納品済みの版に重ねる、を防ぐ（seen を送らない古い画面・道具は、今までどおり通す）"""
+    seen = body.get("seen")
+    if not isinstance(seen, dict):
+        return
+    label = {"stage": "段階", "editor": "担当", "versions": "納品の版", "owner": "担当"}
+    diff = [label.get(k, k) for k, v in seen.items() if k in now and str(now[k]) != str(v)]
+    if diff:
+        raise StaleView(f"画面を開いたあとに、ほかの人が{'・'.join(dict.fromkeys(diff))}を変えました。"
+                        "画面を読み直したので、今の状態を確かめてから、もう一度押してください")
+
+
 def stage_action(d, body, me, role):
     """段階を進める。編集を始める → 納品（確認待ち）→ 承認で完成（鍵）／差し戻しで編集中に戻る。"""
     d = Path(d)
@@ -348,6 +428,7 @@ def stage_action(d, body, me, role):
     with STATUS_LOCK:
         st = stage_info(d)
         stage, editor = st["stage"], st["editor"]
+        stale_check(body, {"stage": stage, "editor": editor or "", "versions": len(st["versions"])})
         now = time.strftime("%Y-%m-%d %H:%M")
         entry = {"at": now, "by": me, "action": act, "comment": comment}
         if act == "startEdit":
@@ -485,6 +566,7 @@ def part_action(d, body, me, role):
         parts = st.setdefault("parts", {})
         p = parts.setdefault(part, {})
         owner = p.get("owner", "")
+        stale_check(body, {"owner": owner})
         now = time.strftime("%Y-%m-%d %H:%M")
         if act == "take":
             if owner and owner != me and not admin:
@@ -1202,6 +1284,7 @@ def project(d):
                       if f.is_file() and not f.name.startswith(".")) if (d / FINISH_DIR).is_dir() else []
     return {"materials": materials, "materialDir": str(d / MATERIAL_DIR), "finishDir": str(d / FINISH_DIR),
             "finished": finished, "done": done_info(d), "skip": skip_info(d), "status": stage_info(d), "stages": STAGES,
+            "watchSig": watch_sig(d),
             "parts": parts_view(d, stage_info(d)),
             "hasXml": bool(list((d / FINISH_DIR).glob("*.xml"))) if (d / FINISH_DIR).is_dir() else False,
             "hasPrproj": bool(latest_prproj(d)),
@@ -1285,8 +1368,10 @@ ACTIVE = ("queued", "running", "review")   # 作業が終わっていない状�
 
 def active_jobs(project=None):
     """終わっていない作業（project を渡すと、その動画のものだけ）。JOBS を写してから数える（ほかのスレッドが足しても落ちない）。"""
-    p = str(project) if project is not None else None
-    return [j for j in list(JOBS.values()) if j.status in ACTIVE and (p is None or j.project == p)]
+    # 書き方の違い（/ と \、大文字・小文字、末尾の区切り）で別の動画と見なさないよう、比べる前にそろえる
+    norm = lambda x: os.path.normcase(os.path.normpath(str(x))) if x else ""
+    p = norm(project) if project is not None else None
+    return [j for j in list(JOBS.values()) if j.status in ACTIVE and (p is None or norm(j.project) == p)]
 
 
 JOB_TITLES = {"script": "台本を作る", "all": "台本からスライドまで", "slides": "スライドを作る",
@@ -1322,9 +1407,11 @@ def take_slot(job):
 
 def start_job(kind, fn, project=None, user=""):
     with JOBS_LOCK:
+        # 終わってから1日たった作業の記録は片付ける（サーバーモードで何日も動かすと、ログと結果がたまり続けるため）
+        for jid in [k for k, j in JOBS.items() if j.status not in ACTIVE and time.time() - j.created > 24 * 3600]:
+            JOBS.pop(jid, None)
         if project:      # 同じ動画で、ほかの作業が動いている・待っているときは始めない
-            busy = next((j for j in JOBS.values() if j.project == str(project)
-                         and j.status in ("queued", "running", "review")), None)
+            busy = next(iter(active_jobs(project)), None)
             if busy:
                 who = f"{busy.user}さんの" if busy.user else ""
                 raise ValueError(f"この動画では{who}「{JOB_TITLES.get(busy.kind, busy.kind)}」が動いています。終わってから実行してください。")
@@ -2077,6 +2164,43 @@ class Handler(BaseHTTPRequestHandler):
             return allowed_path(path)
         return in_root(path)
 
+    def _bad_paths(self, q, body):
+        """頼みごと（JSON）の中の、扱ってはいけないパスの一覧（空なら全部よい）。
+        パスの入るキー（PATH_KEYS）の値は相対パスも含めて全部、ほかのキーでも絶対パスに見える文字は確かめる。
+        メンバー・トンネル越しは作品フォルダの中だけ（_ok_path）。キーごとに確かめると、足したキーで漏れるので一括で見る"""
+        bad = []
+
+        def walk(v, is_path, depth):
+            if depth > 6:
+                return
+            if isinstance(v, str):
+                if v and (is_path or _ABS_PATH.match(v)) and not self._ok_path(q, v):
+                    bad.append(v)
+            elif isinstance(v, dict):
+                for k, x in v.items():
+                    walk(x, is_path or k in PATH_KEYS, depth + 1)
+            elif isinstance(v, list):
+                for x in v:
+                    walk(x, is_path, depth + 1)
+        walk(body, False, 0)
+        return bad
+
+    def _auth_fail(self):
+        """合言葉が通らないとき。サーバーモードでは、メンバーが止められた・アドレスを作り直された・外されたとき
+        なので、本人に分かる言葉で返す（401 と auth の印で、画面は「使えなくなった」と出して、それ以上は送らない）"""
+        if SERVER_MODE:
+            return self._send(401, {"auth": True, "error": "このアドレスは、いまは使えません（管理者が止めた・アドレスを作り直した・"
+                                                           "メンバーから外した、のどれかです）。管理者に新しいアドレスをもらってください。"})
+        return self._send(403, {"error": "この画面は前に起動したスタジオのものです。窓を閉じて start_studio.bat から開き直してください。"})
+
+    def _owns(self, q, job, admin_ok=True):
+        """その作業を頼んだ本人か（admin_ok なら管理者も）。サーバーモード以外は全部同じ人"""
+        return job.user == self._user(q) or (admin_ok and self._role(q) == "admin")
+
+    def _local_admin(self, q):
+        """サーバーの PC の画面の管理者か（トンネル越しの管理者・メンバーは違う）。キー・場所の設定はここだけ"""
+        return self._role(q) == "admin" and not self._remote()
+
     def _user(self, q):
         w = self._who(q)
         return w[0] if w else ""
@@ -2103,7 +2227,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(403, {"error": "forbidden"})
                 return self._file(f)
         if not self._authed(q):
-            return self._send(403, {"error": "この画面は前に起動したスタジオのものです。窓を閉じて start_studio.bat から開き直してください。"})
+            return self._auth_fail()
         try:
             if path == "/files":
                 p = q.get("path", [""])[0]
@@ -2160,22 +2284,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, browse(q.get("dir", [""])[0]))
             if path == "/api/project":
                 return self._send(200, project(q.get("dir", [""])[0]))
+            if path == "/api/watch":                   # サーバーモード：ほかの人の変更・作業を見る（軽い問い合わせ。20秒ごと）
+                p = q.get("dir", [""])[0]
+                if not self._ok_path(q, p) or not Path(p).is_dir():
+                    return self._send(403, {"error": "forbidden"})
+                me = self._user(q)
+                return self._send(200, {"sig": watch_sig(p),
+                                        "others": [{"user": j.user, "title": JOB_TITLES.get(j.kind, j.kind)}
+                                                   for j in sorted(active_jobs(p), key=lambda j: j.created) if j.user != me]})
             if path == "/api/jobs":                    # その動画の、終わっていない作業（画面を開き直したときに続きを見る）
                 p = q.get("project", [""])[0]
                 if not self._ok_path(q, p):
                     return self._send(403, {"error": "forbidden"})
-                return self._send(200, {"jobs": [{"id": j.id, "kind": j.kind, "status": j.status, "user": j.user,
-                                                  "title": JOB_TITLES.get(j.kind, j.kind), "created": j.created}
+                # ほかの人の作業は、だれが何をしているかだけ見せる（id は渡さない：様子・確認・中継に割り込めないように）
+                return self._send(200, {"jobs": [{"id": j.id if self._owns(q, j) else None, "kind": j.kind, "status": j.status,
+                                                  "user": j.user, "title": JOB_TITLES.get(j.kind, j.kind), "created": j.created}
                                                  for j in sorted(active_jobs(p), key=lambda j: j.created)]})
             if path == "/api/vvRelay":                 # 子のPCの VOICEVOX：次に作る声の依頼を待つ（長く待つ）
                 job = JOBS.get(q.get("id", [""])[0])
-                if not job or not job.relay:
+                if not job or not job.relay or not self._owns(q, job, admin_ok=False):   # 声の依頼は頼んだ本人の画面だけが取る
                     return self._send(200, {"req": None, "done": True})
                 req = job.relay.take(20)
                 return self._send(200, {"req": req, "done": job.relay.closed})
             if path == "/api/job":
                 job = JOBS.get(q.get("id", [""])[0])
-                if not job:
+                if not job or not self._owns(q, job):     # ほかの人の作業の様子・結果は、本人と管理者だけ
                     return self._send(404, {"error": "作業が見つかりません"})
                 out = job.to_json(int(q.get("since", ["0"])[0]))
                 if self._role(q) != "admin":           # 料金は管理者だけ
@@ -2211,7 +2344,8 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     f.unlink(missing_ok=True)
             if path == "/api/tts":                     # 音声：スライドごとの状態・話者・費用の目安
-                if not self._ok_path(q, q.get("dir", [""])[0]):
+                if (not self._ok_path(q, q.get("dir", [""])[0]) or _BAD_NAME.search(q.get("name", [""])[0])
+                        or (q.get("script", [""])[0] and not self._ok_path(q, q.get("script", [""])[0]))):
                     return self._send(403, {"error": "forbidden"})
                 return self._send(200, tts_info(q))
             if path in ("/api/costRows", "/api/costs") and self._role(q) != "admin":
@@ -2225,7 +2359,7 @@ class Handler(BaseHTTPRequestHandler):
                 p = q.get("path", [""])[0]
                 if not self._ok_path(q, p):
                     return self._send(403, {"error": "forbidden"})
-                return self._send(200, SE.load(p))
+                return self._send(200, {**SE.load(p), "hash": file_hash(p)})   # 保存のとき、読んだあとに変わっていないか比べる
             if path == "/api/mergeCandidates":         # まとめて1本にできるトランスクリプト（同じ講座の中）
                 d = q.get("dir", [""])[0]
                 if not in_root(d) or not Path(d).is_dir():
@@ -2268,18 +2402,48 @@ class Handler(BaseHTTPRequestHandler):
         if dest.suffix.lower() not in UPLOAD_EXTS or not in_root(dest.parent) or ".." in dest.parts:
             self.rfile.read(n)
             return self._send(403, {"error": "保存できない場所・種類です"})
+        # 納品の版（動画\納品\v番号\）は、まだ納品していない次の版にだけ送れる（古い画面の版の番号のまま、
+        # 納品済みの版の動画を置き換えない）
+        vm = re.fullmatch(r"v(\d+)", dest.parent.name)
+        if vm and dest.parent.parent.name == DELIVER_DIR:
+            done_n = len(stage_info(dest.parent.parent.parent)["versions"])
+            if int(vm.group(1)) != done_n + 1:
+                self.rfile.read(n)
+                return self._send(409, {"error": f"v{vm.group(1)} には送れません（納品済みは v{done_n} まで）。"
+                                                 "画面を開いたあとに、ほかで納品されています。画面を閉じて、もう一度納品してください"})
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + f".{uid}.part")
         if part == 0 and tmp.exists():
             tmp.unlink()
-        with tmp.open("ab") as f:
-            left = n
-            while left > 0:
-                chunk = self.rfile.read(min(left, 1 << 20))
-                if not chunk:
-                    break
-                f.write(chunk)
-                left -= len(chunk)
+        if part == 0:          # 途中でやめた送信の書きかけ（6時間より古いもの）を片付ける。送っている最中のものは消さない
+            for old in dest.parent.glob(glob.escape(dest.name) + ".*.part"):
+                try:
+                    if time.time() - old.stat().st_mtime > 6 * 3600:
+                        old.unlink()
+                except OSError:
+                    pass
+        # offset（この部分より前に送った大きさ）が来たら、書きかけの大きさと突き合わせる。
+        # 送り直し（返事だけ届かなかった）で同じ部分が2回届いても、二重に足して壊さない。順番がずれたら断る
+        dup = False
+        if part > 0 and q.get("offset"):
+            off, cur = int(q["offset"][0]), (tmp.stat().st_size if tmp.exists() else -1)
+            if cur == off + n:
+                dup = True
+            elif cur != off:
+                self.rfile.read(n)
+                return self._send(409, {"error": "送った順番が合いません。もう一度、最初から送ってください", "restart": True})
+        if dup:
+            self.rfile.read(n)
+            left = 0
+        else:
+            with tmp.open("ab") as f:
+                left = n
+                while left > 0:
+                    chunk = self.rfile.read(min(left, 1 << 20))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
         if left:
             tmp.unlink(missing_ok=True)
             return self._send(400, {"error": "途中で切れました"})
@@ -2311,7 +2475,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
         if not self._authed(urllib.parse.parse_qs(u.query)):
-            return self._send(403, {"error": "トークンが違います"})
+            return self._auth_fail()
         q = urllib.parse.parse_qs(u.query)
         n = int(self.headers.get("Content-Length") or 0)
         if u.path == "/api/upload":
@@ -2322,7 +2486,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.rfile.read(n)
                 return self._send(413, {"error": "大きすぎます"})
             data = self.rfile.read(n)
-            if not job or not job.relay:
+            if not job or not job.relay or not self._owns(q, job, admin_ok=False):
                 return self._send(404, {"error": "作業が見つかりません"})
             err = q.get("error", [""])[0]
             if not err and data[:4] != b"RIFF":
@@ -2420,11 +2584,15 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=SERVER[0].shutdown, daemon=True).start()
                 return self._send(200, {"ok": True})
             if path == "/api/settings":
-                if self._role(q) != "admin":       # メンバーはキー・接続・場所などは変えられない
+                # キー・接続先・場所（BGM のフォルダなど）は、サーバーの PC の管理者だけが変えられる。
+                # メンバーと、トンネル越しの管理者は MEMBER_SETTINGS だけ（キーの送り先を外に向けられないように）
+                if not self._local_admin(q):
                     body = {k: v for k, v in body.items() if k in MEMBER_SETTINGS}
                 save_settings(body)
                 return self._send(200, state())
             if path == "/api/tastes":
+                if not self._local_admin(q):
+                    return self._send(403, {"error": "画像テイストは、サーバーの PC の管理者だけが変えられます"})
                 tastes = {k: v for k, v in body.get("tastes", {}).items() if v.get("label") and v.get("style")}
                 if not tastes:
                     return self._send(400, {"error": "テイストが空です"})
@@ -2433,6 +2601,8 @@ class Handler(BaseHTTPRequestHandler):
             for key in ("input", "script", "slidesJson"):
                 if key in body and not self._ok_path(q, body[key]):
                     return self._send(403, {"error": "このファイルは扱えません"})
+            if path == "/api/run" and (self._bad_paths(q, body) or _BAD_NAME.search(str(body.get("name") or ""))):
+                return self._send(403, {"error": "このファイル・フォルダは扱えません（作品フォルダの中だけ）"})
             if any(not in_root(x) for x in body.get("inputs") or []) or ("course" in body and not in_root(body["course"])):
                 return self._send(403, {"error": "このファイルは扱えません"})
             runners = {"script": run_script, "slides": run_slides, "all": run_all,
@@ -2453,6 +2623,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/scriptSave":              # 手で直した台本を保存（前の版は「台本の履歴」へ）
                 if not self._ok_path(q, body.get("path", "")):
                     return self._send(403, {"error": "forbidden"})
+                # 開いたあとに、ほかの人（別の画面・AI の修正・対話を外す）が台本を変えていたら、上書きしない
+                if body.get("baseHash") and body["baseHash"] != file_hash(body["path"]):
+                    return self._send(409, {"stale": True, "error": "この台本は、開いたあとにほかで変わっています（ほかの人の保存など）。"
+                                                                    "上書きすると、その直しが消えます。"})
                 return self._send(200, SE.save(body["path"], body["slides"]))
             if path in ("/api/pickFolder", "/api/setRoot") and (self._role(q) != "admin" or self._remote()):
                 return self._send(403, {"error": "見るフォルダは、サーバーの PC で管理者だけが変えられます。"})
@@ -2464,9 +2638,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/setRoot":                 # 最近使ったフォルダから選ぶ
                 return self._send(200, {"root": set_root(body["root"]), "recentRoots": recent_roots()})
             if path == "/api/ttsDict":                 # 読み替え辞書を保存（全部の動画で共通）
-                return self._send(200, {"dict": TT.save_dict(body.get("dict") or [])})
+                with DICT_LOCK:
+                    new = merge_entries(TT.load_dict(), body.get("base"), body.get("dict") or [], lambda x: str(x.get("from", "")).strip())
+                    return self._send(200, {"dict": TT.save_dict(new)})
             if path == "/api/ttsPauses":               # 間の辞書を保存（全部の動画で共通）
-                return self._send(200, {"pauses": TT.save_pauses(body.get("pauses") or [])})
+                with DICT_LOCK:
+                    new = merge_entries(TT.load_pauses(), body.get("base"), body.get("pauses") or [],
+                                        lambda x: (str(x.get("word", "")).strip(), "before" if x.get("where") == "before" else "after"))
+                    return self._send(200, {"pauses": TT.save_pauses(new)})
             if path == "/api/ttsReading":              # スライド1枚の読み上げ用の文章（空なら取り消し）
                 if not self._ok_path(q, body.get("dir", "")):
                     return self._send(403, {"error": "forbidden"})
@@ -2477,7 +2656,8 @@ class Handler(BaseHTTPRequestHandler):
                 src = body.get("src")
                 if not self._ok_path(q, p) or not Path(p).is_file() or (src and not self._ok_path(q, src)):
                     return self._send(403, {"error": "forbidden"})
-                busy = busy_writer(Path(p).parent.parent, SLIDES_WRITERS)
+                # スライドのフォルダは 動画\○○_スライド\ か 動画\講座\○○_スライド\（一段下）。どちらの動画の作業でも断る
+                busy = busy_writer(Path(p).parent.parent, SLIDES_WRITERS) or busy_writer(Path(p).parent.parent.parent, SLIDES_WRITERS)
                 if busy:                               # 作業が slides.json を書き直している間に書くと、どちらかの直しが消える
                     return self._send(409, {"error": busy.replace("保存できません", "画像を差し替えられません")})
                 try:
@@ -2503,8 +2683,16 @@ class Handler(BaseHTTPRequestHandler):
                     if not self._ok_path(q, body["mmxp"]):
                         return self._send(403, {"error": "forbidden"})
                     return self._send(200, TT.save_settings(TT.settings_from_mmxp(body["mmxp"])))
-                return self._send(200, TT.save_settings(body.get("settings") or {}))
+                new = dict(body.get("settings") or {})
+                if not self._local_admin(q):
+                    new.pop("vvUrl", None)        # VOICEVOX の接続先は、サーバーの PC の管理者だけ（サーバーに任意の宛先へ通信させない）
+                return self._send(200, TT.save_settings(new))
             if path == "/api/telopSave":               # 字幕調整：直したテロップを保存
+                if not body.get("srt") or self._bad_paths(q, body):
+                    return self._send(403, {"error": "このファイルは扱えません"})
+                info = done_info(Path(body["srt"]).parent.parent)   # 完成した動画（完成\の上が動画フォルダ）は変えない
+                if info:
+                    return self._send(423, {"error": done_message(info)})
                 busy = busy_writer(Path(body.get("srt", "")).parent.parent, FINISH_SRT_WRITERS)
                 if busy:
                     return self._send(409, {"error": busy})
@@ -2538,8 +2726,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"path": str(parent / name)})
             if path == "/api/review":
                 job = JOBS.get(body.get("id"))
-                if not job or job.status != "review":
+                if not job or job.status != "review" or job.review is None or not self._owns(q, job):
                     return self._send(400, {"error": "確認中の作業がありません"})
+                if body.get("action") != "done" and job.review_done.is_set():
+                    # 「この内容で続ける」を押したあと（続きを始める途中）は、作り直し・切り替えを受け付けない
+                    # （待たれない作り直しが残る・review が消えたあとで 500 になる、を防ぐ）
+                    return self._send(409, {"error": "もう続きに進んでいます。作り直しは、できたスライドの「作り直す」から頼んでください"})
                 review_action(job, body.get("action"), int(body.get("n") or 0), body.get("scene"))
                 return self._send(200, job.to_json(len(job.logs)))
             if path == "/api/open":
@@ -2676,6 +2868,19 @@ def start_quick_tunnel(port):
             if m and not TUNNEL["url"]:
                 TUNNEL["url"] = m.group(0)
                 print(f"トンネルのアドレス：{TUNNEL['url']}（メンバーのアドレスは管理者の画面の「メンバー」で）")
+        # cloudflared が終わった：古いアドレスを出し続けない（メンバーの画面には「トンネルが動いていない」と出る）。
+        # 起動し直すとアドレスが変わるので、メンバーには新しいアドレスを渡し直してもらう
+        if TUNNEL["proc"] is proc and not TUNNEL.get("stopping"):
+            TUNNEL["url"] = None
+            print(f"⚠ トンネル（cloudflared）が止まりました（終了コード {proc.wait()}）。20秒後に起動し直します。"
+                  "アドレスが変わるので、メンバーには「メンバー」の画面から新しいアドレスを渡し直してください。")
+            restarts = TUNNEL.get("restarts", 0)
+            if restarts < 5:
+                TUNNEL["restarts"] = restarts + 1
+                time.sleep(20)
+                start_quick_tunnel(port)
+            else:
+                print("⚠ トンネルを5回起動し直しても止まるので、あきらめました。サーバーを起動し直してください。")
     threading.Thread(target=read, daemon=True).start()
 
 
@@ -2735,6 +2940,10 @@ def main_server():
     except OSError:
         sys.exit(f"ポート {PORT} が使われています。普段のスタジオを閉じてから起動してください。")
     SERVER[0] = server
+    if running_session():
+        # 段階・担当の記録・作業・settings.json のロックはプログラムごとなので、2つ同時に動かすと守り合えない
+        print("⚠ この PC で、いつものスタジオ（start_studio.bat）も動いています。同じ動画を両方から触ると、"
+              "担当・作業・設定の記録が上書きし合います。いつものスタジオは閉じてください。")
     print(f"紙芝居スタジオ（サーバーモード）：http://127.0.0.1:{PORT}/?t={TOKEN}  ← この PC の管理者用")
     if "--no-tunnel" not in sys.argv:
         start_quick_tunnel(PORT)
@@ -2745,6 +2954,7 @@ def main_server():
     except KeyboardInterrupt:
         pass
     finally:
+        TUNNEL["stopping"] = True                 # 止めるときは、トンネルを起動し直さない
         if TUNNEL["proc"]:
             TUNNEL["proc"].terminate()
 

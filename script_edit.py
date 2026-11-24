@@ -116,7 +116,10 @@ def save(path, slides):
     errors, warnings = check(text, before)
     if errors:
         raise ValueError("保存できません：\n" + "\n".join(errors))
-    if text.strip() == before.strip():
+    # 中身が同じなら書かない（読み込みのときの文字の整え方の違いで「違う」と見えても、書くバイト列が同じなら同じ）。
+    # 書くと更新時刻が新しくなり、スライド・音声が「台本が変わった」と見なされてしまう
+    same = lambda b: b.removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")   # Windows は書くとき改行を \r\n にする
+    if text.strip() == before.strip() or same(path.read_bytes()) == same(text.encode("utf-8")):
         return {"saved": False, "backup": None, "warnings": warnings}
     hist = path.parent / HISTORY_DIR
     hist.mkdir(exist_ok=True)

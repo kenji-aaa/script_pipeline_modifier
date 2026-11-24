@@ -1135,7 +1135,9 @@
         q("teBurn").disabled = false;
         const ok = /✅ テロップ入り MP4/.test($("log").textContent);
         await refresh(name, ok, dir);
-        q("teJob").textContent = ok ? `書き出しました：${name}_テロップ入り.mp4（完成フォルダ）` : "書き出せませんでした。下の記録を見てください";
+        q("teJob").textContent = ok ? `書き出しました：${name}_テロップ入り.mp4（完成フォルダ）`
+          : typeof LOCKED_OUT !== "undefined" && LOCKED_OUT ? "このアドレスが使えなくなったので、書き出しの様子が見られません（書き出しはサーバーで続いているかもしれません）"
+          : "書き出せませんでした。下の記録を見てください";
         if (ok && !el.hidden) openViewer(true);
       }
     }, 700);

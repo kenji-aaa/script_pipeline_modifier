@@ -798,3 +798,10 @@ details.side-more h4{margin:12px 0 4px}
 .look-card .look-other{display:grid;place-items:center;font-size:40px}
 #lookCustom{margin-bottom:6px}
 @media (max-width:1100px){.look-pick{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* サーバーモードで、このアドレスが使えなくなったときの知らせ（いちばん上に出しっぱなし） */
+.locked-out{position:fixed;top:0;left:0;right:0;z-index:9999;background:#b3261e;color:#fff;font-weight:700;font-size:16px;
+  padding:12px 20px;line-height:1.6;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+
+/* サーバーモード：ほかの人の作業・変更のお知らせ（動画名の帯の下） */
+.others-note{margin:6px 0 0;padding:8px 12px;border-radius:10px;background:#fff6d6;border:2px solid #c8952e;color:#1d1830;font-size:14px;line-height:1.6}

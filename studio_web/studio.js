@@ -18,10 +18,28 @@ async function api(path, body) {
   }
   let r;
   try { r = await fetch(path, opt); }
-  catch (e) { throw new Error("スタジオにつながりません。スタジオが止まっているかもしれません。start_studio.bat から開き直してください。"); }
+  catch (e) {
+    // サーバーモード（トンネル越し）のメンバーは start_studio.bat を使わないので、できることを書く
+    throw new Error(ST && ST.serverMode
+      ? "スタジオ（サーバー）につながりません。ネットの調子か、サーバーが止まっているかもしれません。少し待ってから、もう一度押してください。"
+      : "スタジオにつながりません。スタジオが止まっているかもしれません。start_studio.bat から開き直してください。");
+  }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || `エラー ${r.status}`); e.status = r.status; throw e; }
+  if (r.status === 401 && j.auth) lockedOut(j.error);
+  if (!r.ok) { const e = new Error(j.error || `エラー ${r.status}`); e.status = r.status; e.auth = !!j.auth; throw e; }
   return j;
+}
+// サーバーモードで、このアドレスが使えなくなった（管理者が止めた・作り直した・外した）。
+// 画面の上に1回だけ知らせを出し、定期の通信（ping）もやめる。開いたままの画面で操作を続けても、何も書き込まれない
+let LOCKED_OUT = false;
+function lockedOut(msg) {
+  if (LOCKED_OUT) return;
+  LOCKED_OUT = true;
+  const d = document.createElement("div");
+  d.className = "locked-out";
+  d.setAttribute("role", "alert");
+  d.textContent = msg;
+  document.body.prepend(d);
 }
 const fileUrl = (p, v) => `/files?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(p)}${v ? `&v=${v}` : ""}`;
 const baseName = (p) => (p || "").split(/[\\/]/).pop();
@@ -149,9 +167,10 @@ async function init() {
   refreshCosts();
   fillSlideOptions();
   await browse(ST.root);
-  setInterval(() => api("/api/ping", {}).catch(() => {}), 15000);
-  api("/api/ping", {}).catch(() => {});
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) api("/api/ping", {}).catch(() => {}); });
+  const ping = () => { if (!LOCKED_OUT) api("/api/ping", {}).catch(() => {}); };
+  setInterval(ping, 15000);
+  ping();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) ping(); });
   // 窓を閉じたらスタジオに知らせる（90秒たっても開き直されなければ、スタジオが終わる）
   addEventListener("pagehide", () => { try { navigator.sendBeacon(`/api/bye?t=${encodeURIComponent(TOKEN)}`); } catch (e) {} });
 }
@@ -510,7 +529,8 @@ let CARRY = {};          // {transcript, script, slideDir, timeline, dialogue}
 let TAB = "1";
 const LOADED = { h2v: "", skit: "" };   // ツールに読み込み済みの組み合わせ（同じなら読み直さない）
 
-function carryKey() { return "studio.carry:" + (PROJ ? PROJ.dir : ""); }
+// サーバーモードでは、同じブラウザー（同じトンネルのアドレス）で別のメンバーとして開くことがあるので、人ごとに分ける
+function carryKey() { return "studio.carry:" + (ST && ST.serverMode ? `${ST.user}:` : "") + (PROJ ? PROJ.dir : ""); }
 function saveCarry() { try { localStorage.setItem(carryKey(), JSON.stringify({ ...CARRY, tab: TAB })); } catch (e) {} }
 function loadCarry() { try { return JSON.parse(localStorage.getItem(carryKey()) || "{}"); } catch (e) { return {}; } }
 
@@ -615,10 +635,17 @@ function renderDone() {
     ${st.versions.length ? `<details class="flow-hist"><summary>納品の版 ${st.versions.length} ・やりとり ${st.history.length}</summary>
       ${vers ? `<ul>${vers}</ul>` : ""}${hist ? `<ul>${hist}</ul>` : ""}</details>` : ""}`;
 }
+// 画面が見ていた段階・担当・納品の版の数。サーバーは今の状態と比べて、違えば断る（ほかの人が先に変えたのに、
+// 古い画面のまま押して担当を奪う・納品済みの版に重ねる、を防ぐ）。STATE_MACHINES.md の 19
+const seenStage = () => ({ stage: PROJ.status.stage, editor: PROJ.status.editor || "", versions: (PROJ.status.versions || []).length });
 async function flowAction(act, extra) {
   const dir = PROJ.dir;
-  try { await api("/api/stage", { dir, action: act, ...(extra || {}) }); }
-  catch (e) { return toast(e.message); }
+  try { await api("/api/stage", { dir, action: act, seen: seenStage(), ...(extra || {}) }); }
+  catch (e) {
+    toast(e.message, "error");
+    if (e.status === 409) await reopenIf(dir);     // 断られたら今の状態に描き直す（断られたボタンを出したままにしない）
+    return;
+  }
   await reopenIf(dir);
   if (CUR_DIR) browse(CUR_DIR.dir);
 }
@@ -693,20 +720,23 @@ function submitDialog() {
     if (!mp4 && !(s && s.ok)) return toast("納品する動画がありません。「完成」フォルダに動画を作るか、MP4 を選んでください");
     if (!mp4 && s.warn.length && !confirm(`${s.warn.join("\n")}\n\nこのまま納品しますか？`)) return;
     $("dGo").disabled = true;
-    const pdir = PROJ.dir;
+    const pdir = PROJ.dir, seen = seenStage();
     try {
       const dir = `${PROJ.dir}\\納品\\v${n}`;
       if (mp4) {
         await uploadFile(mp4, `${dir}\\${mp4.name.replace(/[\\/:*?"<>|]/g, "_")}`,
                          (i, k) => { $("dStatus").textContent = `${mp4.name} を送っています… ${Math.round(i / k * 100)}%`; });
       } else $("dStatus").textContent = "「完成」フォルダの動画と字幕を写しています…";
-      await api("/api/stage", { dir: pdir, action: "submit", version: n, comment: $("dComment").value.trim(),
+      await api("/api/stage", { dir: pdir, action: "submit", version: n, comment: $("dComment").value.trim(), seen,
                                 ...(mp4 ? {} : { fromFinish: s.name }) });
       closeModal();
       await reopenIf(pdir);
       if (CUR_DIR) browse(CUR_DIR.dir);
       toast(`v${n} を納品しました。管理者の確認待ちです。`);
-    } catch (e) { $("dGo").disabled = false; $("dStatus").textContent = ""; toast("納品できませんでした：" + e.message); }
+    } catch (e) {
+      $("dGo").disabled = false; $("dStatus").textContent = ""; toast("納品できませんでした：" + e.message);
+      if (e.status === 409) { closeModal(); await reopenIf(pdir); }   // ほかで納品・段階が変わった：版の番号を数え直してもらう
+    }
   };
 }
 
@@ -1016,13 +1046,17 @@ function renderParts() {
   $("partBar").innerHTML = `${ownerHtml}<span class="spacer"></span>${conf}`;
 }
 async function partAction(action, extra) {
+  const dir = PROJ.dir, part = TAB_PART[TAB];
   try {
-    const dir = PROJ.dir;
-    const r = await api("/api/part", { dir, part: TAB_PART[TAB], action, ...(extra || {}) });
+    const seen = { owner: ((PROJ.parts || {})[part] || {}).owner || "" };   // 画面が見ていた担当（違えばサーバーが断る）
+    const r = await api("/api/part", { dir, part, action, seen, ...(extra || {}) });
     if (!PROJ || PROJ.dir !== dir) return;     // 待つ間に別の動画へ移った：その動画の担当の欄には入れない
     PROJ.parts = r.parts;
     renderParts();
-  } catch (e) { toast(e.message); renderParts(); }
+  } catch (e) {
+    toast(e.message, "error");
+    if (e.status === 409) await reopenIf(dir); else renderParts();   // 断られたら今の担当に描き直す
+  }
 }
 $("partBar").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-part]");
@@ -2166,8 +2200,9 @@ async function loadTts() {
   if (seq !== TTS_SEQ || !PROJ || PROJ.dir !== dir || $("ttsScript").value !== script) return;
   TTS = t;
   $("ttsName").value = TTS.name;
-  if (DICT === null) { DICT = TTS.dict || []; renderDict(); }
-  if (PAUSES === null) { PAUSES = TTS.pauses || []; renderPauses(); }
+  // 辞書は全員で共通。読んだときの一覧（*_BASE）を覚えて、保存のときに一緒に送る（サーバーが、ほかの人の追加を消さずに合わせる）
+  if (DICT === null) { DICT = TTS.dict || []; DICT_BASE = DICT; renderDict(); }
+  if (PAUSES === null) { PAUSES = TTS.pauses || []; PAUSES_BASE = PAUSES; renderPauses(); }
   ttsWhere(ttsEngine());
   if (!$("ttsModel").options.length) renderTtsSettings(); else renderTtsSpeakers();
   $("ttsMmxp").innerHTML = TTS.mmxps.map((m) => `<option value="${esc(m)}">${esc(relName(m).length > 60 ? baseName(m) : relName(m))}</option>`).join("");
@@ -2195,7 +2230,7 @@ async function loadTts() {
 }
 $("ttsScript").addEventListener("change", () => { CARRY.script = $("ttsScript").value; saveCarry(); loadTts(); });
 // 読み替え辞書
-let DICT = null;
+let DICT = null, DICT_BASE = null;
 function renderDict() {
   $("ttsDict").innerHTML = (DICT || []).map((e, i) => `<div class="dict-row">
       <input data-dict-from="${i}" value="${esc(e.from)}" placeholder="表記（例：報連相）"> →
@@ -2216,7 +2251,7 @@ $("ttsDict").addEventListener("click", (e) => {
 });
 $("ttsDictSave").onclick = async () => {
   try {
-    DICT = (await api("/api/ttsDict", { dict: readDict() })).dict;
+    DICT = DICT_BASE = (await api("/api/ttsDict", { dict: readDict(), base: DICT_BASE })).dict;
     renderDict();
     await loadTts();
     const n = TTS.items.filter((x) => x.readingFrom === "dict" && !x.done).length;
@@ -2224,7 +2259,7 @@ $("ttsDictSave").onclick = async () => {
   } catch (err) { toast(err.message); }
 };
 // 間の登録
-let PAUSES = null;
+let PAUSES = null, PAUSES_BASE = null;
 function renderPauses() {
   $("ttsPauses").innerHTML = (PAUSES || []).map((e, i) => `<div class="dict-row">
       <input data-pz-word="${i}" value="${esc(e.word)}" placeholder="言葉（例：まず）" style="width:180px">
@@ -2247,7 +2282,7 @@ $("ttsPauses").addEventListener("click", (e) => {
 });
 $("ttsPauseSave").onclick = async () => {
   try {
-    PAUSES = (await api("/api/ttsPauses", { pauses: readPauses() })).pauses;
+    PAUSES = PAUSES_BASE = (await api("/api/ttsPauses", { pauses: readPauses(), base: PAUSES_BASE })).pauses;
     renderPauses();
     await loadTts();
     const n = TTS.items.filter((x) => x.readingFrom === "dict" && !x.done).length;
@@ -2543,7 +2578,7 @@ async function openScriptEditor(path) {
   const seq = OPEN_SEQ;
   const d = await api(`/api/script?path=${encodeURIComponent(path)}`);
   if (seq !== OPEN_SEQ || !PROJ) return;   // 読む間にホームに戻った・別の動画を開いた：その動画に台本の編集を出さない
-  ED = { path, slides: d.slides, orig: Object.fromEntries(d.slides.map((x) => [x.n, x.text])) };
+  ED = { path, slides: d.slides, orig: Object.fromEntries(d.slides.map((x) => [x.n, x.text])), hash: d.hash || "" };
   CARRY.script = path; saveCarry();
   renderScriptEditor();
   $("scriptEditor").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2608,7 +2643,17 @@ async function saveScript() {
       + "台本を変えると、それらは作り直しが必要になります（前の版は「台本の履歴」に残ります）。保存しますか？")) return;
   try {
     const dir = PROJ.dir, path = ED.path;
-    const r = await api("/api/scriptSave", { path, slides: ED.slides.map((x) => ({ n: x.n, text: x.text })) });
+    let r;
+    try { r = await api("/api/scriptSave", { path, slides: ED.slides.map((x) => ({ n: x.n, text: x.text })), baseHash: ED.hash }); }
+    catch (e) {
+      if (e.status !== 409 || !/開いたあとにほかで変わって/.test(e.message)) throw e;
+      // ほかで変わっていた：上書きするか、今の台本を読み直すか（読み直すと、この画面の直しは消える）
+      if (!confirm(`${e.message}
+
+［OK］自分の直しで上書きする（ほかの直しは「台本の履歴」に残ります）
+［キャンセル］保存しない（今の台本は、閉じて開き直すと見られます）`)) return;
+      r = await api("/api/scriptSave", { path, slides: ED.slides.map((x) => ({ n: x.n, text: x.text })) });
+    }
     if (!r.saved) return toast("変更はありませんでした。");
     toast("保存しました。" + (r.warnings.length ? "\n注意：\n" + r.warnings.join("\n") : "") + `\n前の版：${baseName(r.backup)}`);
     if (!PROJ || PROJ.dir !== dir) return;     // 保存の間にホームに戻った・別の動画を開いた
@@ -3136,6 +3181,15 @@ async function pollJob() {
   try { j = await api(`/api/job?id=${mine.id}&since=${mine.next}`); }
   catch (e) {
     if (JOB !== mine) return;
+    if (e.auth) {
+      // このアドレスが使えなくなった：作業はサーバーで続いているかもしれないので「止まった」とは言わない
+      JOB = null;
+      setButtons(false);
+      if (REVIEW_OPEN) closeModal();
+      $("jobStatus").textContent = "様子が見られません";
+      $("log").textContent += "⚠ このアドレスが使えなくなったので、作業の様子が見られません（作業はサーバーで続いているかもしれません）。\n";
+      return;
+    }
     if (e.status === 404 || e.status === 403) {
       // スタジオを開き直した（黒い窓を閉じた など）：作業の記録はもう無いので、待つのをやめる
       JOB = null;
@@ -3490,11 +3544,27 @@ const CHUNK = 50 * 1024 * 1024;
 async function uploadFile(blob, dest, onProgress) {
   const parts = Math.max(1, Math.ceil(blob.size / CHUNK));
   const uid = Math.random().toString(36).slice(2, 12);
+  // 1つの部分は、通信の失敗・サーバー側の失敗（5xx。トンネルの 524 など）なら3回まで送り直す。
+  // offset（この部分より前の大きさ）を付けるので、二重に届いてもサーバーが足し直さない。順番がずれたら最初から1回だけ送り直す
+  let restarted = false;
   for (let i = 0; i < parts; i++) {
-    const r = await fetch(`/api/upload?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(dest)}&part=${i}&parts=${parts}&uid=${uid}`,
-                          { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob.slice(i * CHUNK, (i + 1) * CHUNK) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || r.status);
+    let r, j, err;
+    for (let tryNo = 0; tryNo < 3; tryNo++) {
+      err = null;
+      try {
+        r = await fetch(`/api/upload?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(dest)}&part=${i}&parts=${parts}&uid=${uid}&offset=${i * CHUNK}`,
+                        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob.slice(i * CHUNK, (i + 1) * CHUNK) });
+        j = await r.json().catch(() => ({}));
+        if (r.ok || r.status < 500) break;
+        err = new Error(j.error || `エラー ${r.status}`);
+      } catch (e) { err = new Error("送っている途中で、つながらなくなりました"); }
+      await new Promise((ok) => setTimeout(ok, 2000 * (tryNo + 1)));
+    }
+    if (err) throw err;
+    if (!r.ok) {
+      if (r.status === 409 && j.restart && !restarted) { restarted = true; i = -1; continue; }   // 最初から送り直す
+      throw new Error(j.error || r.status);
+    }
     if (onProgress) onProgress(i + 1, parts);
     if (i + 1 === parts) return j;           // 最後：保存した場所（別の名前にしたときは note に理由）
   }
@@ -3654,3 +3724,49 @@ $("finDialogues")?.addEventListener("change", () => renderReady());
 
 // 台本に保存していない修正があるまま、画面を閉じる・読み込み直すときは止める
 addEventListener("beforeunload", (e) => { if (ED && edDirty().length) { e.preventDefault(); e.returnValue = ""; } });
+
+// ---- サーバーモード：ほかの人の変更・作業を見る（STATE_MACHINES.md の 19）----
+// 20秒ごと（とタブに戻ったとき）に /api/watch を聞く。段階・担当などの記録が変わった（sig）、または
+// ほかの人の作業が終わった・変わったら、邪魔にならないときだけ読み直す。邪魔になるとき（入力中・画面を開いている・
+// 書き出し中・自分の作業中）は「読み直す」のお知らせだけ出す。自分の作業は今までどおり pollJob が見る
+const WATCH = { busy: false, dir: "", others: "" };
+function watchSafe() {
+  const te = document.querySelector(".te");
+  const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  return !JOB && !RUN_PENDING && $("modal").hidden && !(te && !te.hidden) && !(ED && edDirty().length) && !toolExporting() && !typing;
+}
+function watchNote(others, stale) {
+  let el = $("othersNote");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "othersNote";
+    el.className = "others-note";
+    el.setAttribute("aria-live", "polite");
+    $("flowBar").after(el);
+    el.addEventListener("click", (e) => { if (e.target.closest("[data-watch-reload]") && PROJ) openProject(PROJ.dir); });
+  }
+  const busy = others.map((o) => `${esc(o.user)}さんが「${esc(o.title)}」を動かしています`).join("／");
+  el.innerHTML = [busy && `👥 ${busy}（終わったら読み直します）`,
+                  stale && `ほかの人がこの動画を変えました。<button class="ghost small" data-watch-reload>読み直す</button>`]
+    .filter(Boolean).join("<br>");
+  el.hidden = !el.innerHTML;
+}
+async function watchOthers() {
+  if (!ST || !ST.serverMode || LOCKED_OUT || !PROJ || WATCH.busy || document.hidden) return;
+  const dir = PROJ.dir;
+  if (WATCH.dir !== dir) { WATCH.dir = dir; WATCH.others = ""; if ($("othersNote")) $("othersNote").hidden = true; }   // 前の動画のお知らせは消す
+  WATCH.busy = true;
+  try {
+    const w = await api(`/api/watch?dir=${encodeURIComponent(dir)}`);
+    if (!PROJ || PROJ.dir !== dir) return;
+    const key = w.others.map((o) => `${o.user}:${o.title}`).join("|");
+    const ended = WATCH.others !== "" && WATCH.others !== key;   // ほかの人の作業が終わった・変わった（ファイルが増えたかも）
+    WATCH.others = key;
+    let stale = w.sig !== PROJ.watchSig || ended;
+    if (stale && watchSafe()) { await reopenIf(dir); stale = false; }
+    if (PROJ && PROJ.dir === dir) watchNote(w.others, stale);
+  } catch (e) { /* つながらない・権限が無い：知らせは api() が出す。次の回にまた聞く */ }
+  finally { WATCH.busy = false; }
+}
+setInterval(watchOthers, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) watchOthers(); });
