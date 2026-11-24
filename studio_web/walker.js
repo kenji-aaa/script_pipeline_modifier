@@ -28,10 +28,33 @@
   ];
   const LEGS_A = ["KCKPPK..KPPK.....", "KKKPK....KPPK....", "..KDDK...KDDK....", ".KDDDK..KDDDK....", ".KKKK...KKKK....."];   // 足を開く
   const LEGS_B = ["KCcKPPKKPPK......", ".KKKPPKKPPK......", "...KDDKKDDK......", "..KDDDKKDDDK.....", "..KKKK.KKKK......"];   // 足をそろえる
+  // 正面を向いた勇者（止まっているとき）。着いたら左右の足を交互に上げて足踏みし、4秒で止まって立つ
+  const FRONT = [
+    ".......KGK.....K.",
+    "......KMMMK...KWK",
+    ".....KMMMMMK..KWK",
+    "....KMMMMMMMK.KWK",
+    "....KGGGGGGGK.KWK",
+    "....KSSSSSSSK.KWK",
+    "....KSKSSSKSK.KwK",
+    "....KSSSSSSSK.KwK",
+    "..KCKKsSSSsKKKGGG",
+    ".KCcKBBKKKBBKSKhK",
+    ".KCcBBBBBBBBBSSK.",
+    ".KCcBBBBBBBBBKK..",
+    ".KCcKBYYGYYBK....",
+    ".KCKbBBYYBBbK....",
+    ".KK.KPPPPPPPK....",
+  ];
+  const STAND = ["....KPPKKKPPK....", "....KPPK.KPPK....", "....KDDK.KDDK....", "...KDDDK.KDDDK...", "...KKKKK.KKKKK..."];   // 立つ
+  const UP_L = ["....KPPKKKPPK....", "....KDDK.KPPK....", "...KDDDK.KDDK....", "...KKKKK.KDDDK...", ".........KKKKK..."];    // 左足を上げる
+  const UP_R = ["....KPPKKKPPK....", "....KPPK.KDDK....", "....KDDK.KDDDK...", "...KDDDK.KKKKK...", "...KKKKK........."];    // 右足を上げる
   const rects = (rows, y0) => rows.map((r, y) => [...r].map((c, x) => (COLORS[c]
     ? `<rect x="${x}" y="${y + y0}" width="1.02" height="1.02" fill="${COLORS[c]}"/>` : "")).join("")).join("");
+  // 横向き（歩いているとき）と正面（止まっているとき）を1枚に持ち、見せるほうを CSS で切り替える
   const SPRITE = `<svg viewBox="0 0 17 20" shape-rendering="crispEdges" aria-hidden="true">
-    ${rects(BODY, 0)}<g class="wk-a">${rects(LEGS_A, 15)}</g><g class="wk-b">${rects(LEGS_B, 15)}</g></svg>`;
+    <g class="side">${rects(BODY, 0)}<g class="wk-a">${rects(LEGS_A, 15)}</g><g class="wk-b">${rects(LEGS_B, 15)}</g></g>
+    <g class="front">${rects(FRONT, 0)}<g class="lg-st">${rects(STAND, 15)}</g><g class="lg-l">${rects(UP_L, 15)}</g><g class="lg-r">${rects(UP_R, 15)}</g></g></svg>`;
 
   const tabs = document.getElementById("tabs");
   if (!tabs) return;
@@ -64,9 +87,10 @@
     if (!animate || far < 1 || reduce()) {
       walker.style.transition = "none";
       walker.style.left = `${x}px`;
-      walker.classList.remove("walking", "left");
+      walker.classList.remove("walking", "left", "march");
       return;
     }
+    walker.classList.remove("march");
     walker.style.transition = "none";
     walker.style.left = `${cur}px`;
     void walker.offsetWidth;                                  // 今の場所で止めてから、次へ歩き出す
@@ -76,7 +100,14 @@
     walker.classList.add("walking");
     walker.style.left = `${x}px`;
     clearTimeout(W.timer);
-    W.timer = setTimeout(() => walker.classList.remove("walking", "left"), sec * 1000);
+    W.timer = setTimeout(() => { walker.classList.remove("walking", "left"); march(); }, sec * 1000);
+  }
+  // 着いたら正面を向いて足踏み。4秒で止まって立つ（動き続けると、読む・操作する邪魔になる人がいるので5秒より前に止める）
+  function march() {
+    if (reduce()) return;
+    walker.classList.add("march");
+    clearTimeout(W.mt);
+    W.mt = setTimeout(() => walker.classList.remove("march"), 4000);
   }
   // 「次にやること」の目印：その工程のアイコンの右下に立てる（旅人と重ならないよう少し右へ）
   function placeNext() {

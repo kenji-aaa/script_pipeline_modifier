@@ -128,12 +128,20 @@ html.ui-pop .walker.walking svg{animation:wk-bob .3s steps(2) infinite}
 @keyframes wk-a{0%{opacity:1}50%{opacity:0}}
 @keyframes wk-b{0%{opacity:0}50%{opacity:1}}
 @keyframes wk-bob{0%{translate:0 0}50%{translate:0 -2px}}
-/* 立ち止まっているとき：着いてから少しだけ息をして、止まる。
+/* 立ち止まっているとき：着いたら正面を向いて足踏みして、止まる。
    動き続けるものは、ほかの所を読む・操作する邪魔になる人がいるので、どの動きも5秒より前に止める
    （ウェブアクセシビリティ導入ガイドブック DS-671.2「自動で切り替えない」／JIS X 8341-3 2.2.2）。
-   歩くのは最長4秒（walker.js） */
-html.ui-pop .walker:not(.walking) svg{animation:wk-idle 1.6s ease-in-out 3}
-@keyframes wk-idle{0%,100%{translate:0 0}50%{translate:0 -1px}}
+   歩くのは最長4秒、足踏みも4秒（walker.js） */
+/* 歩いている間は横向き、止まったら正面を向く */
+html.ui-pop .walker .front{display:none}
+html.ui-pop .walker:not(.walking) .side{display:none}
+html.ui-pop .walker:not(.walking) .front{display:inline}
+/* 足踏み：左右の足を0.25秒ずつ交互に上げて、少し上下に揺れる。4秒（8回）で止まって立つ（walker.js の march） */
+html.ui-pop .walker .lg-l,html.ui-pop .walker .lg-r{display:none}
+html.ui-pop .walker.march .lg-st{display:none}
+html.ui-pop .walker.march .lg-l{display:inline;animation:wk-a .5s steps(1) 8}
+html.ui-pop .walker.march .lg-r{display:inline;animation:wk-b .5s steps(1) 8}
+html.ui-pop .walker.march svg{animation:wk-bob .25s steps(2) 16}
 /* ゴールの旗：納品・完成するまでは薄く、終わったら色が付く */
 html.ui-pop .walk-goal{position:absolute;right:14px;bottom:4px;font-size:26px;line-height:1;filter:grayscale(1);opacity:.5}
 html.ui-pop .walk-road.done .walk-goal{filter:none;opacity:1}
@@ -142,7 +150,8 @@ html.ui-pop .walk-next{position:absolute;bottom:5px;width:18px;height:18px;borde
   background:#ffd84d;border:2px solid #2b1a0e;color:#2b1a0e;font:900 13px/14px var(--ui-font,inherit);text-align:center;
   box-shadow:0 2px 0 rgba(0,0,0,.25)}
 html.ui-pop .walker{z-index:1}
-@media (prefers-reduced-motion:reduce){html.ui-pop .walker svg,html.ui-pop .walker *{animation:none!important}}
+@media (prefers-reduced-motion:reduce){html.ui-pop .walker svg,html.ui-pop .walker *{animation:none!important}
+  html.ui-pop .walker.march .lg-st{display:inline}html.ui-pop .walker.march .lg-l,html.ui-pop .walker.march .lg-r{display:none}}
 
 /* ---- ボタンの文字の位置：高さが決まっているボタン（act-row など）で、文字が下にずれないように ----
    縁（2px）と余白のぶん、高さを文字に合わせて伸ばし、文字を上下の真ん中に置く */
