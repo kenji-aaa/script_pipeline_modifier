@@ -1,4 +1,4 @@
-"""台本作成の「原稿の言葉をそのまま使う（忠実モード）」（g03b_faithful）。チェックを入れて見せるだけで、台本は作らない。"""
+"""台本作成の「台本の作り方を選ぶ」（AI生成・忠実に再現・台本を拡張）（g03b_faithful）。選んで見せるだけで、台本は作らない。"""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -19,14 +19,15 @@ with sync_playwright() as p:
     page.add_script_tag(content=MARK_JS)
     page.click('[data-tab="1"]')
     page.wait_for_timeout(1500)
-    page.evaluate("document.getElementById('smScript').open = true; const c = document.getElementById('selScriptMode'); c.value = 'expand'; c.dispatchEvent(new Event('change', { bubbles: true }))")
+    page.evaluate("setScriptMode('expand')")
     page.evaluate("document.querySelector('.make-card').scrollIntoView({block: 'center'})")
     page.wait_for_timeout(300)
-    for sel, n in [("#selScriptMode", "1"), ("#faithfulNote", "2"), ("#btnScript", "3")]:
+    for sel, n in [("#scriptModePick", "1"), ("#faithfulNote", "2"), ("#btnScript", "3")]:
         if not page.evaluate("([s, n]) => __mark(s, n, 3)", [sel, n]):
             print("  ! no element", sel)
     box = page.locator(".make-card").first.bounding_box()
     page.screenshot(path=str(OUT / "g03b_faithful.png"),
                     clip={"x": box["x"] - 12, "y": box["y"] - 12, "width": box["width"] + 24, "height": box["height"] + 24})
     print("shot g03b_faithful")
+    page.evaluate("localStorage.removeItem('studio.scriptMode')")
     b.close()

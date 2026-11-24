@@ -121,15 +121,22 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
             <select id="selTranscript"></select>
           </div>
           <div class="tinfo" id="tInfo"></div>
-          <div class="row" data-sm="smScript">
-            <label style="color:var(--ink)">台本の作り方</label>
-            <select id="selScriptMode" style="width:auto">
-              <option value="normal">ふつう（AI が台本に書き直す）</option>
-              <option value="expand">拡張（中身はそのまま、説明を足して膨らませる）</option>
-              <option value="faithful">忠実（原稿の言葉のまま、区切るだけ）</option>
-            </select>
-            <span class="note" id="faithfulNote"></span>
-          </div>
+          <!-- 台本の作り方：かんたん表示でもしまわずに、3つを並べて見せる（作る前に選ぶことなので） -->
+          <fieldset class="mode-pick" id="scriptModePick">
+            <legend>台本の作り方を選ぶ</legend>
+            <label class="mode-card"><input type="radio" name="scriptMode" value="normal">
+              <b>AI生成</b><span>AI が原稿を、聞きやすい台本に書き直します。章・対話の場面・締めのあいさつも足します</span></label>
+            <label class="mode-card"><input type="radio" name="scriptMode" value="faithful">
+              <b>忠実に再現</b><span>原稿の言葉は変えずに、スライドに区切るだけにします</span></label>
+            <label class="mode-card"><input type="radio" name="scriptMode" value="expand">
+              <b>台本を拡張</b><span>中身と話の順番はそのままに、説明や例を足して膨らませます</span></label>
+          </fieldset>
+          <p class="note" id="faithfulNote"></p>
+          <select id="selScriptMode" hidden aria-hidden="true" tabindex="-1">
+            <option value="normal">AI生成</option>
+            <option value="faithful">忠実に再現</option>
+            <option value="expand">台本を拡張</option>
+          </select>
           <div class="row">
             <button id="btnScript">台本を作る</button>
             <button class="ghost" id="btnAll" data-sm="smScript">台本からスライドまで続けて作る</button>

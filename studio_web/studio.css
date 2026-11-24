@@ -774,3 +774,17 @@ details.side-more h4{margin:12px 0 4px}
 /* 🏠 ホーム：見るフォルダ（起点）へ戻る。文字が切れないように */
 #btnHome{white-space:nowrap;flex:none;font-size:14px;font-weight:700;color:var(--ink,#222)}
 #btnHome:disabled{opacity:.45}
+
+/* 台本の作り方：3つを並べて選ぶ（かんたん表示でもしまわない） */
+.mode-pick{border:0;margin:6px 0 4px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mode-pick legend{padding:0;margin-bottom:6px;font-weight:700;color:var(--ink);font-size:15px}
+.mode-card{position:relative;display:flex;flex-direction:column;gap:4px;padding:12px 14px 12px 40px;border:2px solid var(--line);
+  border-radius:var(--radius);background:var(--panel);color:var(--ink);cursor:pointer;min-width:0}
+.mode-card input{position:absolute;left:14px;top:15px;width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.mode-card b{font-size:16px}
+.mode-card span{font-size:13px;line-height:1.55;color:var(--ink)}
+.mode-card:hover{border-color:var(--accent)}
+.mode-card.on{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent) inset}
+.mode-card:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
+#faithfulNote{margin:4px 0 8px}
+@media (max-width:900px){.mode-pick{grid-template-columns:1fr}}

@@ -787,7 +787,7 @@ document.querySelectorAll("[data-sm]").forEach((el) => { const ph = document.cre
 // しまった設定のうち、ふだんと違うものを見出しの横に出す（しまったまま変わっていることに気づけるように）
 function smSummary() {
   const set = (id, t) => { const s = document.querySelector(`#${id} .sm-sum`); if (s) s.textContent = t ? `（${t}）` : ""; };
-  set("smScript", { faithful: "忠実モード", expand: "拡張モード" }[$("selScriptMode").value] || "");
+  set("smScript", "");          // 台本の作り方は、しまわずに画面に出している
   const eng = document.querySelector('input[name="ttsEngine"]:checked')?.value;
   set("smTts", eng === "voicevox" ? "VOICEVOX" : eng === "minimax" ? "MiniMax" : "");
   set("smSlides", [$("selTaste").value === "none" ? "画像なし" : "画像あり",
@@ -2983,19 +2983,33 @@ function previewSlides(html) {
 }
 
 // ---- 作業 ----
-// 忠実モード（原稿の言葉のまま区切るだけ）。選んだかどうかはこのパソコンで覚えておく
-// 台本の作り方（ふつう／拡張／忠実）。このパソコンに覚える（前の「忠実モード」のチェックも引き継ぐ）
+// 台本の作り方（AI生成 normal／忠実に再現 faithful／台本を拡張 expand）。画面には3つの選択肢（ラジオ）を出し、
+// 値は隠した selScriptMode に持つ（ほかの処理はこれを読む）。このパソコンに覚える（前の「忠実モード」のチェックも引き継ぐ）
 const SCRIPT_MODE_NOTE = {
   normal: "",
   expand: "原稿の意味と話の順番はそのままに、説明・例・つなぎの言葉を足して 1.5倍くらいに膨らませます。対話の場面は、要るときだけ足します（あとで「対話を外す」で外せます）。",
   faithful: "AI は台本を書き直さず、スライドに区切るだけにします（章・対話・締めのあいさつも足しません）。" };
-const MODE_TITLE = { faithful: "（忠実モード）", expand: "（拡張モード）" };
-function showScriptMode() { $("faithfulNote").textContent = SCRIPT_MODE_NOTE[$("selScriptMode").value] || ""; smSummary(); }
+const MODE_TITLE = { normal: "（AI生成）", faithful: "（忠実に再現）", expand: "（台本を拡張）" };
+function showScriptMode() {
+  const m = $("selScriptMode").value;
+  document.querySelectorAll('input[name="scriptMode"]').forEach((r) => {
+    r.checked = r.value === m;
+    r.closest(".mode-card").classList.toggle("on", r.checked);
+  });
+  $("faithfulNote").textContent = SCRIPT_MODE_NOTE[m] || "";
+  $("faithfulNote").hidden = !SCRIPT_MODE_NOTE[m];
+  smSummary();
+}
 try {
   const m = localStorage.getItem("studio.scriptMode") || (localStorage.getItem("studio.faithful") === "1" ? "faithful" : "normal");
   if (SCRIPT_MODE_NOTE[m] !== undefined) $("selScriptMode").value = m;
 } catch (e) { /* 覚えられなくても動く */ }
-$("selScriptMode").onchange = () => { try { localStorage.setItem("studio.scriptMode", $("selScriptMode").value); } catch (e) { /* 同上 */ } showScriptMode(); };
+function setScriptMode(m) {
+  $("selScriptMode").value = m;
+  try { localStorage.setItem("studio.scriptMode", m); } catch (e) { /* 覚えられなくても動く */ }
+  showScriptMode();
+}
+document.querySelectorAll('input[name="scriptMode"]').forEach((r) => { r.onchange = () => { if (r.checked) setScriptMode(r.value); }; });
 showScriptMode();
 const scriptMode = () => ({ mode: $("selScriptMode").value });
 $("btnScript").onclick = () => runJob({ kind: "script", input: $("selTranscript").value, ...scriptMode() },
