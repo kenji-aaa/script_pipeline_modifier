@@ -214,7 +214,7 @@ function fillSlideOptions() {
 const LOOKS = {
   yawaraka: { theme: "soft-pop", taste: "softpop" },
   hazumu: { theme: "bounce-pop", taste: "pop" },
-  colorful: { theme: "pop-blue", taste: "pop" },
+  sukkiri: { theme: "pop-blue", taste: "pop" },
 };
 let LOOK_CUSTOM = false;          // 「ほかの組み合わせ」を押した（選んだ値がたまたまセットと同じでも、選ぶ欄を出したままにする）
 function currentLook() {

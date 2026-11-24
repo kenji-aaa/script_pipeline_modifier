@@ -18,7 +18,7 @@ SLIDE = 7                       # 画像と文字が両方あるスライド
 LOOKS = {
     "yawaraka": ("忠実_やわらか", "soft-pop"),       # やわらかイラスト
     "hazumu": ("忠実_はずむ", "bounce-pop"),         # ポップ（日本風の線画）
-    "colorful": ("忠実_はずむ", "pop-blue"),         # ポップ（日本風の線画）
+    "sukkiri": ("忠実_はずむ", "pop-blue"),         # ポップ（日本風の線画）
 }
 
 with sync_playwright() as p:
