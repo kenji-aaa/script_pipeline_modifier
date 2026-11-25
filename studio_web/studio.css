@@ -813,3 +813,14 @@ details.side-more h4{margin:12px 0 4px}
 .home-manual-tabs button{font-size:15px}
 .home-manual-tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 #homeManualFrame{display:block;width:100%;height:calc(100vh - 330px);min-height:520px;border:2px solid var(--line);border-radius:14px;background:#fff}
+
+/* 左上のロゴは、ホームへ戻るボタン */
+button.rail-logo{border:0;padding:0;cursor:pointer;display:block;transition:transform .15s}
+button.rail-logo:hover{transform:scale(1.08)}
+button.rail-logo:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){button.rail-logo{transition:none}button.rail-logo:hover{transform:none}}
+/* ボタン全体の見た目（ポップの青いボタンなど）に負けず、ロゴの色・大きさのままにする */
+.rail button.rail-logo,html.ui-pop .rail button.rail-logo{width:34px;min-width:34px;height:34px;padding:0;border:0;border-radius:10px;
+  background:linear-gradient(135deg,#f59e0b,#b45309);color:transparent;line-height:0;filter:none}
+html.ui-pop .rail button.rail-logo{background:linear-gradient(135deg,#ffd43b,#e8590c);
+  box-shadow:0 0 0 2px var(--gold-hi,#f3d58a),0 0 12px rgba(255,214,102,.6)}

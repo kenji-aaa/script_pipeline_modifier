@@ -507,6 +507,8 @@ async function goHome() {
   [...$("folders").children].forEach((x) => x.classList.remove("sel"));
   updateHome();
 }
+// 左上のロゴ：押すとホーム（「左の一覧から動画を選んでください」）へ。保存していない直しがあれば goHome が確かめる
+$("railLogo")?.addEventListener("click", () => goHome());
 function updateHome() { $("btnHome").disabled = !PROJ; }
 // ホームの使い方：ホームで「使い方」を押すと大きく出す（help.js から。もう一度押すと閉じる）。
 // タブで切り替える。最初はサーバーモードなら「本日のテスト」、いつものスタジオなら「かんたん使い方」
