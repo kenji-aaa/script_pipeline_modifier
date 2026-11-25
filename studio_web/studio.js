@@ -2063,7 +2063,7 @@ const vvLocalOn = () => !!(ST.remote && $("vvLocal").checked);
 // 声を作る場所の選び方（localStorage studio.vvLocal）："1"＝このPCで（自分で選んだ）、"0"＝サーバーで（自分で選んだ）、
 // 無し＝既定。既定では、まずこのPCの VOICEVOX を使う。つながらなければ、エラーにせずサーバーの VOICEVOX で作る
 // （10人で使うとサーバーの VOICEVOX に集中して待つので、入っている人は自分のPCで作る）
-let VVL_PREF = null;
+let VVL_PREF = null, VVL_TOLD = false;
 try { VVL_PREF = localStorage.getItem("studio.vvLocal"); } catch (e) {}
 // このPCで作れるか。true＝作れる、false＝既定なのでサーバーへ切り替えた、null＝自分で選んだのにつながらない
 async function vvLocalReady() {
@@ -2072,9 +2072,19 @@ async function vvLocalReady() {
   $("vvLocal").checked = false;              // 既定のときだけ、黙ってサーバーへ（選んだことにはしない＝次に開いたらまた試す）
   const box = $("vvLocalState");
   if (/断っています/.test(box.textContent)) {
-    // VOICEVOX は動いているが、トンネルのアドレスからの呼び出しを断っている（初期設定）：設定の案内は残す
-    box.innerHTML = `いまは <b>サーバーの VOICEVOX</b> で作ります。` + box.innerHTML.replace("もう一度確かめる", "設定したので、このPCで作る");
-    box.querySelector("[data-vvl-retry]")?.addEventListener("click", () => { $("vvLocal").checked = true; $("vvLocal").dispatchEvent(new Event("change")); });
+    // VOICEVOX は動いているが、トンネルのアドレスからの呼び出しを断っている（初期設定）：設定の手順は残す
+    box.insertAdjacentHTML("afterbegin", `いまは <b>サーバーの VOICEVOX</b> で作ります。`);
+    const retry = box.querySelector("[data-vvl-retry]");
+    if (retry) {
+      retry.textContent = "設定したので、このPCで作る";
+      retry.onclick = () => { $("vvLocal").checked = true; $("vvLocal").dispatchEvent(new Event("change")); };
+    }
+    box.querySelector("[data-vvl-open]")?.addEventListener("click", () => vvLocalWatch());
+    // 声の設定の欄は、かんたん表示ではしまってあるので、1回だけ知らせる
+    if (!VVL_TOLD) {
+      VVL_TOLD = true;
+      toast("このPCの VOICEVOX は、設定を1つ変えると使えます（いまはサーバーの VOICEVOX で作ります）。音声のタブの「声・辞書・読みのチェックなど」→「声と間の設定」に手順があります。");
+    }
   } else {
     box.innerHTML = `このPCに VOICEVOX が見つからないので、<b>サーバーの VOICEVOX</b> で作ります。
       このPCで作るときは、VOICEVOX を起動してから上のチェックを入れてください。`;
@@ -2109,15 +2119,42 @@ async function vvLocalCheck() {
   } catch (e) {}
   let running = false;                       // 動いているが、このスタジオからの呼び出しを断っている
   try { await fetch(VV_LOCAL + "/version", { mode: "no-cors" }); running = true; } catch (e) {}
+  // VOICEVOX は、よそのアドレス（トンネル）からの呼び出しを 403 で断る（勝手に使われないための VOICEVOX の守り）。
+  // スタジオの画面からは設定を変えられない（変えられたら守りにならない）ので、本人が1回で変えられるよう手順を出す
   box.innerHTML = running
-    ? `<span class="warn">このPCの VOICEVOX は動いていますが、スタジオからの呼び出しを断っています。</span><br>
-       一度だけ設定が要ります：<a href="${VV_LOCAL}/setting" target="_blank" rel="noopener">VOICEVOX のエンジン設定</a> を開き、
-       「CORS Policy Mode」を <b>all</b> にして保存し、VOICEVOX を起動し直してから <button class="ghost small" type="button" data-vvl-retry>もう一度確かめる</button>`
+    ? `<span class="warn">このPCの VOICEVOX は動いていますが、スタジオからの呼び出しを断っています。</span>
+       一度だけ設定が要ります（2分ほど）：
+       <ol class="vvl-steps">
+         <li><a class="btn-like" href="${VV_LOCAL}/setting" target="_blank" rel="noopener" data-vvl-open>VOICEVOX の設定を開く</a>（別のタブで開きます）</li>
+         <li>「CORS Policy Mode」を <b>all</b> にして、いちばん下の <b>保存</b> を押す</li>
+         <li>VOICEVOX を閉じて、もう一度起動する（設定は起動し直すと効きます）</li>
+       </ol>
+       <span class="note" data-vvl-watch>起動し直すと、ここで自動で確かめます。</span>
+       <button class="ghost small" type="button" data-vvl-retry>もう一度確かめる</button>`
     : `<span class="warn">このPCの VOICEVOX につながりません。</span> VOICEVOX を起動してから
        <button class="ghost small" type="button" data-vvl-retry>もう一度確かめる</button><br>
        <span class="note">ブラウザーが「ローカル ネットワーク上のデバイスへのアクセス」の許可を聞いてきたら「許可」を押してください。</span>`;
   box.querySelector("[data-vvl-retry]").onclick = () => loadVv(true);
+  box.querySelector("[data-vvl-open]")?.addEventListener("click", () => vvLocalWatch());
   return false;
+}
+// 設定を開いたあと、5秒ごとに（2分まで）つながるかを確かめる。つながったら「このPCで作る」にして声の一覧を読み直す
+let VVL_WATCH = 0;
+function vvLocalWatch() {
+  clearInterval(VVL_WATCH);
+  const until = Date.now() + 2 * 60 * 1000;
+  VVL_WATCH = setInterval(async () => {
+    const note = document.querySelector("[data-vvl-watch]");
+    if (Date.now() > until) { clearInterval(VVL_WATCH); if (note) note.textContent = "まだつながりません。起動し直したら「もう一度確かめる」を押してください。"; return; }
+    try {
+      const r = await fetch(VV_LOCAL + "/version");
+      if (!r.ok) return;
+    } catch (e) { return; }
+    clearInterval(VVL_WATCH);
+    $("vvLocal").checked = true;
+    $("vvLocal").dispatchEvent(new Event("change"));     // 自分で選んだことにする（loadVv がこのPCの声の一覧を読む）
+    toast("このPCの VOICEVOX につながりました。これからは、このPCで声を作ります。");
+  }, 5000);
 }
 // 音声を作っている間、親のPCから届く依頼をこのPCの VOICEVOX で作って返す
 async function vvRelayLoop(id) {
