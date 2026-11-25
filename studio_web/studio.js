@@ -161,6 +161,7 @@ async function init() {
   if (!TOKEN) { document.body.innerHTML = "<p style='padding:40px'>start_studio.bat から開いてください。</p>"; return; }
   ST = await api("/api/state");
   renderServer();
+  homeManual();
   $("btnBulk").hidden = !IS_ADMIN();
   renderConn();
   renderRoots();
@@ -508,6 +509,22 @@ async function goHome() {
   updateHome();
 }
 function updateHome() { $("btnHome").disabled = !PROJ; }
+// ホームの使い方：タブで切り替える。最初はサーバーモードなら「本日のテスト」、いつものスタジオなら「かんたん使い方」
+function homeManual(page) {
+  const tabs = [...document.querySelectorAll("[data-hm]")];
+  if (!page) page = ST && ST.serverMode ? "today.html" : "quick.html";
+  tabs.forEach((b) => {
+    if (b.dataset.hm === "today.html") b.hidden = !(ST && ST.serverMode);
+    b.setAttribute("aria-selected", String(b.dataset.hm === page));
+    b.classList.toggle("on", b.dataset.hm === page);
+  });
+  const f = $("homeManualFrame");
+  if (f && f.dataset.page !== page) { f.dataset.page = page; f.src = "/static/manual/" + page; }
+}
+document.querySelector(".home-manual-tabs")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-hm]");
+  if (b) homeManual(b.dataset.hm);
+});
 $("btnHome").onclick = goHome;
 
 // ---- 見るフォルダ（一覧の起点）：最近使ったフォルダから選ぶ／Windows のフォルダ選択 ----

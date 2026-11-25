@@ -805,3 +805,11 @@ details.side-more h4{margin:12px 0 4px}
 
 /* サーバーモード：ほかの人の作業・変更のお知らせ（動画名の帯の下） */
 .others-note{margin:6px 0 0;padding:8px 12px;border-radius:10px;background:#fff6d6;border:2px solid #c8952e;color:#1d1830;font-size:14px;line-height:1.6}
+
+/* ホームの使い方（大きく出す） */
+.empty{margin-top:24px}
+.home-manual{width:100%;max-width:1000px;justify-self:center;margin:18px auto 24px;padding:0 16px;text-align:left;box-sizing:border-box}
+.home-manual-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.home-manual-tabs button{font-size:15px}
+.home-manual-tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+#homeManualFrame{display:block;width:100%;height:calc(100vh - 330px);min-height:520px;border:2px solid var(--line);border-radius:14px;background:#fff}

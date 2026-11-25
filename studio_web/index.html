@@ -73,6 +73,15 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <div class="row" style="justify-content:center"><button class="ghost" id="btnPickRoot2" title="左の一覧の大もとのフォルダを変える">一覧のフォルダを変える…</button>
         <a class="te-help" href="/static/manual/index.html" target="_blank" rel="noopener">？ 使い方</a></div>
       </div>
+      <!-- ホームでは、使い方を大きく出す（動画を選ぶ前に読めるように）。サーバーモードでは「本日のテスト」から -->
+      <div class="home-manual" id="homeManual">
+        <div class="home-manual-tabs" role="tablist" aria-label="使い方">
+          <button type="button" role="tab" class="ghost" data-hm="today.html" hidden>本日のテストの使い方</button>
+          <button type="button" role="tab" class="ghost" data-hm="quick.html">かんたん使い方</button>
+          <button type="button" role="tab" class="ghost" data-hm="index.html">くわしい使い方</button>
+        </div>
+        <iframe id="homeManualFrame" title="使い方"></iframe>
+      </div>
     </section>
 
     <section id="projectView" hidden>
