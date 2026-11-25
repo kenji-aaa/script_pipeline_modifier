@@ -2087,7 +2087,7 @@ async function vvLocalReady() {
     }
   } else {
     box.innerHTML = `このPCに VOICEVOX が見つからないので、<b>サーバーの VOICEVOX</b> で作ります。
-      このPCで作るときは、VOICEVOX を起動してから上のチェックを入れてください。`;
+      このPCで作るときは、スタートメニューから VOICEVOX を起動してください。<span data-vvl-watch>2分以内に起動すれば、自動でこのPCに切り替わります。</span>`;
   }
   return false;
 }
@@ -2131,16 +2131,19 @@ async function vvLocalCheck() {
        </ol>
        <span class="note" data-vvl-watch>起動し直すと、ここで自動で確かめます。</span>
        <button class="ghost small" type="button" data-vvl-retry>もう一度確かめる</button>`
-    : `<span class="warn">このPCの VOICEVOX につながりません。</span> VOICEVOX を起動してから
+    : `<span class="warn">このPCの VOICEVOX につながりません。</span>
+       スタートメニューから <b>VOICEVOX</b> を起動してください（画面からは起動できません）。<span class="note" data-vvl-watch>起動すると、ここで自動で確かめます。</span>
        <button class="ghost small" type="button" data-vvl-retry>もう一度確かめる</button><br>
        <span class="note">ブラウザーが「ローカル ネットワーク上のデバイスへのアクセス」の許可を聞いてきたら「許可」を押してください。</span>`;
   box.querySelector("[data-vvl-retry]").onclick = () => loadVv(true);
-  box.querySelector("[data-vvl-open]")?.addEventListener("click", () => vvLocalWatch());
+  box.querySelector("[data-vvl-open]")?.addEventListener("click", () => vvLocalWatch(true));
+  if (!running) vvLocalWatch(false);         // 起動するのを待つ（起動したら自動でつなぐ）
   return false;
 }
-// 設定を開いたあと、5秒ごとに（2分まで）つながるかを確かめる。つながったら「このPCで作る」にして声の一覧を読み直す
+// 設定を開いたあと・起動を待つ間、5秒ごとに（2分まで）つながるかを確かめる。つながったら「このPCで作る」にして声の一覧を読み直す。
+// pick：自分で選んだことにする（設定を開くボタンを押した）。false なら、既定のまま（次に開いたときもまた試す）
 let VVL_WATCH = 0;
-function vvLocalWatch() {
+function vvLocalWatch(pick = true) {
   clearInterval(VVL_WATCH);
   const until = Date.now() + 2 * 60 * 1000;
   VVL_WATCH = setInterval(async () => {
@@ -2151,8 +2154,10 @@ function vvLocalWatch() {
       if (!r.ok) return;
     } catch (e) { return; }
     clearInterval(VVL_WATCH);
+    if (!ST.remote || (VVL_PREF === "0")) return;      // サーバーで作ると自分で選んだ人は切り替えない
     $("vvLocal").checked = true;
-    $("vvLocal").dispatchEvent(new Event("change"));     // 自分で選んだことにする（loadVv がこのPCの声の一覧を読む）
+    if (pick) $("vvLocal").dispatchEvent(new Event("change"));   // 自分で選んだことにする（loadVv がこのPCの声の一覧を読む）
+    else loadVv(true);                                           // 既定のまま、このPCの声の一覧を読む
     toast("このPCの VOICEVOX につながりました。これからは、このPCで声を作ります。");
   }, 5000);
 }
