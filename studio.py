@@ -2851,6 +2851,45 @@ def find_cloudflared():
     return None
 
 
+def _end_with_me(proc):
+    """Windows：スタジオが終わったら（黒い窓を×で閉じても）、この子のプログラムも一緒に終わるようにする。
+    閉じても cloudflared だけが残ると、前のアドレスのまま今のサーバーにつながり続ける（配り直す前のアドレスが使えてしまう）。
+    ジョブ（KILL_ON_JOB_CLOSE）にまとめ、ジョブの持ち手をこのプログラムが終わるまで持っておく"""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+
+        class Basic(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+
+        class Extended(ctypes.Structure):
+            _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", ctypes.c_uint64 * 6),
+                        ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                        ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+        job = TUNNEL.get("job") or k32.CreateJobObjectW(None, None)
+        if not job:
+            raise OSError(ctypes.get_last_error())
+        info = Extended()
+        info.BasicLimitInformation.LimitFlags = 0x2000            # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):   # 9 = ExtendedLimitInformation
+            raise OSError(ctypes.get_last_error())
+        if not k32.AssignProcessToJobObject(job, int(proc._handle)):
+            raise OSError(ctypes.get_last_error())
+        TUNNEL["job"] = job
+    except Exception as e:
+        print(f"（cloudflared をスタジオとまとめられませんでした。止めるときはタスク マネージャーで止めてください：{e}）")
+
+
 def start_quick_tunnel(port):
     """クイックトンネル（ドメイン不要・お試し用）を立ち上げ、共有用アドレス（https://…trycloudflare.com）を拾う。"""
     exe = find_cloudflared()
@@ -2861,6 +2900,7 @@ def start_quick_tunnel(port):
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     TUNNEL["proc"] = proc
+    _end_with_me(proc)
 
     def read():
         for line in proc.stdout:
