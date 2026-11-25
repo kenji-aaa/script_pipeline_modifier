@@ -2087,7 +2087,9 @@ async function vvLocalReady() {
     }
   } else {
     box.innerHTML = `このPCに VOICEVOX が見つからないので、<b>サーバーの VOICEVOX</b> で作ります。
-      このPCで作るときは、スタートメニューから VOICEVOX を起動してください（最小化で大丈夫です）。<span data-vvl-watch>2分以内に起動すれば、自動でこのPCに切り替わります。</span>`;
+      このPCで作るときは、スタートメニューから VOICEVOX を起動してください（最小化で大丈夫です）。<span data-vvl-watch>2分以内に起動すれば、自動でこのPCに切り替わります。</span><br>
+      <span class="note">起動しているのにこう出るときは、ブラウザーが「ローカル ネットワーク上のデバイスへのアクセス」を止めています。
+      許可を聞かれたら「許可」を押してください（聞かれないときは、アドレス欄の左の鍵のマークから許可できます）。</span>`;
   }
   return false;
 }
