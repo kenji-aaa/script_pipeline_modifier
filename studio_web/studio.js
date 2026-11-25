@@ -2036,7 +2036,7 @@ let VV = null;            // { speakers: [[id, 名前]], credits, error }
 const ttsEngine = () => (document.querySelector('input[name="ttsEngine"]:checked') || {}).value || (ST.tts.engine || "minimax");
 function showEngine() {
   const e = ttsEngine();
-  document.querySelectorAll("#ttsSetBox [data-eng]").forEach((el) => { el.hidden = el.dataset.eng !== e || ("vvlocal" in el.dataset && !ST.remote); });
+  document.querySelectorAll("#ttsSetBox [data-eng], #vvlBox").forEach((el) => { el.hidden = el.dataset.eng !== e || ("vvlocal" in el.dataset && !ST.remote); });
   ttsWhere(e);
   smSummary();
   if (e === "voicevox") loadVv();
@@ -2083,7 +2083,7 @@ async function vvLocalReady() {
     // 声の設定の欄は、かんたん表示ではしまってあるので、1回だけ知らせる
     if (!VVL_TOLD) {
       VVL_TOLD = true;
-      toast("このPCの VOICEVOX は、設定を1つ変えると使えます（いまはサーバーの VOICEVOX で作ります）。音声のタブの「声・辞書・読みのチェックなど」→「声と間の設定」に手順があります。");
+      toast("このPCの VOICEVOX は、設定を1つ変えると使えます（いまはサーバーの VOICEVOX で作ります）。音声のタブのいちばん上の「声を作る場所」に手順があります。");
     }
   } else {
     box.innerHTML = `このPCに VOICEVOX が見つからないので、<b>サーバーの VOICEVOX</b> で作ります。

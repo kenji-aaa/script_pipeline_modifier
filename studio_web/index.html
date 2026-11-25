@@ -165,6 +165,13 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <div class="pane" data-pane="v" hidden>
         <article class="card">
           <div class="row"><label>完成台本</label><select id="ttsScript"></select></div>
+          <!-- 声を作る場所（トンネル越し・VOICEVOX のときだけ）：設定の奥にしまわず、音声のタブを開いたらすぐ見える所に出す -->
+          <div class="vvl-box" id="vvlBox" data-eng="voicevox" data-vvlocal hidden>
+            <div class="vvl-head"><b>🎙️ 声を作る場所</b>
+              <label class="chk" style="color:var(--ink)"><input type="checkbox" id="vvLocal">
+                このPCの VOICEVOX で作る（サーバーの VOICEVOX の代わりに、このPCに入っている VOICEVOX を使います）</label></div>
+            <div class="note" id="vvLocalState"></div>
+          </div>
           <div class="row" data-sm="smTts"><label>音声のフォルダ名</label><input id="ttsName" style="flex:1;max-width:360px"></div>
           <details id="ttsSetBox" data-sm="smTts">
             <summary class="note">声と間の設定</summary>
@@ -181,10 +188,6 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
                 <span class="note">音量</span><input type="number" id="ttsVol" step="0.1" min="0" max="2" style="width:70px">
                 <span class="note">高さ</span><input type="number" id="ttsPitch" step="1" min="-12" max="12" style="width:70px"></div>
               <label data-eng="minimax">感情</label><select id="ttsEmotion" data-eng="minimax"></select>
-              <label data-eng="voicevox" data-vvlocal hidden>声を作る場所</label><div data-eng="voicevox" data-vvlocal hidden>
-                <label class="chk" style="color:var(--ink)"><input type="checkbox" id="vvLocal">
-                  このPCの VOICEVOX で作る（親のPCの代わりに、このPCに入っている VOICEVOX を使います）</label>
-                <div class="note" id="vvLocalState"></div></div>
               <label data-eng="voicevox">ナレーターの声</label><div class="row" style="margin:0" data-eng="voicevox">
                 <select id="vvVoice" style="min-width:220px"></select><button class="ghost small" id="vvTry" type="button">▶ 試聴</button>
                 <span class="note" id="vvState"></span></div>
