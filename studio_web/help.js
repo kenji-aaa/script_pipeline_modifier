@@ -68,16 +68,21 @@
   $h("helpPage").onchange = () => show($h("helpPage").value);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !d.hidden) closeHelp(); });
 
+  // ホーム（動画を選ぶ前）では、引き出しではなくホームに大きく出す（studio.js の toggleHomeManual）
+  const atHome = () => typeof PROJ !== "undefined" && !PROJ && typeof window.toggleHomeManual === "function"
+    && document.getElementById("empty") && !document.getElementById("empty").hidden
+    && !(document.querySelector(".te") && !document.querySelector(".te").hidden);
   // 「？ 使い方」のリンクは、別のタブではなくこの引き出しで開く（Ctrl＋クリックなら別のタブ）
   document.addEventListener("click", (e) => {
     const a = e.target.closest("a.te-help");
     if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
+    if (atHome() && !a.dataset.help) { closeHelp(); return window.toggleHomeManual(); }
     if (!d.hidden && $h("helpFrame").dataset.page === here()) return closeHelp();
     openHelp(a.dataset.help || here());
   });
   const rail = document.getElementById("railHelp");
-  if (rail) rail.onclick = () => (d.hidden ? openHelp() : closeHelp());
+  if (rail) rail.onclick = () => (atHome() ? (closeHelp(), window.toggleHomeManual()) : d.hidden ? openHelp() : closeHelp());
 
   // 開いたまま工程を切り替えたら、その工程の説明へ
   if (typeof showTab === "function") {

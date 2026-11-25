@@ -161,7 +161,6 @@ async function init() {
   if (!TOKEN) { document.body.innerHTML = "<p style='padding:40px'>start_studio.bat から開いてください。</p>"; return; }
   ST = await api("/api/state");
   renderServer();
-  homeManual();
   $("btnBulk").hidden = !IS_ADMIN();
   renderConn();
   renderRoots();
@@ -509,7 +508,13 @@ async function goHome() {
   updateHome();
 }
 function updateHome() { $("btnHome").disabled = !PROJ; }
-// ホームの使い方：タブで切り替える。最初はサーバーモードなら「本日のテスト」、いつものスタジオなら「かんたん使い方」
+// ホームの使い方：ホームで「使い方」を押すと大きく出す（help.js から。もう一度押すと閉じる）。
+// タブで切り替える。最初はサーバーモードなら「本日のテスト」、いつものスタジオなら「かんたん使い方」
+window.toggleHomeManual = () => {
+  const hm = $("homeManual");
+  hm.hidden = !hm.hidden;
+  if (!hm.hidden) { homeManual($("homeManualFrame").dataset.page || undefined); hm.scrollIntoView({ behavior: "smooth", block: "start" }); }
+};
 function homeManual(page) {
   const tabs = [...document.querySelectorAll("[data-hm]")];
   if (!page) page = ST && ST.serverMode ? "today.html" : "quick.html";
