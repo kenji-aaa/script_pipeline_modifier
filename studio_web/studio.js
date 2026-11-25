@@ -2087,7 +2087,7 @@ async function vvLocalReady() {
     }
   } else {
     box.innerHTML = `このPCに VOICEVOX が見つからないので、<b>サーバーの VOICEVOX</b> で作ります。
-      このPCで作るときは、スタートメニューから VOICEVOX を起動してください。<span data-vvl-watch>2分以内に起動すれば、自動でこのPCに切り替わります。</span>`;
+      このPCで作るときは、スタートメニューから VOICEVOX を起動してください（最小化で大丈夫です）。<span data-vvl-watch>2分以内に起動すれば、自動でこのPCに切り替わります。</span>`;
   }
   return false;
 }
@@ -2114,8 +2114,7 @@ async function vvLocalCheck() {
   box.textContent = "このPCの VOICEVOX を確かめています …";
   try {
     const v = await (await vvLocalFetch("/version")).json();
-    box.innerHTML = `✅ このPCの VOICEVOX（${esc(v)}）につながりました。
-      <b>音声を作り終わるまで、VOICEVOX は閉じないでください</b>（小さくしておくのは大丈夫です）。`;
+    box.innerHTML = `✅ このPCの VOICEVOX（${esc(v)}）につながりました。スタジオを使う間は、VOICEVOX を起動しておいてください（最小化で大丈夫です）。`;
     return true;
   } catch (e) {}
   let running = false;                       // 動いているが、このスタジオからの呼び出しを断っている
@@ -2133,7 +2132,7 @@ async function vvLocalCheck() {
        <span class="note" data-vvl-watch>起動し直すと、ここで自動で確かめます。</span>
        <button class="ghost small" type="button" data-vvl-retry>もう一度確かめる</button>`
     : `<span class="warn">このPCの VOICEVOX につながりません。</span>
-       スタートメニューから <b>VOICEVOX</b> を起動してください（画面からは起動できません）。<span class="note" data-vvl-watch>起動すると、ここで自動で確かめます。</span>
+       スタートメニューから <b>VOICEVOX</b> を起動してください（画面からは起動できません。最小化で大丈夫です）。<span class="note" data-vvl-watch>起動すると、ここで自動で確かめます。</span>
        <button class="ghost small" type="button" data-vvl-retry>もう一度確かめる</button><br>
        <span class="note">ブラウザーが「ローカル ネットワーク上のデバイスへのアクセス」の許可を聞いてきたら「許可」を押してください。</span>`;
   box.querySelector("[data-vvl-retry]").onclick = () => loadVv(true);
@@ -2159,7 +2158,7 @@ function vvLocalWatch(pick = true) {
     $("vvLocal").checked = true;
     if (pick) $("vvLocal").dispatchEvent(new Event("change"));   // 自分で選んだことにする（loadVv がこのPCの声の一覧を読む）
     else loadVv(true);                                           // 既定のまま、このPCの声の一覧を読む
-    toast("このPCの VOICEVOX につながりました。これからは、このPCで声を作ります。音声を作り終わるまで、VOICEVOX は閉じないでください（小さくしておくのは大丈夫です）。");
+    toast("このPCの VOICEVOX につながりました。これからは、このPCで声を作ります。スタジオを使う間は、VOICEVOX を起動しておいてください（最小化で大丈夫です）。");
   }, 5000);
 }
 // 音声を作っている間、親のPCから届く依頼をこのPCの VOICEVOX で作って返す
@@ -2559,11 +2558,7 @@ async function runTts(only) {
   if (local) Object.assign(body, { vvClient: true, vvSpeakers: (VV && VV.local && VV.speakers.length && VV.speakers) || await vvLocalSpeakers() });
   const job = await runJob(body, "音声を作る");
   if (job && local) vvRelayLoop(job.id);
-  if (job) job.onDone = (j) => {
-    if (j.status === "done") { TTS_JUST_MADE = true; loadTts(); }   // できたら読みのチェックへ案内
-    // このPCの VOICEVOX で作ったときは、もう閉じてよいことを知らせる（作っている間は閉じると止まるため、つながったときは「閉じない」と出している）
-    if (local && j.status === "done") toast("音声ができました。このPCの VOICEVOX は、もう閉じて大丈夫です（次に音声を作るときに、また起動してください）。");
-  };
+  if (job) job.onDone = (j) => { if (j.status === "done") { TTS_JUST_MADE = true; loadTts(); } };   // できたら読みのチェックへ案内
 }
 $("btnTts").onclick = () => runTts(null);
 $("btnTtsSel").onclick = () => {
