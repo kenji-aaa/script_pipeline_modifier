@@ -2114,7 +2114,8 @@ async function vvLocalCheck() {
   box.textContent = "このPCの VOICEVOX を確かめています …";
   try {
     const v = await (await vvLocalFetch("/version")).json();
-    box.innerHTML = `✅ このPCの VOICEVOX（${esc(v)}）につながりました。`;
+    box.innerHTML = `✅ このPCの VOICEVOX（${esc(v)}）につながりました。
+      <b>音声を作り終わるまで、VOICEVOX は閉じないでください</b>（小さくしておくのは大丈夫です）。`;
     return true;
   } catch (e) {}
   let running = false;                       // 動いているが、このスタジオからの呼び出しを断っている
@@ -2158,7 +2159,7 @@ function vvLocalWatch(pick = true) {
     $("vvLocal").checked = true;
     if (pick) $("vvLocal").dispatchEvent(new Event("change"));   // 自分で選んだことにする（loadVv がこのPCの声の一覧を読む）
     else loadVv(true);                                           // 既定のまま、このPCの声の一覧を読む
-    toast("このPCの VOICEVOX につながりました。これからは、このPCで声を作ります。");
+    toast("このPCの VOICEVOX につながりました。これからは、このPCで声を作ります。音声を作り終わるまで、VOICEVOX は閉じないでください（小さくしておくのは大丈夫です）。");
   }, 5000);
 }
 // 音声を作っている間、親のPCから届く依頼をこのPCの VOICEVOX で作って返す
@@ -2170,7 +2171,11 @@ async function vvRelayLoop(id) {
     if (!r.req) { if (r.done) return; continue; }
     const q = r.req;
     let wav = null, err = "";
-    try { wav = await vvLocalWav(q.text, q.speaker, q.patch); } catch (e) { err = e.message || String(e); }
+    try { wav = await vvLocalWav(q.text, q.speaker, q.patch); }
+    catch (e) {
+      err = e.message || String(e);
+      if (/つながりません/.test(err)) err += "（音声を作っている途中で VOICEVOX を閉じませんでしたか？起動し直して、もう一度「音声を作る」を押してください）";
+    }
     await fetch(`/api/vvRelay?t=${encodeURIComponent(TOKEN)}&id=${id}&rid=${q.rid}${err ? `&error=${encodeURIComponent(err)}` : ""}`,
                 { method: "POST", headers: { "X-Token": TOKEN, "Content-Type": "application/octet-stream" }, body: wav || new Blob([]) })
       .catch(() => {});
@@ -2554,7 +2559,11 @@ async function runTts(only) {
   if (local) Object.assign(body, { vvClient: true, vvSpeakers: (VV && VV.local && VV.speakers.length && VV.speakers) || await vvLocalSpeakers() });
   const job = await runJob(body, "音声を作る");
   if (job && local) vvRelayLoop(job.id);
-  if (job) job.onDone = (j) => { if (j.status === "done") { TTS_JUST_MADE = true; loadTts(); } };   // できたら読みのチェックへ案内
+  if (job) job.onDone = (j) => {
+    if (j.status === "done") { TTS_JUST_MADE = true; loadTts(); }   // できたら読みのチェックへ案内
+    // このPCの VOICEVOX で作ったときは、もう閉じてよいことを知らせる（作っている間は閉じると止まるため、つながったときは「閉じない」と出している）
+    if (local && j.status === "done") toast("音声ができました。このPCの VOICEVOX は、もう閉じて大丈夫です（次に音声を作るときに、また起動してください）。");
+  };
 }
 $("btnTts").onclick = () => runTts(null);
 $("btnTtsSel").onclick = () => {
