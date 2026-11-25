@@ -2046,9 +2046,10 @@ async function loadVv(again) {
   $("vvVoice").innerHTML = "";
   if (vvLocalOn()) {                       // このPCの VOICEVOX：声の一覧もこのPCから
     $("vvState").textContent = "";
-    VV = (await vvLocalCheck()) ? { speakers: await vvLocalSpeakers().catch(() => []), local: true }
-                                : { speakers: [], local: true, error: "このPCの VOICEVOX につながっていません（上の案内を見てください）" };
-    return fillVv();
+    const ok = await vvLocalReady();
+    if (ok) { VV = { speakers: await vvLocalSpeakers().catch(() => []), local: true }; return fillVv(); }
+    if (ok === null) { VV = { speakers: [], local: true, error: "このPCの VOICEVOX につながっていません（上の案内を見てください）" }; return fillVv(); }
+    // 既定（自分で選んでいない）で、このPCに VOICEVOX が無い：サーバーの VOICEVOX の声の一覧へ
   }
   $("vvState").textContent = "VOICEVOX を準備しています …（初回は30秒ほど）";
   try { VV = await api("/api/vvSpeakers"); } catch (e) { VV = { speakers: [], error: e.message }; }
@@ -2059,6 +2060,27 @@ async function loadVv(again) {
 // 作り方（文の区切り・間・つなぎ）は親のPCのまま、VOICEVOX を呼ぶところだけをこの画面が受け持つ。
 const VV_LOCAL = "http://127.0.0.1:50021";
 const vvLocalOn = () => !!(ST.remote && $("vvLocal").checked);
+// 声を作る場所の選び方（localStorage studio.vvLocal）："1"＝このPCで（自分で選んだ）、"0"＝サーバーで（自分で選んだ）、
+// 無し＝既定。既定では、まずこのPCの VOICEVOX を使う。つながらなければ、エラーにせずサーバーの VOICEVOX で作る
+// （10人で使うとサーバーの VOICEVOX に集中して待つので、入っている人は自分のPCで作る）
+let VVL_PREF = null;
+try { VVL_PREF = localStorage.getItem("studio.vvLocal"); } catch (e) {}
+// このPCで作れるか。true＝作れる、false＝既定なのでサーバーへ切り替えた、null＝自分で選んだのにつながらない
+async function vvLocalReady() {
+  if (await vvLocalCheck()) return true;
+  if (VVL_PREF !== null) return null;
+  $("vvLocal").checked = false;              // 既定のときだけ、黙ってサーバーへ（選んだことにはしない＝次に開いたらまた試す）
+  const box = $("vvLocalState");
+  if (/断っています/.test(box.textContent)) {
+    // VOICEVOX は動いているが、トンネルのアドレスからの呼び出しを断っている（初期設定）：設定の案内は残す
+    box.innerHTML = `いまは <b>サーバーの VOICEVOX</b> で作ります。` + box.innerHTML.replace("もう一度確かめる", "設定したので、このPCで作る");
+    box.querySelector("[data-vvl-retry]")?.addEventListener("click", () => { $("vvLocal").checked = true; $("vvLocal").dispatchEvent(new Event("change")); });
+  } else {
+    box.innerHTML = `このPCに VOICEVOX が見つからないので、<b>サーバーの VOICEVOX</b> で作ります。
+      このPCで作るときは、VOICEVOX を起動してから上のチェックを入れてください。`;
+  }
+  return false;
+}
 async function vvLocalFetch(path, opt) {
   let r;
   try { r = await fetch(VV_LOCAL + path, opt); }
@@ -2112,9 +2134,10 @@ async function vvRelayLoop(id) {
       .catch(() => {});
   }
 }
-try { $("vvLocal").checked = localStorage.getItem("studio.vvLocal") === "1"; } catch (e) {}
+$("vvLocal").checked = VVL_PREF !== "0";      // 既定はこのPC（つながらなければ vvLocalReady がサーバーへ切り替える）
 $("vvLocal").addEventListener("change", () => {
-  try { localStorage.setItem("studio.vvLocal", $("vvLocal").checked ? "1" : "0"); } catch (e) {}
+  VVL_PREF = $("vvLocal").checked ? "1" : "0";   // 自分で選んだ（次からもこのまま）
+  try { localStorage.setItem("studio.vvLocal", VVL_PREF); } catch (e) {}
   if (!$("vvLocal").checked) $("vvLocalState").textContent = "";
   loadVv(true);
 });
@@ -2472,8 +2495,12 @@ async function runTts(only) {
   const chars = pick ? TTS.items.filter((x) => pick.includes(x.n)).reduce((t, x) => t + x.chars, 0) : TTS.todoChars;
   if (!chars) return toast("作る音声はありません（全部できています）。動画用の書き出しだけなら「動画用に書き出し直す」を押してください。");
   const vv = ST.tts.engine === "voicevox";
-  const local = vv && vvLocalOn();
-  if (local && !(await vvLocalCheck())) return toast("このPCの VOICEVOX につながっていません。声の設定の「声を作る場所」の案内を見てください。");
+  let local = vv && vvLocalOn();
+  if (local) {
+    const ok = await vvLocalReady();
+    if (ok === null) return toast("このPCの VOICEVOX につながっていません。声の設定の「声を作る場所」の案内を見てください。");
+    local = ok;                               // 既定でこのPCに無いときは、サーバーの VOICEVOX で作る
+  }
   const usd = vv ? 0 : chars * (ST.ttsPrice[ST.tts.model] || 100) / 1e6;
   const n = pick ? pick.length : TTS.items.filter((x) => x.kind !== "silent" && !x.done).length;
   if (!await ask({ service: vv ? "VOICEVOX" : "MiniMax", title: "ナレーションの音声を作ります", usd,
