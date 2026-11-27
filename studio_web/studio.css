@@ -802,24 +802,25 @@ details.side-more h4{margin:12px 0 4px}
   box-shadow:0 1px 4px rgba(0,0,0,.35);border-radius:5px}
 .look-combo i{position:absolute;right:6px;top:6px;background:#1d1830;color:#fff;font-style:normal;font-weight:700;
   font-size:12px;padding:2px 8px;border-radius:6px}
-/* 見本を見ながら選ぶ：左でテーマと画像を選び、右にその組み合わせの見本 */
-.cp-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,440px);gap:20px;align-items:start}
-.cp-pick h4,.cp-view h4{margin:4px 0 8px;font-size:17px}
-.cp-themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:14px}
-.cp-tastes{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
-.cp-pick button.cp-card{display:flex;flex-direction:column;gap:4px;padding:6px !important;border:3px solid var(--line) !important;
-  border-radius:10px !important;background:#fff !important;box-shadow:none !important;transform:none !important;color:var(--ink) !important;
-  font-size:13px;font-weight:700;line-height:1.35;text-align:left;cursor:pointer;min-height:0;height:auto}
-.cp-card img{width:100%;border-radius:6px;display:block}
-.cp-themes .cp-card img{aspect-ratio:16/9}
-.cp-tastes .cp-card img{aspect-ratio:3/4;object-fit:cover}
-.cp-card .cp-none{display:grid;place-items:center;aspect-ratio:3/4;border-radius:6px;background:var(--bg);border:1px dashed var(--line)}
-.cp-pick button.cp-card:hover,.cp-pick button.cp-card:focus-visible{border-color:var(--accent) !important}
-.cp-pick button.cp-card[aria-pressed="true"]{border-color:var(--accent) !important;background:var(--accent-soft) !important;box-shadow:0 0 0 3px var(--accent) !important}
+/* 見本を見ながら選ぶ：3列（左からテーマ・画像・見本）。テーマと画像はラジオボタン */
+.cp-wrap{display:grid;grid-template-columns:minmax(240px,1fr) minmax(190px,.75fr) minmax(320px,1.3fr);gap:18px;align-items:start}
+.cp-col{margin:0;padding:6px 8px 8px;border:2px solid var(--line);border-radius:12px;max-height:68vh;overflow:auto}
+.cp-col legend,.cp-view h4{font-weight:700;font-size:17px;padding:0 4px;margin:0 0 6px}
+.cp-radio{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:700;line-height:1.35}
+.cp-radio:hover{background:var(--accent-soft)}
+.cp-radio:has(input:checked){background:var(--accent-soft);box-shadow:0 0 0 2px var(--accent) inset}
+.cp-radio:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:1px}
+.cp-radio input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--accent)}
+.cp-radio img{width:72px;aspect-ratio:16/9;flex:none;border-radius:4px;border:1px solid var(--line);object-fit:cover}
+.cp-radio img.tall{width:42px;aspect-ratio:3/4}
+.cp-radio .cp-none{display:grid;place-items:center;width:42px;aspect-ratio:3/4;flex:none;border-radius:4px;border:1px dashed var(--line);
+  font-style:normal;font-size:11px}
 .cp-view{position:sticky;top:0}
 .cp-view img{width:100%;aspect-ratio:16/9;display:block;border-radius:8px;border:1px solid var(--line);margin-bottom:8px}
 .cp-name{font-weight:700;margin:0 0 6px}
-@media (max-width:900px){.cp-wrap{grid-template-columns:1fr}.cp-view{position:static}}
+.cp-sub{display:grid;grid-template-columns:48% 1fr;gap:10px;align-items:start}
+.cp-sub .note{margin:0}
+@media (max-width:900px){.cp-wrap{grid-template-columns:1fr}.cp-col{max-height:none}.cp-view{position:static}}
 #lookCustom{margin-bottom:6px}
 @media (max-width:1100px){.look-pick{grid-template-columns:repeat(2,minmax(0,1fr))}}
 

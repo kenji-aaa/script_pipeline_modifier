@@ -284,7 +284,7 @@ async function setCombo(theme, taste) {
   showLook();
   smSummary();
 }
-// 見本を見ながら選ぶ：テーマ（章扉の絵）と画像（絵の描き方）を別々に選ぶと、右にその組み合わせの見本が出る。
+// 見本を見ながら選ぶ：3列（左からテーマ・画像・見本）。テーマと画像をラジオボタンで1つずつ選ぶと、右にその組み合わせの見本が出る。
 // 「この組み合わせにする」で決める（押すまでは保存しない）
 $("btnComboGallery").onclick = (ev) => {
   ev.preventDefault();
@@ -293,28 +293,26 @@ $("btnComboGallery").onclick = (ev) => {
   let th = $("selTheme").value, t = $("selTaste").value;
   if (t === "theme") t = (ST.themeTastes || {})[th] || "none";
   if (!tastes.some(([k]) => k === t)) t = tastes[0][0];
+  const radio = (name, k, label, img) => `<label class="cp-radio"><input type="radio" name="${name}" value="${esc(k)}">
+      ${img}<span>${esc(label)}</span></label>`;
   modal("見本を見ながら選ぶ", `<div class="cp-wrap">
-    <div class="cp-pick">
-      <h4>① テーマ（スライドの色・背景）</h4>
-      <div class="cp-themes">${Object.entries(ST.themes).map(([k, v]) => `
-        <button type="button" class="cp-card" data-cth="${esc(k)}" aria-pressed="false">
-          ${has(`${k}__chapter`) ? `<img src="/static/img/combo/${esc(k)}__chapter.jpg" alt="">` : ""}<span>${esc(v)}</span></button>`).join("")}</div>
-      <h4>② 画像（絵の描き方）</h4>
-      <div class="cp-tastes">${tastes.map(([k, v]) => `
-        <button type="button" class="cp-card" data-cta="${esc(k)}" aria-pressed="false">
-          ${has(`taste__${k}`) ? `<img src="/static/img/combo/taste__${esc(k)}.jpg" alt="">` : `<b class="cp-none">画像なし</b>`}<span>${esc(v)}</span></button>`).join("")}</div>
-    </div>
+    <fieldset class="cp-col"><legend>① テーマ</legend>
+      ${Object.entries(ST.themes).map(([k, v]) => radio("cpTheme", k, v,
+        has(`${k}__chapter`) ? `<img src="/static/img/combo/${esc(k)}__chapter.jpg" alt="">` : "")).join("")}</fieldset>
+    <fieldset class="cp-col"><legend>② 画像</legend>
+      ${tastes.map(([k, v]) => radio("cpTaste", k, v,
+        has(`taste__${k}`) ? `<img class="tall" src="/static/img/combo/taste__${esc(k)}.jpg" alt="">` : `<i class="cp-none">なし</i>`)).join("")}</fieldset>
     <div class="cp-view">
-      <h4>この組み合わせの見本</h4>
+      <h4>③ 見本</h4>
       <p class="cp-name" id="cpName"></p>
       <img id="cpMain" alt="本文のページの見本">
-      <img id="cpChapter" alt="章の区切りのページの見本">
-      <p class="note">上は本文のページ、下は章の区切りのページです。写真以外の画像は、作るときにテーマの色に少し寄せて描きます。</p>
+      <div class="cp-sub"><img id="cpChapter" alt="章の区切りのページの見本">
+        <p class="note">上は本文のページ、左は章の区切りのページです。写真以外の画像は、作るときにテーマの色に少し寄せて描きます。</p></div>
       <button type="button" id="cpOk">この組み合わせにする</button>
     </div></div>`, true);
   const draw = () => {
-    document.querySelectorAll("[data-cth]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cth === th));
-    document.querySelectorAll("[data-cta]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cta === t));
+    document.querySelectorAll('input[name="cpTheme"]').forEach((r) => { r.checked = r.value === th; });
+    document.querySelectorAll('input[name="cpTaste"]').forEach((r) => { r.checked = r.value === t; });
     $("cpName").textContent = `${ST.themes[th]} ＋ ${(tastes.find(([k]) => k === t) || [, t])[1]}`;
     $("cpMain").hidden = !has(`${th}__${t}`);
     $("cpMain").src = `/static/img/combo/${th}__${t}.jpg`;
@@ -322,15 +320,17 @@ $("btnComboGallery").onclick = (ev) => {
     $("cpChapter").src = `/static/img/combo/${th}__chapter.jpg`;
   };
   draw();
+  document.querySelector('input[name="cpTheme"]:checked')?.scrollIntoView({ block: "nearest" });
+  $("modalBody").onchange = (e) => {
+    if (e.target.name === "cpTheme") th = e.target.value;
+    if (e.target.name === "cpTaste") t = e.target.value;
+    draw();
+  };
   $("modalBody").onclick = (e) => {
-    const a = e.target.closest("[data-cth]"), b = e.target.closest("[data-cta]");
-    if (a) { th = a.dataset.cth; draw(); }
-    if (b) { t = b.dataset.cta; draw(); }
-    if (e.target.closest("#cpOk")) {
-      closeModal();
-      setCombo(th, t);
-      toast(`「${ST.themes[th]}」＋「${ST.tastes[t] || t}」にしました（これから作るスライドに使います）。`);
-    }
+    if (!e.target.closest("#cpOk")) return;
+    closeModal();
+    setCombo(th, t);
+    toast(`「${ST.themes[th]}」＋「${ST.tastes[t] || t}」にしました（これから作るスライドに使います）。`);
   };
 };
 async function setLook(k) {
