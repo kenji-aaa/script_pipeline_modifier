@@ -284,28 +284,53 @@ async function setCombo(theme, taste) {
   showLook();
   smSummary();
 }
+// 見本を見ながら選ぶ：テーマ（章扉の絵）と画像（絵の描き方）を別々に選ぶと、右にその組み合わせの見本が出る。
+// 「この組み合わせにする」で決める（押すまでは保存しない）
 $("btnComboGallery").onclick = (ev) => {
   ev.preventDefault();
-  const curTheme = $("selTheme").value, curTaste = $("selTaste").value;
+  const has = (k) => (ST.comboSamples || []).includes(k);
   const tastes = COMBO_TASTES.filter(([t]) => [...$("selTaste").options].some((o) => o.value === t));
-  const rows = Object.entries(ST.themes).map(([th, label]) => {
-    const cells = tastes.map(([t, tl]) => (ST.comboSamples || []).includes(`${th}__${t}`)
-      ? `<button type="button" class="combo-cell${th === curTheme && t === curTaste ? " cur" : ""}" data-combo="${esc(th)}|${esc(t)}"
-           title="${esc(label)} ＋ ${esc(tl)}"><img src="/static/img/combo/${esc(th)}__${esc(t)}.jpg" alt="${esc(label)} ＋ ${esc(tl)}"></button>`
-      : `<span></span>`).join("");
-    const ch = (ST.comboSamples || []).includes(`${th}__chapter`)
-      ? `<img src="/static/img/combo/${esc(th)}__chapter.jpg" alt="">` : "";
-    return `<span class="rh">${ch}${esc(label)}</span>${cells}`;
-  }).join("");
-  modal("組み合わせを見比べる", `<p class="note">同じスライドを、テーマ（行）と画像のテイスト（列）を変えて並べました。左の小さな絵は、そのテーマの章の区切り（色がよく分かるページ）です。絵を押すと、その組み合わせにします。</p>
-    <div class="combo-grid" style="grid-template-columns:auto repeat(${tastes.length},minmax(0,200px))"><span></span>${tastes.map(([, tl]) => `<span class="ch">${esc(tl)}</span>`).join("")}${rows}</div>`, true);
+  let th = $("selTheme").value, t = $("selTaste").value;
+  if (t === "theme") t = (ST.themeTastes || {})[th] || "none";
+  if (!tastes.some(([k]) => k === t)) t = tastes[0][0];
+  modal("見本を見ながら選ぶ", `<div class="cp-wrap">
+    <div class="cp-pick">
+      <h4>① テーマ（スライドの色・背景）</h4>
+      <div class="cp-themes">${Object.entries(ST.themes).map(([k, v]) => `
+        <button type="button" class="cp-card" data-cth="${esc(k)}" aria-pressed="false">
+          ${has(`${k}__chapter`) ? `<img src="/static/img/combo/${esc(k)}__chapter.jpg" alt="">` : ""}<span>${esc(v)}</span></button>`).join("")}</div>
+      <h4>② 画像（絵の描き方）</h4>
+      <div class="cp-tastes">${tastes.map(([k, v]) => `
+        <button type="button" class="cp-card" data-cta="${esc(k)}" aria-pressed="false">
+          ${has(`taste__${k}`) ? `<img src="/static/img/combo/taste__${esc(k)}.jpg" alt="">` : `<b class="cp-none">画像なし</b>`}<span>${esc(v)}</span></button>`).join("")}</div>
+    </div>
+    <div class="cp-view">
+      <h4>この組み合わせの見本</h4>
+      <p class="cp-name" id="cpName"></p>
+      <img id="cpMain" alt="本文のページの見本">
+      <img id="cpChapter" alt="章の区切りのページの見本">
+      <p class="note">上は本文のページ、下は章の区切りのページです。写真以外の画像は、作るときにテーマの色に少し寄せて描きます。</p>
+      <button type="button" id="cpOk">この組み合わせにする</button>
+    </div></div>`, true);
+  const draw = () => {
+    document.querySelectorAll("[data-cth]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cth === th));
+    document.querySelectorAll("[data-cta]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cta === t));
+    $("cpName").textContent = `${ST.themes[th]} ＋ ${(tastes.find(([k]) => k === t) || [, t])[1]}`;
+    $("cpMain").hidden = !has(`${th}__${t}`);
+    $("cpMain").src = `/static/img/combo/${th}__${t}.jpg`;
+    $("cpChapter").hidden = !has(`${th}__chapter`);
+    $("cpChapter").src = `/static/img/combo/${th}__chapter.jpg`;
+  };
+  draw();
   $("modalBody").onclick = (e) => {
-    const b = e.target.closest("[data-combo]");
-    if (!b) return;
-    const [th, t] = b.dataset.combo.split("|");
-    closeModal();
-    setCombo(th, t);
-    toast(`「${ST.themes[th]}」＋「${ST.tastes[t] || t}」にしました（これから作るスライドに使います）。`);
+    const a = e.target.closest("[data-cth]"), b = e.target.closest("[data-cta]");
+    if (a) { th = a.dataset.cth; draw(); }
+    if (b) { t = b.dataset.cta; draw(); }
+    if (e.target.closest("#cpOk")) {
+      closeModal();
+      setCombo(th, t);
+      toast(`「${ST.themes[th]}」＋「${ST.tastes[t] || t}」にしました（これから作るスライドに使います）。`);
+    }
   };
 };
 async function setLook(k) {

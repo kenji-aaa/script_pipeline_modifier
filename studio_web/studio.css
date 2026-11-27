@@ -802,16 +802,24 @@ details.side-more h4{margin:12px 0 4px}
   box-shadow:0 1px 4px rgba(0,0,0,.35);border-radius:5px}
 .look-combo i{position:absolute;right:6px;top:6px;background:#1d1830;color:#fff;font-style:normal;font-weight:700;
   font-size:12px;padding:2px 8px;border-radius:6px}
-/* 組み合わせを見比べる：行がテーマ、列が画像のテイスト */
-.combo-grid{display:grid;grid-template-columns:auto repeat(3,minmax(0,260px));justify-content:center;gap:8px 10px;align-items:center}
-.combo-grid .ch{font-weight:700;text-align:center}
-.combo-grid .rh{font-weight:700;font-size:14px;max-width:11em;line-height:1.4}
-.combo-grid .rh img{display:block;width:150px;aspect-ratio:16/9;border-radius:6px;border:1px solid var(--line);margin-bottom:4px}
-.combo-grid button.combo-cell{padding:0 !important;border:3px solid var(--line) !important;border-radius:10px !important;overflow:hidden;
-  background:#fff !important;box-shadow:none !important;cursor:pointer;line-height:0;min-height:0;height:auto;transform:none !important}
-.combo-grid button img{width:100%;aspect-ratio:16/9;display:block}
-.combo-grid button.combo-cell:hover,.combo-grid button.combo-cell:focus-visible{border-color:var(--accent) !important}
-.combo-grid button.combo-cell.cur{border-color:var(--accent) !important;box-shadow:0 0 0 3px var(--accent) !important}
+/* 見本を見ながら選ぶ：左でテーマと画像を選び、右にその組み合わせの見本 */
+.cp-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,440px);gap:20px;align-items:start}
+.cp-pick h4,.cp-view h4{margin:4px 0 8px;font-size:17px}
+.cp-themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:14px}
+.cp-tastes{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.cp-pick button.cp-card{display:flex;flex-direction:column;gap:4px;padding:6px !important;border:3px solid var(--line) !important;
+  border-radius:10px !important;background:#fff !important;box-shadow:none !important;transform:none !important;color:var(--ink) !important;
+  font-size:13px;font-weight:700;line-height:1.35;text-align:left;cursor:pointer;min-height:0;height:auto}
+.cp-card img{width:100%;border-radius:6px;display:block}
+.cp-themes .cp-card img{aspect-ratio:16/9}
+.cp-tastes .cp-card img{aspect-ratio:3/4;object-fit:cover}
+.cp-card .cp-none{display:grid;place-items:center;aspect-ratio:3/4;border-radius:6px;background:var(--bg);border:1px dashed var(--line)}
+.cp-pick button.cp-card:hover,.cp-pick button.cp-card:focus-visible{border-color:var(--accent) !important}
+.cp-pick button.cp-card[aria-pressed="true"]{border-color:var(--accent) !important;background:var(--accent-soft) !important;box-shadow:0 0 0 3px var(--accent) !important}
+.cp-view{position:sticky;top:0}
+.cp-view img{width:100%;aspect-ratio:16/9;display:block;border-radius:8px;border:1px solid var(--line);margin-bottom:8px}
+.cp-name{font-weight:700;margin:0 0 6px}
+@media (max-width:900px){.cp-wrap{grid-template-columns:1fr}.cp-view{position:static}}
 #lookCustom{margin-bottom:6px}
 @media (max-width:1100px){.look-pick{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
