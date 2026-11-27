@@ -60,8 +60,8 @@ with sync_playwright() as p:
                     page.wait_for_timeout(4500)          # 出てくる動きが終わるまで待つ
                     full = OUT / f"_{theme}__{name}.png"
                     page.screenshot(path=str(full))
-                    Image.open(full).convert("RGB").resize((480, 270), Image.LANCZOS).save(
-                        OUT / f"{theme}__{name}.jpg", quality=86, optimize=True)
+                    Image.open(full).convert("RGB").resize((960, 540), Image.LANCZOS).save(
+                        OUT / f"{theme}__{name}.jpg", quality=82, optimize=True)
                     full.unlink()
             finally:
                 tmp.unlink(missing_ok=True)

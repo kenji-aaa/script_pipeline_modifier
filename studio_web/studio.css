@@ -830,6 +830,11 @@ details.side-more h4{margin:12px 0 4px}
 .cp-name{font-weight:700;margin:0 0 6px}
 .cp-sub{display:grid;grid-template-columns:44% minmax(0,1fr);gap:8px;align-items:start}
 .cp-view{min-width:0}
+.cp-view h4{display:flex;align-items:center;gap:10px}
+#cpMain,#cpChapter{cursor:zoom-in}
+.cp-zoom figure{margin:0 0 14px}
+.cp-zoom img{width:auto;max-width:100%;max-height:72vh;margin:0 auto;display:block;border-radius:10px;border:2px solid var(--line)}
+.cp-zoom figcaption{font-weight:700;margin-top:4px;text-align:center}
 .cp-sub .note{margin:0;font-size:12px;line-height:1.5}
 .cp-sub .note button{margin-top:6px}
 #lookCustom{margin:4px 0 10px}

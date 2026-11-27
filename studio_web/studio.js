@@ -317,6 +317,16 @@ function themeFamilies() {
   }
   return out;
 }
+// 見本を大きく見る：本文のページと章の区切りのページを、画面いっぱいの幅で出す
+function zoomCombo(first) {
+  const imgs = [["cpMain", "本文のページ"], ["cpChapter", "章の区切りのページ"]].filter(([id]) => !$(id).hidden);
+  if (first === "cpChapter") imgs.reverse();
+  modal(`見本：${$("cpName").textContent}`, `<div class="cp-zoom">${imgs.map(([id, l]) =>
+    `<figure><img src="${esc($(id).src)}" alt="${esc(l)}の見本"><figcaption>${esc(l)}</figcaption></figure>`).join("")}</div>`, true);
+}
+$("cpZoom").onclick = () => zoomCombo("cpMain");
+$("cpMain").onclick = () => zoomCombo("cpMain");
+$("cpChapter").onclick = () => zoomCombo("cpChapter");
 $("lookCustom").addEventListener("change", (e) => {
   if (e.target.name === "cpFamily") {             // 種類を替えたら、その種類のはじめの色にする
     const f = themeFamilies().find((x) => x.id === e.target.value);
