@@ -135,6 +135,7 @@ def member_action(body):
             m[name] = {**m[name], "token": "m_" + secrets.token_urlsafe(18)}
         elif act == "remove":
             del m[name]
+            (st.get("member_prefs") or {}).pop(name, None)     # その人のスライドの見た目などの好みも消す
         else:
             raise ValueError("不明な操作です")
         st["server_users"] = m
@@ -1044,6 +1045,23 @@ SETTINGS_KEYS = (("theme", "theme"), ("imageTaste", "image_taste"), ("maxImages"
                  ("videoEnd", "video_end"), ("bgmDir", "bgm_dir"), ("ttsKeyFile", "tts_key_file"),
                  ("premiereTemplate", "premiere_template"),
                  ("progressTarget", "progress_target"))
+
+
+# サーバーモードのメンバーが変えた設定（スライドの見た目・画像の枚数など MEMBER_SETTINGS）は、その人の分として覚える。
+# 全員で共通の settings.json の値（管理者が決める既定）は書き換えない（ほかの人が開き直すと見た目が変わっている、を防ぐ）
+def save_member_prefs(user, body):
+    vals = {k: body[k] for k in MEMBER_SETTINGS if k in body}
+    if user and vals:
+        llm.update_settings(lambda data: data.setdefault("member_prefs", {}).setdefault(user, {}).update(vals))
+
+
+def with_member_prefs(st, user):
+    """state() の返事に、その人の好みを重ねる（無い項目は管理者の既定のまま）"""
+    prefs = (llm.load_settings().get("member_prefs") or {}).get(user) or {}
+    st.update({k: v for k, v in prefs.items() if k in MEMBER_SETTINGS})
+    if st.get("theme") not in render.list_themes():
+        st["theme"] = llm.load_settings().get("theme") or render.DEFAULT_THEME
+    return st
 
 
 def save_settings(body):
@@ -2257,6 +2275,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/state":
                 st = state()
                 role = self._role(q)
+                if SERVER_MODE and role == "member":
+                    with_member_prefs(st, self._user(q))
                 st.update({"serverMode": SERVER_MODE, "role": role, "remote": self._remote(), "user": self._user(q)})
                 if SERVER_MODE and role == "admin":
                     st["tunnelUrl"] = TUNNEL["url"]
@@ -2592,6 +2612,9 @@ class Handler(BaseHTTPRequestHandler):
                 # メンバーと、トンネル越しの管理者は MEMBER_SETTINGS だけ（キーの送り先を外に向けられないように）
                 if not self._local_admin(q):
                     body = {k: v for k, v in body.items() if k in MEMBER_SETTINGS}
+                if SERVER_MODE and self._role(q) == "member":
+                    save_member_prefs(self._user(q), body)
+                    return self._send(200, with_member_prefs(state(), self._user(q)))
                 save_settings(body)
                 return self._send(200, state())
             if path == "/api/tastes":
