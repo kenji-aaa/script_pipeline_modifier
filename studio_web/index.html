@@ -270,12 +270,23 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
                 <i id="lookComboNote" hidden>画像は見本なし</i></span>
               <b>ほかの組み合わせ</b><span>テーマ（13種類）と画像のテイストを、1つずつ選びます</span></label>
           </fieldset>
-          <div class="grid2" id="lookCustom">
-            <div class="row"><label>テーマ</label><select id="selTheme"></select>
-              <button class="ghost small" id="btnThemeSample" title="このテーマで作ったときの見本">見本</button>
-              <button class="ghost small" id="btnThemeGallery" title="全部のテーマの見本を並べて見る">テーマを見比べる</button></div>
-            <div class="row"><label>画像</label><select id="selTaste"></select>
-              <button class="ghost small" id="btnComboGallery" title="テーマと画像を別々に選んで、組み合わせの見本を見る">見本を見ながら選ぶ</button></div>
+          <!-- ほかの組み合わせ：3列（左からテーマ・画像・見本）。ラジオボタンで選ぶと、その場で保存して見本が替わる。
+               選んだ値は下の隠した欄（selTheme・selTaste）に入れる（ほかの処理はこの欄を見る） -->
+          <div id="lookCustom">
+            <div class="cp-wrap">
+              <fieldset class="cp-col"><legend>① テーマ</legend><div id="cpThemes"></div></fieldset>
+              <fieldset class="cp-col"><legend>② 画像</legend><div id="cpTastes"></div></fieldset>
+              <div class="cp-view">
+                <h4>③ 見本</h4>
+                <p class="cp-name" id="cpName"></p>
+                <img id="cpMain" alt="本文のページの見本">
+                <div class="cp-sub"><img id="cpChapter" alt="章の区切りのページの見本">
+                  <p class="note">左は章の区切りのページ。写真以外の画像は、テーマの色に少し寄せて描きます。
+                    <button class="ghost small" id="btnThemeSample" title="このテーマで作ったときの見本を、全部のページで見る">全部のページで見る</button></p></div>
+              </div>
+            </div>
+            <div hidden><select id="selTheme"></select><select id="selTaste"></select>
+              <button id="btnThemeGallery"></button></div>
           </div>
           <div class="grid2">
             <div class="row" data-sm="smSlides"><label>画像の置き方</label><select id="selLayout"

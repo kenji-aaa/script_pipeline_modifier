@@ -252,8 +252,6 @@ function showLook() {
   showCombo(k === "custom");
 }
 // 「ほかの組み合わせ」のカードの絵を、選んでいるテーマ×画像の見本にする（見本の無い画像のテイストは、テーマだけの見本に札を付ける）
-const COMBO_TASTES = [["softpop", "やわらかイラスト"], ["pop", "ポップな線画"], ["illustration", "イラスト風"],
-                      ["flat", "フラット"], ["photo", "写真"], ["none", "画像なし"]];
 function comboKey(theme, taste) {
   const t = taste === "theme" ? (ST.themeTastes || {})[theme] : taste;
   const has = (k) => (ST.comboSamples || []).includes(k);
@@ -261,7 +259,44 @@ function comboKey(theme, taste) {
   if (has(`${theme}__none`)) return { key: `${theme}__none`, noImg: true };
   return null;
 }
+// 3列の選び方（左からテーマ・画像・見本）。ラジオボタンを押すと隠した欄に入れて change を出す（保存・見本の更新はそちらで）
+function renderComboPick() {
+  const has = (k) => (ST.comboSamples || []).includes(k);
+  const th = $("selTheme").value, t = $("selTaste").value;
+  const radio = (name, k, label, img, on) => `<label class="cp-radio"><input type="radio" name="${name}" value="${esc(k)}" ${on ? "checked" : ""}>
+      ${img}<span>${esc(label)}</span></label>`;
+  if (!$("cpThemes").childElementCount || $("cpThemes").dataset.n !== String($("selTheme").options.length)) {
+    $("cpThemes").innerHTML = [...$("selTheme").options].map((o) => radio("cpTheme", o.value, o.textContent,
+      has(`${o.value}__chapter`) ? `<img src="/static/img/combo/${esc(o.value)}__chapter.jpg" alt="">` : `<i class="cp-none wide"></i>`, false)).join("");
+    $("cpThemes").dataset.n = $("selTheme").options.length;
+  }
+  if (!$("cpTastes").childElementCount || $("cpTastes").dataset.n !== String($("selTaste").options.length)) {
+    $("cpTastes").innerHTML = [...$("selTaste").options].map((o) => {
+      const k = o.value === "theme" ? "" : o.value;
+      const img = has(`taste__${k}`) ? `<img class="tall" src="/static/img/combo/taste__${esc(k)}.jpg" alt="">`
+        : `<i class="cp-none">${o.value === "none" ? "なし" : o.value === "theme" ? "テーマ<br>次第" : "見本<br>なし"}</i>`;
+      return radio("cpTaste", o.value, o.textContent, img, false);
+    }).join("");
+    $("cpTastes").dataset.n = $("selTaste").options.length;
+  }
+  document.querySelectorAll('input[name="cpTheme"]').forEach((r) => { r.checked = r.value === th; });
+  document.querySelectorAll('input[name="cpTaste"]').forEach((r) => { r.checked = r.value === t; });
+  const c = comboKey(th, t);
+  $("cpName").textContent = `${ST.themes[th] || th} ＋ ${(ST.tastes || {})[t] || t}${c && c.noImg ? "（画像の見本なし）" : ""}`;
+  $("cpMain").hidden = !c;
+  if (c) $("cpMain").src = `/static/img/combo/${c.key}.jpg`;
+  $("cpChapter").hidden = !has(`${th}__chapter`);
+  $("cpChapter").src = `/static/img/combo/${th}__chapter.jpg`;
+}
+$("lookCustom").addEventListener("change", (e) => {
+  const id = { cpTheme: "selTheme", cpTaste: "selTaste" }[e.target.name];
+  if (!id || $(id).value === e.target.value) return;
+  LOOK_CUSTOM = true;
+  $(id).value = e.target.value;
+  $(id).dispatchEvent(new Event("change"));
+});
 function showCombo(on) {
+  if (on) renderComboPick();
   const c = on && comboKey($("selTheme").value, $("selTaste").value);
   $("lookOtherIcon").hidden = !!c;
   $("lookCombo").hidden = !c;
@@ -273,66 +308,6 @@ function showCombo(on) {
   $("lookComboChapter").hidden = !(ST.comboSamples || []).includes(ch);
   $("lookComboChapter").src = `/static/img/combo/${ch}.jpg`;
 }
-async function setCombo(theme, taste) {
-  LOOK_CUSTOM = true;
-  $("selTheme").value = theme;
-  $("selTaste").value = taste;
-  layoutPic();
-  renderImagePick();
-  try { ST = { ...ST, ...await api("/api/settings", { theme, imageTaste: taste }) }; }
-  catch (e) { toast(e.message); }
-  showLook();
-  smSummary();
-}
-// 見本を見ながら選ぶ：3列（左からテーマ・画像・見本）。テーマと画像をラジオボタンで1つずつ選ぶと、右にその組み合わせの見本が出る。
-// 「この組み合わせにする」で決める（押すまでは保存しない）
-$("btnComboGallery").onclick = (ev) => {
-  ev.preventDefault();
-  const has = (k) => (ST.comboSamples || []).includes(k);
-  const tastes = COMBO_TASTES.filter(([t]) => [...$("selTaste").options].some((o) => o.value === t));
-  let th = $("selTheme").value, t = $("selTaste").value;
-  if (t === "theme") t = (ST.themeTastes || {})[th] || "none";
-  if (!tastes.some(([k]) => k === t)) t = tastes[0][0];
-  const radio = (name, k, label, img) => `<label class="cp-radio"><input type="radio" name="${name}" value="${esc(k)}">
-      ${img}<span>${esc(label)}</span></label>`;
-  modal("見本を見ながら選ぶ", `<div class="cp-wrap">
-    <fieldset class="cp-col"><legend>① テーマ</legend>
-      ${Object.entries(ST.themes).map(([k, v]) => radio("cpTheme", k, v,
-        has(`${k}__chapter`) ? `<img src="/static/img/combo/${esc(k)}__chapter.jpg" alt="">` : "")).join("")}</fieldset>
-    <fieldset class="cp-col"><legend>② 画像</legend>
-      ${tastes.map(([k, v]) => radio("cpTaste", k, v,
-        has(`taste__${k}`) ? `<img class="tall" src="/static/img/combo/taste__${esc(k)}.jpg" alt="">` : `<i class="cp-none">なし</i>`)).join("")}</fieldset>
-    <div class="cp-view">
-      <h4>③ 見本</h4>
-      <p class="cp-name" id="cpName"></p>
-      <img id="cpMain" alt="本文のページの見本">
-      <div class="cp-sub"><img id="cpChapter" alt="章の区切りのページの見本">
-        <p class="note">上は本文のページ、左は章の区切りのページです。写真以外の画像は、作るときにテーマの色に少し寄せて描きます。</p></div>
-      <button type="button" id="cpOk">この組み合わせにする</button>
-    </div></div>`, true);
-  const draw = () => {
-    document.querySelectorAll('input[name="cpTheme"]').forEach((r) => { r.checked = r.value === th; });
-    document.querySelectorAll('input[name="cpTaste"]').forEach((r) => { r.checked = r.value === t; });
-    $("cpName").textContent = `${ST.themes[th]} ＋ ${(tastes.find(([k]) => k === t) || [, t])[1]}`;
-    $("cpMain").hidden = !has(`${th}__${t}`);
-    $("cpMain").src = `/static/img/combo/${th}__${t}.jpg`;
-    $("cpChapter").hidden = !has(`${th}__chapter`);
-    $("cpChapter").src = `/static/img/combo/${th}__chapter.jpg`;
-  };
-  draw();
-  document.querySelector('input[name="cpTheme"]:checked')?.scrollIntoView({ block: "nearest" });
-  $("modalBody").onchange = (e) => {
-    if (e.target.name === "cpTheme") th = e.target.value;
-    if (e.target.name === "cpTaste") t = e.target.value;
-    draw();
-  };
-  $("modalBody").onclick = (e) => {
-    if (!e.target.closest("#cpOk")) return;
-    closeModal();
-    setCombo(th, t);
-    toast(`「${ST.themes[th]}」＋「${ST.tastes[t] || t}」にしました（これから作るスライドに使います）。`);
-  };
-};
 async function setLook(k) {
   LOOK_CUSTOM = k === "custom";
   const v = LOOKS[k];
