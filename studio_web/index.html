@@ -265,14 +265,17 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
               <img src="/static/img/look_sukkiri.png" alt="">
               <b>すっきり</b><span>ポップ（カラフル）＋ポップな線画。白地に色の枠だけの、落ち着いた見た目</span></label>
             <label class="mode-card look-card"><input type="radio" name="slideLook" value="custom">
-              <span class="look-other" aria-hidden="true">🎨</span>
+              <span class="look-other" id="lookOtherIcon" aria-hidden="true">🎨</span>
+              <span class="look-combo" id="lookCombo" hidden><img id="lookComboImg" alt=""><img class="look-chapter" id="lookComboChapter" alt="">
+                <i id="lookComboNote" hidden>画像は見本なし</i></span>
               <b>ほかの組み合わせ</b><span>テーマ（13種類）と画像のテイストを、1つずつ選びます</span></label>
           </fieldset>
           <div class="grid2" id="lookCustom">
             <div class="row"><label>テーマ</label><select id="selTheme"></select>
               <button class="ghost small" id="btnThemeSample" title="このテーマで作ったときの見本">見本</button>
               <button class="ghost small" id="btnThemeGallery" title="全部のテーマの見本を並べて見る">テーマを見比べる</button></div>
-            <div class="row"><label>画像</label><select id="selTaste"></select></div>
+            <div class="row"><label>画像</label><select id="selTaste"></select>
+              <button class="ghost small" id="btnComboGallery" title="テーマと画像の組み合わせの見本を並べて見る">組み合わせを見比べる</button></div>
           </div>
           <div class="grid2">
             <div class="row" data-sm="smSlides"><label>画像の置き方</label><select id="selLayout"

@@ -796,6 +796,22 @@ details.side-more h4{margin:12px 0 4px}
 .look-card img,.look-card .look-other{display:block;width:100%;aspect-ratio:16/9;border-radius:8px;border:1px solid var(--line);
   object-fit:cover;margin-bottom:4px;background:var(--bg)}
 .look-card .look-other{display:grid;place-items:center;font-size:40px}
+/* 「ほかの組み合わせ」を選んでいるときは、選んだテーマ×画像の見本に替える */
+.look-combo{position:relative;display:block;width:100%}
+.look-card .look-combo .look-chapter{position:absolute;left:6px;bottom:10px;width:38%;margin:0;border:2px solid #fff;
+  box-shadow:0 1px 4px rgba(0,0,0,.35);border-radius:5px}
+.look-combo i{position:absolute;right:6px;top:6px;background:#1d1830;color:#fff;font-style:normal;font-weight:700;
+  font-size:12px;padding:2px 8px;border-radius:6px}
+/* 組み合わせを見比べる：行がテーマ、列が画像のテイスト */
+.combo-grid{display:grid;grid-template-columns:auto repeat(3,minmax(0,260px));justify-content:center;gap:8px 10px;align-items:center}
+.combo-grid .ch{font-weight:700;text-align:center}
+.combo-grid .rh{font-weight:700;font-size:14px;max-width:11em;line-height:1.4}
+.combo-grid .rh img{display:block;width:150px;aspect-ratio:16/9;border-radius:6px;border:1px solid var(--line);margin-bottom:4px}
+.combo-grid button.combo-cell{padding:0 !important;border:3px solid var(--line) !important;border-radius:10px !important;overflow:hidden;
+  background:#fff !important;box-shadow:none !important;cursor:pointer;line-height:0;min-height:0;height:auto;transform:none !important}
+.combo-grid button img{width:100%;aspect-ratio:16/9;display:block}
+.combo-grid button.combo-cell:hover,.combo-grid button.combo-cell:focus-visible{border-color:var(--accent) !important}
+.combo-grid button.combo-cell.cur{border-color:var(--accent) !important;box-shadow:0 0 0 3px var(--accent) !important}
 #lookCustom{margin-bottom:6px}
 @media (max-width:1100px){.look-pick{grid-template-columns:repeat(2,minmax(0,1fr))}}
 

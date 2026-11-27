@@ -1010,6 +1010,9 @@ def state():
                          for k in render.list_themes() if (BASE / "theme_samples" / k / "training_animated.html").exists()},
         "theme": st.get("theme") or render.DEFAULT_THEME,
         "themeStyles": {k: render.load_theme(k).get("style", "calm") for k in render.list_themes()},
+        # 「テーマの既定」の画像のテイストと、「ほかの組み合わせ」の見本の絵（manual_shots/shots_combos.py で作る）
+        "themeTastes": {k: render.load_theme(k).get("imageTaste", images.NO_IMAGE) for k in render.list_themes()},
+        "comboSamples": sorted(f.stem for f in (WEB / "img" / "combo").glob("*__*.jpg")),
         "tastes": {"theme": "テーマの既定", **{k: v["label"] for k, v in images.TASTES.items()},
                    images.NO_IMAGE: "画像なし"},
         "tasteDefs": images.TASTES,

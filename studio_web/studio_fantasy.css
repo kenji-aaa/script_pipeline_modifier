@@ -39,13 +39,13 @@ html.ui-pop #empty .empty-card h2{color:var(--royal-dk)}
 html.ui-pop #empty .empty-card h2::before,html.ui-pop #empty .empty-card h2::after{content:"✦";color:var(--gold);margin:0 10px;font-size:.8em;vertical-align:.1em}
 
 /* ---- ボタン：宝石のような青（金の縁・上にツヤ）／白いボタンは羊皮紙に金の影 ---- */
-html.ui-pop button:not(.ghost):not(.text-btn):not(.menu-item):not(.icon-btn):not(.rail-btn):not(.rail-logo):not(.tab):not(.menu-btn):not(:disabled){
+html.ui-pop button:not(.ghost):not(.text-btn):not(.menu-item):not(.icon-btn):not(.rail-btn):not(.rail-logo):not(.combo-cell):not(.tab):not(.menu-btn):not(:disabled){
   background:linear-gradient(180deg,#4a5cc4 0%,var(--royal) 48%,var(--royal-dk) 100%);
   border:2px solid var(--gold-hi);color:#fff;text-shadow:0 1px 0 rgba(0,0,0,.35);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 3px 0 var(--gold-ink)}
-html.ui-pop button:not(.ghost):not(.text-btn):not(.menu-item):not(.icon-btn):not(.rail-btn):not(.rail-logo):not(.tab):not(.menu-btn):not(:disabled):hover{
+html.ui-pop button:not(.ghost):not(.text-btn):not(.menu-item):not(.icon-btn):not(.rail-btn):not(.rail-logo):not(.combo-cell):not(.tab):not(.menu-btn):not(:disabled):hover{
   background:linear-gradient(180deg,#5a6cd4 0%,#33449f 48%,var(--royal-dk) 100%)}
-html.ui-pop button:not(.ghost):not(.text-btn):not(.menu-item):not(.icon-btn):not(.rail-btn):not(.rail-logo):not(.tab):not(.menu-btn):not(:disabled):active{
+html.ui-pop button:not(.ghost):not(.text-btn):not(.menu-item):not(.icon-btn):not(.rail-btn):not(.rail-logo):not(.combo-cell):not(.tab):not(.menu-btn):not(:disabled):active{
   box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 1px 0 var(--gold-ink)}
 html.ui-pop button.ghost{background:linear-gradient(180deg,#fff,#fff8e6);border:2px solid var(--royal);color:var(--royal-dk);
   box-shadow:0 3px 0 var(--gold)}
