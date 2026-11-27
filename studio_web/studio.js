@@ -265,11 +265,22 @@ function renderComboPick() {
   const th = $("selTheme").value, t = $("selTaste").value;
   const radio = (name, k, label, img, on) => `<label class="cp-radio"><input type="radio" name="${name}" value="${esc(k)}" ${on ? "checked" : ""}>
       ${img}<span>${esc(label)}</span></label>`;
-  if (!$("cpThemes").childElementCount || $("cpThemes").dataset.n !== String($("selTheme").options.length)) {
-    $("cpThemes").innerHTML = [...$("selTheme").options].map((o) => radio("cpTheme", o.value, o.textContent,
-      has(`${o.value}__chapter`) ? `<img src="/static/img/combo/${esc(o.value)}__chapter.jpg" alt="">` : `<i class="cp-none wide"></i>`, false)).join("");
-    $("cpThemes").dataset.n = $("selTheme").options.length;
-  }
+  // テーマは「種類」と「色」に分けて選ぶ（ダイナミック7色・ライト2色のような色違いは、種類を選んでから色を選ぶ）
+  const fams = themeFamilies();
+  const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest("#cpThemes") && document.activeElement.name;
+  const fam = fams.find((f) => f.items.some((x) => x.key === th)) || fams[0];
+  $("cpThemes").innerHTML = fams.map((f) => {
+    const show = f === fam ? th : f.items[0].key;
+    const img = has(`${show}__chapter`) ? `<img src="/static/img/combo/${esc(show)}__chapter.jpg" alt="">` : `<i class="cp-none wide"></i>`;
+    const head = radio("cpFamily", f.id, f.label, img, f === fam).replace("</span></label>",
+      f.items.length > 1 ? `<small>（${f.items.length}色）</small></span></label>` : "</span></label>");
+    const colors = f === fam && f.items.length > 1 ? `<div class="cp-colors" role="radiogroup" aria-label="${esc(f.label)}の色">${f.items.map((x) => {
+      const [c1, c2] = (ST.themeColors || {})[x.key] || ["#ccc", "#999"];
+      return `<label class="cp-color"><input type="radio" name="cpTheme" value="${esc(x.key)}" ${x.key === th ? "checked" : ""}>
+        <i style="background:linear-gradient(135deg,${c1} 50%,${c2} 50%)"></i><span>${esc(x.color)}</span></label>`; }).join("")}</div>` : "";
+    return head + colors;
+  }).join("");
+  if (focused === "cpTheme" || focused === "cpFamily") document.querySelector(`#cpThemes input[name="${focused}"]:checked`)?.focus();
   if (!$("cpTastes").childElementCount || $("cpTastes").dataset.n !== String($("selTaste").options.length)) {
     $("cpTastes").innerHTML = [...$("selTaste").options].map((o) => {
       const k = o.value === "theme" ? "" : o.value;
@@ -279,7 +290,6 @@ function renderComboPick() {
     }).join("");
     $("cpTastes").dataset.n = $("selTaste").options.length;
   }
-  document.querySelectorAll('input[name="cpTheme"]').forEach((r) => { r.checked = r.value === th; });
   document.querySelectorAll('input[name="cpTaste"]').forEach((r) => { r.checked = r.value === t; });
   const c = comboKey(th, t);
   $("cpName").textContent = `${ST.themes[th] || th} ＋ ${(ST.tastes || {})[t] || t}${c && c.noImg ? "（画像の見本なし）" : ""}`;
@@ -288,7 +298,35 @@ function renderComboPick() {
   $("cpChapter").hidden = !has(`${th}__chapter`);
   $("cpChapter").src = `/static/img/combo/${th}__chapter.jpg`;
 }
+// テーマの種類：キーの「-」の前が同じテーマが2つ以上あれば、色違いとしてまとめる（dynamic-navy・dynamic-wine …）
+function themeFamilies() {
+  const opts = [...$("selTheme").options].map((o) => ({ key: o.value, label: o.textContent }));
+  const groups = new Map();
+  for (const o of opts) {
+    const id = o.key.includes("-") ? o.key.split("-")[0] : o.key;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(o);
+  }
+  const out = [];
+  for (const [id, items] of groups) {
+    if (items.length < 2) { items.forEach((o) => out.push({ id: o.key, label: o.label, items: [{ ...o, color: o.label }] })); continue; }
+    let pre = items[0].label;                  // 名前の共通の頭（「ダイナミック（」「ライト・」）を種類の名前に、残りを色の名前にする
+    for (const o of items) while (!o.label.startsWith(pre)) pre = pre.slice(0, -1);
+    const label = pre.replace(/[（(・\s]+$/, "") || id;
+    out.push({ id, label, items: items.map((o) => ({ ...o, color: o.label.slice(pre.length).replace(/[）)]$/, "") || o.label })) });
+  }
+  return out;
+}
 $("lookCustom").addEventListener("change", (e) => {
+  if (e.target.name === "cpFamily") {             // 種類を替えたら、その種類のはじめの色にする
+    const f = themeFamilies().find((x) => x.id === e.target.value);
+    if (f && !f.items.some((x) => x.key === $("selTheme").value)) {
+      LOOK_CUSTOM = true;
+      $("selTheme").value = f.items[0].key;
+      $("selTheme").dispatchEvent(new Event("change"));
+    }
+    return;
+  }
   const id = { cpTheme: "selTheme", cpTaste: "selTaste" }[e.target.name];
   if (!id || $(id).value === e.target.value) return;
   LOOK_CUSTOM = true;
