@@ -294,6 +294,7 @@ function renderComboPick() {
   const c = comboKey(th, t);
   $("cpName").textContent = `${ST.themes[th] || th} ＋ ${(ST.tastes || {})[t] || t}${c && c.noImg ? "（画像の見本なし）" : ""}`;
   $("cpMain").hidden = !c;
+  $("cpZoom").hidden = !c;
   if (c) $("cpMain").src = `/static/img/combo/${c.key}.jpg`;
   $("cpChapter").hidden = !has(`${th}__chapter`);
   $("cpChapter").src = `/static/img/combo/${th}__chapter.jpg`;
@@ -325,7 +326,6 @@ function zoomCombo(first) {
     `<figure><img src="${esc($(id).src)}" alt="${esc(l)}の見本"><figcaption>${esc(l)}</figcaption></figure>`).join("")}</div>`, true);
 }
 $("cpZoom").onclick = () => zoomCombo("cpMain");
-$("cpMain").onclick = () => zoomCombo("cpMain");
 $("cpChapter").onclick = () => zoomCombo("cpChapter");
 $("lookCustom").addEventListener("change", (e) => {
   if (e.target.name === "cpFamily") {             // 種類を替えたら、その種類のはじめの色にする

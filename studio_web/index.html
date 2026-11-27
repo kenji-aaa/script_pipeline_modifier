@@ -277,11 +277,11 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
               <fieldset class="cp-col"><legend>① テーマ</legend><div id="cpThemes"></div></fieldset>
               <fieldset class="cp-col"><legend>② 画像</legend><div id="cpTastes"></div></fieldset>
               <div class="cp-view">
-                <h4>③ 見本 <button type="button" class="ghost small" id="cpZoom" title="見本を大きく見る（絵を押しても開きます）">🔍 大きく見る</button></h4>
+                <h4>③ 見本</h4>
                 <p class="cp-name" id="cpName"></p>
-                <img id="cpMain" alt="本文のページの見本">
-                <div class="cp-sub"><img id="cpChapter" alt="章の区切りのページの見本">
-                  <p class="note">左は章の区切りのページ。写真以外の画像は、テーマの色に少し寄せて描きます。</p></div>
+                <button type="button" class="cp-shot" id="cpZoom" title="押すと大きく見られます"><img id="cpMain" alt="本文のページの見本"><span>🔍 大きく見る</span></button>
+                <div class="cp-sub"><img id="cpChapter" alt="章の区切りのページの見本" title="押すと大きく見られます"><span>章の区切りのページ</span></div>
+                <p class="cp-hint">写真以外の絵は、作るときにテーマの色に少し寄せて描きます。</p>
               </div>
             </div>
             <div hidden><select id="selTheme"></select><select id="selTaste"></select>
