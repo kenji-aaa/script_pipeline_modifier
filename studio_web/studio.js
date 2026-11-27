@@ -252,7 +252,8 @@ function showLook() {
   showCombo(k === "custom");
 }
 // 「ほかの組み合わせ」のカードの絵を、選んでいるテーマ×画像の見本にする（見本の無い画像のテイストは、テーマだけの見本に札を付ける）
-const COMBO_TASTES = [["softpop", "やわらかイラスト"], ["pop", "ポップな線画"], ["none", "画像なし"]];
+const COMBO_TASTES = [["softpop", "やわらかイラスト"], ["pop", "ポップな線画"], ["illustration", "イラスト風"],
+                      ["flat", "フラット"], ["photo", "写真"], ["none", "画像なし"]];
 function comboKey(theme, taste) {
   const t = taste === "theme" ? (ST.themeTastes || {})[theme] : taste;
   const has = (k) => (ST.comboSamples || []).includes(k);
@@ -296,9 +297,8 @@ $("btnComboGallery").onclick = (ev) => {
       ? `<img src="/static/img/combo/${esc(th)}__chapter.jpg" alt="">` : "";
     return `<span class="rh">${ch}${esc(label)}</span>${cells}`;
   }).join("");
-  modal("組み合わせを見比べる", `<p class="note">同じスライドを、テーマ（行）と画像のテイスト（列）を変えて並べました。左の小さな絵は、そのテーマの章の区切り（色がよく分かるページ）です。絵を押すと、その組み合わせにします。
-      写真・イラスト風・フラットの絵の見本はありません（テーマの色は「画像なし」の列で見られます）。</p>
-    <div class="combo-grid"><span></span>${tastes.map(([, tl]) => `<span class="ch">${esc(tl)}</span>`).join("")}${rows}</div>`, true);
+  modal("組み合わせを見比べる", `<p class="note">同じスライドを、テーマ（行）と画像のテイスト（列）を変えて並べました。左の小さな絵は、そのテーマの章の区切り（色がよく分かるページ）です。絵を押すと、その組み合わせにします。</p>
+    <div class="combo-grid" style="grid-template-columns:auto repeat(${tastes.length},minmax(0,200px))"><span></span>${tastes.map(([, tl]) => `<span class="ch">${esc(tl)}</span>`).join("")}${rows}</div>`, true);
   $("modalBody").onclick = (e) => {
     const b = e.target.closest("[data-combo]");
     if (!b) return;
