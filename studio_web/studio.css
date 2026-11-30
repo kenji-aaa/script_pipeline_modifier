@@ -538,6 +538,9 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 .rail-btn.on{background:rgba(20,184,166,.18);color:#fff}
 .rail-btn.on::before{content:"";position:absolute;left:-10px;top:12px;bottom:12px;width:3px;border-radius:3px;background:#14b8a6}
 .rail-btn svg{width:20px;height:20px}
+/* 更新情報：まだ見ていない更新があるときの札（色だけに頼らず「NEW」と字で出す） */
+.rail-new{position:absolute;top:0;right:-2px;background:#d6334a;color:#fff;font-size:9px;font-weight:800;line-height:1;padding:3px 4px;
+  border-radius:6px;border:1.5px solid #fff;letter-spacing:.02em}
 .rail-btn::after{content:attr(data-tip);position:absolute;left:54px;top:50%;transform:translateY(-50%);background:#1e293b;color:#fff;font-size:12px;font-weight:500;
   padding:4px 9px;border-radius:6px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s}
 .rail-btn:hover::after{opacity:1}

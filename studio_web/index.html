@@ -22,6 +22,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
   <button class="rail-btn" id="btnTastes" data-tip="画像テイスト" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg><span class="rail-lbl">画像</span></button>
   <div class="rail-grow"></div>
   <button class="rail-btn" id="railHelp" data-tip="使い方"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span class="rail-lbl">使い方</span></button>
+  <button class="rail-btn" id="railNews" data-tip="更新情報"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10v4h3l7 4V6L6 10H3z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg><span class="rail-lbl">更新</span><span class="rail-new" id="railNewsDot" hidden>NEW</span></button>
   <button class="rail-btn" id="btnSettings" data-tip="設定"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span class="rail-lbl">設定</span></button>
   <div class="menu rail-me">
     <button class="rail-avatar menu-btn" id="btnMe" title="自分・費用・使っている AI">管</button>
@@ -76,7 +77,6 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
           <button type="button" role="tab" class="ghost" data-hm="today.html" hidden>本日のテストの使い方</button>
           <button type="button" role="tab" class="ghost" data-hm="quick.html">かんたん使い方</button>
           <button type="button" role="tab" class="ghost" data-hm="index.html">くわしい使い方</button>
-          <button type="button" role="tab" class="ghost" data-hm="news.html">更新情報</button>
         </div>
         <iframe id="homeManualFrame" title="使い方"></iframe>
       </div>

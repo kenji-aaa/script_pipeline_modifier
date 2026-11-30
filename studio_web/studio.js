@@ -2091,6 +2091,20 @@ $("btnCostMonth").onclick = () => openDashboard("");
 $("railCost").onclick = () => openDashboard("");
 $("railHome").onclick = () => { if (PROJ) showView("project"); };
 // 進行状況ダッシュボード（全部の動画の段階・担当・完成の推移）。中の動画をクリックすると、その動画を開く
+// 更新情報（manual/news.html）：使い方とは別に、左端のメニューから開く。いちばん新しい日付をまだ見ていなければ「NEW」を付ける
+// （見た日付はこのパソコンに覚える。news.html の最初の <span class="date"> が、いちばん新しい更新の日付）
+const NEWS_KEY = "studio.newsSeen";
+let NEWS_LATEST = "";
+fetch("/static/manual/news.html").then((r) => r.text()).then((t) => {
+  NEWS_LATEST = (t.match(/<span class="date">([^<]+)<\/span>/) || [])[1] || "";
+  let seen = ""; try { seen = localStorage.getItem(NEWS_KEY) || ""; } catch (e) {}
+  $("railNewsDot").hidden = !NEWS_LATEST || NEWS_LATEST === seen;
+}).catch(() => {});
+$("railNews").onclick = () => {
+  modal("更新情報", `<iframe class="dash-frame" src="/static/manual/news.html" title="更新情報"></iframe>`, true);
+  try { if (NEWS_LATEST) localStorage.setItem(NEWS_KEY, NEWS_LATEST); } catch (e) {}
+  $("railNewsDot").hidden = true;
+};
 $("btnProgress").onclick = () => modal("進行状況", `<iframe class="dash-frame" src="/static/progress.html?t=${encodeURIComponent(TOKEN)}"></iframe>`, true);
 addEventListener("message", async (e) => {
   if (e.origin !== location.origin || !e.data || e.data.type !== "openProject") return;

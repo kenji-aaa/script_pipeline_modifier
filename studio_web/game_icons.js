@@ -1,6 +1,6 @@
 /* ゲームの道具のようなアイコン（ポップの見た目のときに使う）。
    工程：台本＝巻物、音声＝鐘、スライド＝宝の地図、スライドを動画に＝水晶玉、対話＝ふきだし、仕上げ＝王冠、素材＝宝箱
-   左端のメニュー：動画＝カチンコ、一覧＝本、進行＝旗、費用＝金貨、画像＝額の絵、使い方＝青い玉、設定＝歯車
+   左端のメニュー：動画＝カチンコ、一覧＝本、進行＝旗、費用＝金貨、画像＝額の絵、使い方＝青い玉、更新情報＝ラッパ、設定＝歯車
    どれも濃い茶色の縁取りで、明るい地の上でも色の地の上でも形が分かるようにする。 */
 const GAME_ICON_ATTR = 'viewBox="0 0 32 32" stroke="#2b1a0e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"';
 const GAME_ICONS = {
@@ -44,13 +44,15 @@ const GAME_ICONS = {
           <path d="M6.5 23.5l6-7 4 4 3-3 6 6z" fill="#5fb35f"/><circle cx="21" cy="12.5" r="2.2" fill="#ffcc33"/>`,
   help: `<circle cx="16" cy="16" r="12" fill="#3b82f6"/><path d="M10 11c1.5-3 3.5-4 6-4" stroke="#bfe0ff" stroke-width="2" fill="none"/>
          <path d="M12.5 13a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.3-1.5 2.3v.8" stroke="#fff" stroke-width="2.6" fill="none"/><circle cx="16" cy="23" r="1.5" fill="#fff" stroke="none"/>`,
+  news: `<path d="M4 13v6h4l13 7V6L8 13z" fill="#ffcc33"/><path d="M8 13v6" stroke="#c98a10"/><rect x="21" y="5" width="3.5" height="22" rx="1.5" fill="#f0a400"/>
+         <path d="M9 20l2 6h3l-2-6" fill="#d6334a"/><path d="M27 12.5c1.2 1 1.2 6 0 7" stroke="#2b1a0e" fill="none"/>`,
   settings: `<g fill="#b9c1cf">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<rect x="13.5" y="2.5" width="5" height="7" rx="1" transform="rotate(${a} 16 16)"/>`).join("")}</g>
              <circle cx="16" cy="16" r="9" fill="#b9c1cf"/><circle cx="16" cy="16" r="3.5" fill="#3a3f6c"/>`,
 };
 const gameIcon = (k, cls = "gicon") => (GAME_ICONS[k] ? `<svg class="${cls}" ${GAME_ICON_ATTR}>${GAME_ICONS[k]}</svg>` : "");
 // 左端のメニューに、ゲームの道具のアイコンを足す（いまの線のアイコンは、シンプルな見た目のときに使う）
 [["railHome", "home"], ["btnOverview", "list"], ["btnProgress", "progress"], ["railCost", "cost"], ["btnTastes", "image"],
- ["railHelp", "help"], ["btnSettings", "settings"]].forEach(([id, k]) => {
+ ["railHelp", "help"], ["railNews", "news"], ["btnSettings", "settings"]].forEach(([id, k]) => {
   const b = document.getElementById(id);
   if (b && b.querySelector("svg")) b.querySelector("svg").insertAdjacentHTML("afterend", gameIcon(k));
 });
