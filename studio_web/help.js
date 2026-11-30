@@ -21,6 +21,7 @@
         <option value="index.html#t6">6 仕上げ</option>
         <option value="subtitle.html">字幕の調整</option>
         <option value="index.html#qa">困ったとき</option>
+        <option value="news.html">更新情報</option>
       </select>
       <span class="sp"></span>
       <a id="helpNewTab" target="_blank" rel="noopener" title="大きく見たいとき・印刷するとき">別のタブで開く ↗</a>

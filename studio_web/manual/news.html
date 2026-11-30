@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>更新情報</title>
+<style>
+  /* かんたん使い方（quick.html）と同じ見た目：大きな文字・UD フォント・はっきりした色の差 */
+  :root { --ink: #1d1830; --bg: #fffaf0; --card: #ffffff; --line: #1d1830; --royal: #2b3a9a; --gold: #c8952e; --soft: #fff1c9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 19px/1.8 "BIZ UDPGothic", "BIZ UDゴシック", "Yu Gothic UI", "Meiryo", sans-serif; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 32px; margin: 0 0 4px; color: var(--royal); }
+  .lead { margin: 0 0 18px; }
+  a { color: var(--royal); font-weight: 700; }
+  .box { background: var(--card); border: 3px solid var(--line); border-radius: 18px; padding: 12px 18px 10px; margin: 0 0 16px; box-shadow: 0 4px 0 var(--line); }
+  .box h2 { margin: 0 0 4px; font-size: 22px; line-height: 1.4; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .box h2 .date { background: var(--royal); color: #fff; border-radius: 10px; padding: 0 10px; font-size: 18px; }
+  .box ul { margin: 4px 0; padding-left: 1.3em; }
+  .box li { margin: 2px 0; }
+  .new { background: var(--soft); border-color: var(--gold); box-shadow: 0 4px 0 var(--gold); }
+  .tag { display: inline-block; font-size: 14px; font-weight: 700; border: 2px solid var(--royal); color: var(--royal); border-radius: 8px; padding: 0 6px; margin-right: 4px; line-height: 1.5; }
+  @media print { .box { box-shadow: none; break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>更新情報</h1>
+  <p class="lead">スタジオで新しくできるようになったこと・変わったことです。新しいものが上にあります。
+    使い方は <a href="quick.html">かんたん使い方</a>・<a href="index.html">くわしい使い方</a> を見てください。</p>
+
+  <section class="box new">
+    <h2><span class="date">11月27日</span>スライドの見た目を、見本を見ながら選べる</h2>
+    <ul>
+      <li><span class="tag">スライド作成</span>「ほかの組み合わせ」を選ぶと、<b>テーマ・画像・見本</b> の3つの列が出ます。テーマと画像（絵の描き方）を1つずつ選ぶと、右にその組み合わせの見本が出ます。</li>
+      <li><span class="tag">スライド作成</span>色違いのあるテーマ（ダイナミック7色・ライト2色）は、種類を選んでから、色の丸で色を選びます。</li>
+      <li><span class="tag">スライド作成</span>見本の絵を押すと、大きく見られます。写真・イラスト風・フラットの絵の見本も見られます。</li>
+      <li><span class="tag">みんなで使うとき</span>選んだスライドの見た目は、<b>自分の分</b> として覚えます。ほかの人の画面は変わりません。</li>
+    </ul>
+  </section>
+
+  <section class="box">
+    <h2><span class="date">11月25日</span>自分の PC の VOICEVOX で声を作る</h2>
+    <ul>
+      <li><span class="tag">音声</span>VOICEVOX が入っている PC では、自分の VOICEVOX で声を作ります（待ち時間が短くなります）。入っていないときは、サーバーで作ります。</li>
+      <li><span class="tag">音声</span>音声のタブのいちばん上に「声を作る場所」が出ます。はじめての PC は、ここの手順どおりに設定を1つ変えます。使い始めに VOICEVOX を起動しておいてください（最小化で大丈夫です）。</li>
+      <li><span class="tag">画面</span>左上の家のボタンで、いつでもホーム（はじめの画面）に戻れます。</li>
+      <li><span class="tag">画面</span>ホームで「使い方」を押すと、使い方を大きく出します。</li>
+      <li><span class="tag">使い方</span><a href="today.html">本日のテストの使い方</a>（みんなで同時に使うときの決まり）を足しました。</li>
+    </ul>
+  </section>
+
+  <section class="box">
+    <h2><span class="date">11月24日</span>台本の作り方・スライドの見た目を、カードで選ぶ</h2>
+    <ul>
+      <li><span class="tag">台本作成</span>台本の作り方を3つから選べます：<b>AI生成</b>・<b>忠実に再現</b>・<b>台本を拡張</b>。</li>
+      <li><span class="tag">スライド作成</span>スライドの見た目を、見本の絵つきのカードで選べます：<b>やわらか</b>・<b>はずむ</b>・<b>すっきり</b>。</li>
+      <li><span class="tag">対話</span>対話の名札が、台本の役（店長・店員 など）になりました。立ち絵はシルエットです。</li>
+      <li><span class="tag">画面</span>工程の下の小道を、勇者が「次にやること」の工程まで歩きます。次にやることには色の付いた旗が立ちます。</li>
+      <li><span class="tag">スライド作成</span>はずむポップの動きを、おさえめにしました（酔いにくく）。</li>
+      <li><span class="tag">使い方</span><a href="quick.html">かんたん使い方（1ページ）</a> を足しました。</li>
+    </ul>
+  </section>
+
+  <section class="box">
+    <h2><span class="date">11月20日</span>テーマ「はずむポップ」・テーマだけ変えて作り直す</h2>
+    <ul>
+      <li><span class="tag">スライド作成</span>テーマ「はずむポップ」を足しました（にぎやかな見た目と、弾む動き）。</li>
+      <li><span class="tag">スライド作成</span>できたスライドの「作り直す」から、<b>テーマだけ変えて作り直せます</b>（AI を使わないので費用はかかりません）。</li>
+      <li><span class="tag">字幕の調整</span>選んだテロップ1行だけ、見た目を変えられます。「この動画だけ」の見た目も選べます。</li>
+      <li><span class="tag">音声</span>「読まない」の章の区切りも読み上げる設定を足しました。</li>
+    </ul>
+  </section>
+
+  <section class="box">
+    <h2><span class="date">11月18日</span>やわらかポップ・画像を作り直す</h2>
+    <ul>
+      <li><span class="tag">スライド作成</span>テーマ「やわらかポップ（絵本風）」と、画像「やわらかイラスト（絵本風）」を足しました。</li>
+      <li><span class="tag">台本作成</span>台本の作り方に「拡張」（中身は変えずに膨らませる）を足しました。</li>
+      <li><span class="tag">スライド作成</span>画像を差し替える画面から、画像を AI で作り直せます。作り直すスライドだけ選べます。</li>
+      <li><span class="tag">スライド作成</span>同じフォルダにスライドがあるときは、上書きしてよいか先に聞きます。</li>
+      <li><span class="tag">音声</span>音声の無いスライドの長さを5秒にしました（「声と間の設定」で変えられます）。</li>
+    </ul>
+  </section>
+
+  <section class="box">
+    <h2><span class="date">11月16〜17日</span>画像の置き方・テロップの縁と影</h2>
+    <ul>
+      <li><span class="tag">スライド作成</span>画像の置き方を選べます：文字の横／画面の端まで／画面全体をイラストに。スライドごとにも選べます。</li>
+      <li><span class="tag">スライド作成</span>テーマ「ポップ（カラフル）」を足しました。</li>
+      <li><span class="tag">字幕の調整</span>テロップの縁を3本まで重ねられます。影も付けられます。</li>
+      <li><span class="tag">対話</span>話す人ごとに字幕の色を分けられます。立ち絵の出し方（シルエット・出さない）と、背景の画像を選べます。</li>
+      <li><span class="tag">仕上げ</span>VOICEVOX のクレジットを、表紙に入れます（スライド作成の詳しい設定で外せます）。</li>
+    </ul>
+  </section>
+</div>
+</body>
+</html>
