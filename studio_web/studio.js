@@ -927,6 +927,9 @@ async function openMembers() {
       <p class="note">一人ずつ専用のアドレスを渡します（アドレス自体が合言葉です。人に回さないよう伝えてください）。
         ${r.tunnelUrl ? "" : "トンネルが動いていないので、外から使うアドレスはまだ作れません（この PC 用のアドレスだけ）。"}
         クイックトンネルはサーバーを起動し直すとアドレスが変わるので、そのときは渡し直してください。</p>
+      ${r.members.some((m) => m.active) ? `<div class="row" style="margin:0 0 8px"><button class="small" data-mall
+        title="使えるメンバー全員の「名前：アドレス」を1行ずつまとめてコピーします（止めている人は入れません）">全員のアドレスをまとめてコピー</button>
+        <span class="note">名前とアドレスが1行ずつ入ります。配るときは、それぞれ本人の分だけを渡してください。</span></div>` : ""}
       <table class="mem-table"><thead><tr><th>名前</th><th>役割</th><th>状態</th><th></th></tr></thead><tbody>
       ${r.members.map((m) => `<tr data-name="${esc(m.name)}"><td>${esc(m.name)}</td>
         <td><select data-mrole>${Object.entries(ST.roles).map(([k, v]) => `<option value="${k}" ${k === m.role ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></td>
@@ -943,6 +946,14 @@ async function openMembers() {
   modal("メンバー", "", true);
   render();
   $("modalBody").onclick = async (e) => {
+    if (e.target.closest("[data-mall]")) {          // 使えるメンバー全員の「名前：アドレス」をまとめて
+      const list = r.members.filter((m) => m.active);
+      const local = list.some((m) => !m.url);
+      const text = list.map((m) => `${m.name}：${m.url || m.localUrl}`).join(String.fromCharCode(10));
+      try { await navigator.clipboard.writeText(text); toast(`${list.length}人分のアドレスをコピーしました${local ? "（トンネルが動いていないので、この PC 用のアドレスです）" : ""}。それぞれ本人の分だけを渡してください。`); }
+      catch (err) { modal("全員のアドレス", `<p class="note">下の文を選んでコピーしてください。</p><textarea style="width:100%;height:240px" readonly>${esc(text)}</textarea>`, true); }
+      return;
+    }
     const b = e.target.closest("[data-mact]");
     if (!b) return;
     const name = b.closest("tr").dataset.name, m = r.members.find((x) => x.name === name);
