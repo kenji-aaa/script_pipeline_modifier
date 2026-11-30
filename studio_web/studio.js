@@ -589,7 +589,7 @@ $("folders").addEventListener("dblclick", (e) => {
   if (li && li.dataset.video !== "true") browse(li.dataset.path);   // ダブルクリックでそのフォルダの中へ
 });
 $("btnUp").onclick = () => CUR_DIR && CUR_DIR.parent && browse(CUR_DIR.parent);
-// 🏠 ホーム：開いている動画を閉じて、はじめの画面（左の一覧から動画を選んでください）に戻る
+// 🏠 ホーム：開いている動画を閉じて、はじめの画面（左の一覧から、フォルダを選んでください）に戻る
 // 開いている動画を離れる（ホームに戻る・別の動画を開く）前に、消えてしまうものがあれば確かめる。離れてよければ true
 async function canLeave(home) {
   const go = home ? "ホームに戻る" : "別の動画を開く";
@@ -613,7 +613,7 @@ async function goHome() {
   [...$("folders").children].forEach((x) => x.classList.remove("sel"));
   updateHome();
 }
-// 左上のロゴ：押すとホーム（「左の一覧から動画を選んでください」）へ。保存していない直しがあれば goHome が確かめる
+// 左上のロゴ：押すとホーム（「左の一覧から、フォルダを選んでください」）へ。保存していない直しがあれば goHome が確かめる
 $("railLogo")?.addEventListener("click", () => goHome());
 function updateHome() {}            // ホームへ戻るのは左上の家のボタン（いつでも押せる）。一覧の上の「🏠 ホーム」は同じ動きなので外した
 // ホームの使い方：ホームで「使い方」を押すと大きく出す（help.js から。もう一度押すと閉じる）。
