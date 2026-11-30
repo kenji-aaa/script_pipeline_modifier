@@ -6,6 +6,12 @@ from playwright.sync_api import sync_playwright
 
 URL = "http://127.0.0.1:8786/?t=devpreview"
 PROJ = r"C:\Users\user\Desktop\紙芝居テスト\作成用\000_インバスケット_ケーキ屋_後編（デモ用）"
+
+# デモの動画は「作成用」（講座ごと対応不要）の中にある。絵に対応不要の札が出ないよう、画面が受け取る返事から skip を消す（表示だけ）
+NO_SKIP = """() => { if (window.__noSkip) return; window.__noSkip = true; const orig = api;
+  const strip = (o) => { if (o && typeof o === 'object') { if ('skip' in o) o.skip = null; Object.values(o).forEach(strip); } };
+  window.api = async (p, b) => { const r = await orig(p, b); strip(r); return r; }; }"""
+COURSE = str(Path(PROJ).parent)
 OUT = Path(r"C:\Users\user\Desktop\ClaudeCode\script_pipeline_modifier\studio_web\manual\img")
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -68,6 +74,9 @@ with sync_playwright() as p:
     page.wait_for_timeout(1500)
     # メンバー（料金を見せない人）の表示にする：画面の表示だけ。設定・メンバー登録は変えない
     page.evaluate("() => { ST.serverMode = true; ST.role = 'member'; ST.user = 'メンバー'; document.getElementById('btnBulk').hidden = true; renderServer(); }")
+    page.evaluate(NO_SKIP)
+    page.evaluate("d => browse(d)", COURSE)
+    page.wait_for_timeout(600)
     page.evaluate("p => openProject(p)", PROJ)
     page.wait_for_timeout(1500)
     page.add_script_tag(content=MARK_JS)
