@@ -5,6 +5,13 @@ from playwright.sync_api import sync_playwright
 
 URL = "http://127.0.0.1:8786/?t=devpreview"
 PROJ = r"C:\Users\user\Desktop\紙芝居テスト\作成用\000_インバスケット_ケーキ屋_後編（デモ用）"
+
+# デモの動画は「作成用」（講座ごと対応不要）の中にある。マニュアルの絵では対応不要の札・一覧から隠すのを出さないよう、
+# 画面が受け取る返事から skip を消して表示する（画面の表示だけ。印のファイル・設定は変えない）
+NO_SKIP = """() => { if (window.__noSkip) return; window.__noSkip = true; const orig = api;
+  const strip = (o) => { if (o && typeof o === 'object') { if ('skip' in o) o.skip = null; Object.values(o).forEach(strip); } };
+  window.api = async (p, b) => { const r = await orig(p, b); strip(r); return r; }; }"""
+COURSE = str(Path(PROJ).parent)
 OUT = Path(r"C:\Users\user\Desktop\ClaudeCode\script_pipeline_modifier\studio_web\manual\img")
 HIDE_OTHERS = """() => { document.querySelectorAll('#folders > li').forEach((el) => {
   const t = el.textContent || ''; if (t.trim() && !t.includes('デモ用') && !el.querySelector('input')) {
@@ -46,6 +53,10 @@ with sync_playwright() as p:
     page = b.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=1.25)
     page.on("dialog", lambda d: d.dismiss())
     page.goto(URL)
+    page.wait_for_function("() => typeof ST !== 'undefined' && ST && ST.root")
+    page.evaluate(NO_SKIP)
+    page.evaluate("d => browse(d)", COURSE)
+    page.wait_for_timeout(800)
     page.wait_for_timeout(1500)
     # メンバー（料金を見せない人）の表示にする：画面の表示だけ。設定・メンバー登録は変えない
     page.evaluate("() => { ST.serverMode = true; ST.role = 'member'; ST.user = 'メンバー'; document.getElementById('btnBulk').hidden = true; renderServer(); document.getElementById('railCost').hidden = true; }")
