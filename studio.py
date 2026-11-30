@@ -2101,6 +2101,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def handle(self):
+        # 返事を書く前に画面が閉じた・ページを移った（トンネル越しでは多い）：黒い窓に長いエラーを出さない
+        try:
+            super().handle()
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            pass
+
     def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -2930,24 +2937,38 @@ def start_quick_tunnel(port):
     _end_with_me(proc)
 
     def read():
+        had_url, last_err = False, ""
         for line in proc.stdout:
             m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
             if m and not TUNNEL["url"]:
                 TUNNEL["url"] = m.group(0)
+                had_url = True
+                TUNNEL["restarts"] = 0          # つながった：起動し直しの回数を数え直す（長く使った後に何回か落ちても、あきらめない）
                 print(f"トンネルのアドレス：{TUNNEL['url']}（メンバーのアドレスは管理者の画面の「メンバー」で）")
+            elif re.search(r"\b(ERR|failed)\b", line):
+                last_err = line.strip()[-160:]
         # cloudflared が終わった：古いアドレスを出し続けない（メンバーの画面には「トンネルが動いていない」と出る）。
         # 起動し直すとアドレスが変わるので、メンバーには新しいアドレスを渡し直してもらう
         if TUNNEL["proc"] is proc and not TUNNEL.get("stopping"):
             TUNNEL["url"] = None
-            print(f"⚠ トンネル（cloudflared）が止まりました（終了コード {proc.wait()}）。20秒後に起動し直します。"
-                  "アドレスが変わるので、メンバーには「メンバー」の画面から新しいアドレスを渡し直してください。")
+            code = proc.wait()
+            # 429：Cloudflare が「短い間にクイックトンネルを作りすぎ」と断っている。すぐ作り直すと、また断られるので間を空ける
+            busy = "429" in last_err
+            wait = 90 if busy else 20
+            if not had_url:
+                why = ("Cloudflare が、短い間にトンネルを作りすぎたとして断っています（429）" if busy
+                       else f"理由：{last_err}" if last_err else f"終了コード {code}")
+                print(f"⚠ トンネルを作れませんでした（{why}）。{wait}秒後にもう一度試します。")
+            else:
+                print(f"⚠ トンネル（cloudflared）が止まりました（終了コード {code}{'・' + last_err if last_err else ''}）。"
+                      f"{wait}秒後に起動し直します。アドレスが変わるので、メンバーには「メンバー」の画面から新しいアドレスを渡し直してください。")
             restarts = TUNNEL.get("restarts", 0)
-            if restarts < 5:
+            if restarts < (10 if busy else 5):
                 TUNNEL["restarts"] = restarts + 1
-                time.sleep(20)
+                time.sleep(wait)
                 start_quick_tunnel(port)
             else:
-                print("⚠ トンネルを5回起動し直しても止まるので、あきらめました。サーバーを起動し直してください。")
+                print("⚠ トンネルを何度起動し直しても止まるので、あきらめました。しばらく待ってから、サーバーを起動し直してください。")
     threading.Thread(target=read, daemon=True).start()
 
 

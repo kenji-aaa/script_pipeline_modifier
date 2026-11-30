@@ -9,8 +9,10 @@ let CUR_DIR = null;     // 左の一覧で表示中のフォルダ
 let JOB = null;         // 実行中の作業 {id, next}
 
 // ---- 通信 ----
-async function api(path, body) {
+async function api(path, body, timeoutMs) {
   const opt = { headers: { "X-Token": TOKEN } };
+  // timeoutMs：返事が来ないまま待ち続けない（トンネル越しに1回の問い合わせが止まると、作業の様子見がそこで止まってしまう）
+  if (timeoutMs && typeof AbortSignal !== "undefined" && AbortSignal.timeout) opt.signal = AbortSignal.timeout(timeoutMs);
   if (body !== undefined) {
     opt.method = "POST";
     opt.headers["Content-Type"] = "application/json";
@@ -3402,7 +3404,7 @@ async function pollJob() {
   if (!JOB) return;
   let j;
   const mine = JOB;
-  try { j = await api(`/api/job?id=${mine.id}&since=${mine.next}`); }
+  try { j = await api(`/api/job?id=${mine.id}&since=${mine.next}`, undefined, 30000); }
   catch (e) {
     if (JOB !== mine) return;
     if (e.auth) {

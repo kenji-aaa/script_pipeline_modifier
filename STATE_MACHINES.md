@@ -358,6 +358,12 @@ making ──担当になる──▶ editing ──納品──▶ review ─�
 - 確かめ方：`tests/test_server_mode_guards.py`（関数）。実地は、プログラムを写した先で `--server --no-tunnel` を別のポートで起動し、
   `Cf-Ray` を付けて送る（動いているサーバーの settings.json・辞書を触らない）
 
+- トンネルが落ちたら起動し直す（`start_quick_tunnel` の `read`）。落ちた理由（cloudflared の ERR・failed の行）を黒い窓に出す。
+  まだアドレスを配っていない（作れなかった）ときは「渡し直して」とは言わない。**429（短い間に作りすぎ）は90秒空けて10回まで**、
+  ほかは20秒空けて5回まで。つながったら回数を数え直す（`tests/test_tunnel_restart.py`）
+- 作業の様子見（`pollJob`）の問い合わせは30秒で打ち切って、2秒後に問い合わせ直す（トンネル越しに1回止まると、様子見がそこで止まるため）
+- 返事を書く前に画面が閉じた（ConnectionAborted など）は、黒い窓にエラーを出さない（`Handler.handle`）
+
 ### 19-4. メンバーの好み　`settings.json` の `member_prefs[名前]`
 
 - メンバー（`role == "member"`）が変えた `MEMBER_SETTINGS`（スライドのテーマ・画像・枚数・置き方、動画の設定など）は、
