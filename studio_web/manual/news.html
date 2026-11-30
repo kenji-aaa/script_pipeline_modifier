@@ -8,7 +8,8 @@
   /* かんたん使い方（quick.html）と同じ見た目：大きな文字・UD フォント・はっきりした色の差 */
   :root { --ink: #1d1830; --bg: #fffaf0; --card: #ffffff; --line: #1d1830; --royal: #2b3a9a; --gold: #c8952e; --soft: #fff1c9; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 19px/1.8 "BIZ UDPGothic", "BIZ UDゴシック", "Yu Gothic UI", "Meiryo", sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 19px/1.8 "BIZ UDPGothic", "BIZ UDゴシック", "Yu Gothic UI", "Meiryo", sans-serif;
+         word-break: auto-phrase; text-wrap: pretty; overflow-wrap: break-word; }   /* 言葉の切れ目で改行する */
   .wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; }
   h1 { font-size: 32px; margin: 0 0 4px; color: var(--royal); }
   .lead { margin: 0 0 18px; }
@@ -37,6 +38,7 @@
       <li><span class="tag">画面</span>左の一覧の下の「● は台本や docx がある動画フォルダ」の説明を外しました。</li>
       <li><span class="tag">画面</span>ホームの案内を「左の一覧から、フォルダを選んでください」にしました。</li>
       <li><span class="tag">画面</span>動画を開いているときの右上の「？ 使い方」を外しました。使い方は、画面の左端の「使い方」で開きます（同じものが出ます）。</li>
+      <li><span class="tag">画面</span>文が言葉の途中で改行しないようにしました（「くださ／い」のような折り返しをなくす）。スタジオの画面と使い方の両方です。</li>
       <li><span class="tag">画面</span>この「更新情報」を足しました。画面の左端のメニューの <b>更新</b> から開けます。新しい更新があると「NEW」の札が付きます。</li>
       <li><span class="tag">使い方</span><a href="index.html">くわしい使い方</a> を今の画面に合わせて見直しました（画面の絵の撮り直し・自分の PC の VOICEVOX の使い方・左端のメニュー）。</li>
       <li><span class="tag">使い方</span><a href="quick.html">かんたん使い方</a> に、共有アドレスで使うときの VOICEVOX と、「ほかの組み合わせ」の選び方を足しました。</li>

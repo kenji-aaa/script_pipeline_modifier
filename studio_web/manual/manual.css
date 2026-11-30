@@ -1,6 +1,7 @@
 :root{--ink:#1d2a3a;--muted:#5d6b7c;--line:#dde3ea;--accent:#147a78;--accent-soft:#e3f4f1;--warn:#b8681a;--warn-soft:#fff3e2;--bg:#f6f8fa;--panel:#fff}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.85 "Yu Gothic UI","Meiryo",sans-serif}
+body{word-break:auto-phrase;text-wrap:pretty;overflow-wrap:break-word}   /* 言葉の切れ目で改行する */
 .wrap{max-width:980px;margin:0 auto;padding:28px 20px 80px}
 header{border-bottom:3px solid var(--accent);padding-bottom:14px;margin-bottom:22px}
 h1{font-size:28px;margin:0 0 4px;color:var(--accent)}

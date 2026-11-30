@@ -8,7 +8,8 @@
   /* かんたん使い方（quick.html）と同じ見た目：大きな文字・UD フォント・はっきりした色の差 */
   :root { --ink: #1d1830; --bg: #fffaf0; --card: #ffffff; --line: #1d1830; --royal: #2b3a9a; --gold: #c8952e; --soft: #fff1c9; --red: #b3261e; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 19px/1.8 "BIZ UDPGothic", "BIZ UDゴシック", "Yu Gothic UI", "Meiryo", sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 19px/1.8 "BIZ UDPGothic", "BIZ UDゴシック", "Yu Gothic UI", "Meiryo", sans-serif;
+         word-break: auto-phrase; text-wrap: pretty; overflow-wrap: break-word; }   /* 言葉の切れ目で改行する */
   .wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; }
   h1 { font-size: 32px; margin: 0 0 4px; color: var(--royal); }
   .lead { margin: 0 0 18px; }
