@@ -615,7 +615,7 @@ async function goHome() {
 }
 // 左上のロゴ：押すとホーム（「左の一覧から動画を選んでください」）へ。保存していない直しがあれば goHome が確かめる
 $("railLogo")?.addEventListener("click", () => goHome());
-function updateHome() { $("btnHome").disabled = !PROJ; }
+function updateHome() {}            // ホームへ戻るのは左上の家のボタン（いつでも押せる）。一覧の上の「🏠 ホーム」は同じ動きなので外した
 // ホームの使い方：ホームで「使い方」を押すと大きく出す（help.js から。もう一度押すと閉じる）。
 // タブで切り替える。最初はサーバーモードなら「本日のテスト」、いつものスタジオなら「かんたん使い方」
 window.toggleHomeManual = () => {
@@ -638,7 +638,6 @@ document.querySelector(".home-manual-tabs")?.addEventListener("click", (e) => {
   const b = e.target.closest("[data-hm]");
   if (b) homeManual(b.dataset.hm);
 });
-$("btnHome").onclick = goHome;
 
 // ---- 見るフォルダ（一覧の起点）：最近使ったフォルダから選ぶ／Windows のフォルダ選択 ----
 const shortPath = (p) => { const a = p.split(/[\\/]/).filter(Boolean); return a.length > 2 ? "…\\" + a.slice(-2).join("\\") : p; };

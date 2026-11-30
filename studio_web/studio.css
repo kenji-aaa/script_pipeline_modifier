@@ -772,8 +772,6 @@ details.side-more h4{margin:12px 0 4px}
 .tool-bar .menu{position:relative}
 .tool-check .issue button,.tool-status button{margin:0 4px;vertical-align:middle}
 /* 🏠 ホーム：見るフォルダ（起点）へ戻る。文字が切れないように */
-#btnHome{white-space:nowrap;flex:none;font-size:14px;font-weight:700;color:var(--ink,#222)}
-#btnHome:disabled{opacity:.45}
 
 /* 台本の作り方：3つを並べて選ぶ（かんたん表示でもしまわない） */
 .mode-pick{border:0;margin:6px 0 4px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
