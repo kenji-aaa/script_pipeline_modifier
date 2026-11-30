@@ -187,7 +187,7 @@ function renderServer() {
   box.innerHTML = `<span><b>${esc(ST.user)}</b>（${esc((ST.roles || {})[ST.role] || ST.role)}）</span>` +
     (IS_ADMIN() ? `<button class="ghost small" id="btnMembers">メンバー</button>` : "");
   if ($("btnMembers")) $("btnMembers").onclick = openMembers;
-  $("btnPickRoot").hidden = $("btnPickRoot2").hidden = !CAN_PICK();
+  $("btnPickRoot").hidden = !CAN_PICK();
   document.querySelector(".hide-skip").hidden = !IS_ADMIN();      // 対応不要を隠すの欄は管理者だけ
   $("rootSel").disabled = !CAN_PICK();
   if (ST.remote) $("btnOpenFolder").textContent = "ファイル一覧";
@@ -658,7 +658,6 @@ async function pickRoot() {
   if (r.root) changeRoot(r);
 }
 $("btnPickRoot").onclick = pickRoot;
-$("btnPickRoot2").onclick = pickRoot;
 
 // ---- 右：動画フォルダ ----
 // CARRY：前の工程で作った（選んだ）ファイルを次のタブへ引き継ぐ
