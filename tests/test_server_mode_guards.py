@@ -156,3 +156,25 @@ class ChangedByTest(unittest.TestCase):
             st = studio.stage_info(d)
             self.assertEqual(st["parts"]["script"]["owner"], "管理者")
             self.assertEqual(st.get("changedBy"), "管理者")
+
+
+class PartOwnerBlockTest(unittest.TestCase):
+    """ほかの人が担当の工程では、作業を断る（担当の人・管理者・担当なしは作業できる）"""
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        studio.write_status(self.tmp.name, {"parts": {"tts": {"owner": "テストA"}}, "history": []})
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_other_member_is_refused(self):
+        msg = studio.part_owner_block(self.tmp.name, "tts", "テストB", False)
+        self.assertIn("音声の担当はテストAさん", msg)
+        self.assertIsNotNone(studio.part_owner_block(self.tmp.name, "readCheck", "テストB", False))
+
+    def test_owner_admin_and_free_parts_pass(self):
+        self.assertIsNone(studio.part_owner_block(self.tmp.name, "tts", "テストA", False))     # 担当の人
+        self.assertIsNone(studio.part_owner_block(self.tmp.name, "tts", "テストB", True))      # 管理者
+        self.assertIsNone(studio.part_owner_block(self.tmp.name, "script", "テストB", False))  # 担当なし
+        self.assertIsNone(studio.part_owner_block(self.tmp.name, "tasteTest", "テストB", False))  # 工程の無い作業

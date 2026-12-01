@@ -517,8 +517,21 @@ def stage_action(d, body, me, role):
 PARTS = {"script": "台本", "tts": "音声", "slides": "スライド", "h2v": "スライドの動画", "skit": "対話の動画",
          "finish": "仕上げ", "edit": "編集"}
 PART_OF_JOB = {"script": "script", "reviseScript": "script", "all": "slides", "slides": "slides", "rebuild": "slides",
-               "addVideos": "slides", "slidesPartial": "slides", "tts": "tts", "ttsExport": "tts",
-               "telop": "finish", "finish": "finish", "mergeScript": "script"}
+               "addVideos": "slides", "slidesPartial": "slides", "regenImage": "slides", "tts": "tts", "ttsExport": "tts",
+               "readCheck": "tts", "telop": "finish", "finish": "finish", "telopBurn": "finish", "mergeScript": "script"}
+
+
+def part_owner_block(d, kind, me, admin):
+    """その作業の工程に、ほかの人が担当になっていれば、断る理由の文（担当の人と管理者は作業できる）。無ければ None。
+    担当がいなければ作業でき、始めた人が担当になる（auto_take_part）"""
+    part = PART_OF_JOB.get(kind)
+    if admin or not part or not d or not Path(d).is_dir():
+        return None
+    owner = ((stage_info(d).get("parts") or {}).get(part) or {}).get("owner") or ""
+    if owner and owner != me:
+        return (f"{PARTS[part]}の担当は{owner}さんです。作業できるのは、担当の人か管理者だけです"
+                "（担当を代わるときは、右の「この工程の担当」から頼んでください）。")
+    return None
 
 
 def part_files(d, part):
@@ -2774,6 +2787,9 @@ class Handler(BaseHTTPRequestHandler):
                 fn = runners.get(body.get("kind"))
                 if not fn:
                     return self._send(400, {"error": "不明な作業"})
+                block = part_owner_block(body.get("project"), body["kind"], self._user(q), self._role(q) == "admin")
+                if block:
+                    return self._send(409, {"error": block, "partOwner": True})
                 try:
                     job = start_job(body["kind"], lambda j: fn(j, body), body.get("project"), self._user(q))
                 except ValueError as e:
