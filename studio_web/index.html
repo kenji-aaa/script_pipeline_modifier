@@ -115,6 +115,14 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
         <span class="fold-name" id="foldName"></span>
         <button class="ghost small fold-btn" id="btnFold" title="上の欄（動画名・段階・担当・引き継ぎ・ツールの設定）をたたんで、作業の画面を広くする">▲</button>
       </nav>
+      <!-- 作業中の帯：自分が頼んだ作業が動いている間、どのタブにいても出す（下の記録だけだと気づかず次の工程へ進んでしまうため） -->
+      <div class="job-banner" id="jobBanner" hidden>
+        <span class="jb-icon" id="jbIcon" aria-hidden="true">⏳</span>
+        <div class="jb-text"><b id="jbTitle" role="status" aria-live="polite"></b><span id="jbSub"></span></div>
+        <span class="jb-time" id="jbTime" aria-hidden="true"></span>
+        <button class="ghost small" id="jbLog" type="button">記録を見る</button>
+        <button class="icon-btn" id="jbClose" type="button" title="閉じる" aria-label="閉じる" hidden>×</button>
+      </div>
       <div class="tool-line" id="toolLine"><span class="tool-next" id="toolNext"></span></div>
       <div class="work-body">
       <div class="work-main">

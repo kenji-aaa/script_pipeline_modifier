@@ -1314,7 +1314,8 @@ function renderSide() {
   if (!PROJ) return;
   const raw = nextAction();
   if (window.walkTo) { const w = walkerTarget(raw); window.walkTo({ tab: w.tab }, w.done); }
-  const n = hereAction(raw);
+  const busyJob = JOB && (!JOB.project || JOB.project === PROJ.dir);
+  const n = busyJob ? { text: `「${JOB.title}」の作業中です。終わったら、次にやることをここに出します。`, tab: JOB_TAB[JOB.kind] || "" } : hereAction(raw);
   const go = () => (n.act ? n.act() : showTab(n.tab));
   $("nextCard").innerHTML = `${stepIcon(n.tab || (n.act ? "5" : ""), "sicon big")}<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
   if ($("nextGo")) $("nextGo").onclick = go;
@@ -3404,9 +3405,60 @@ async function runJob(body, title) {
   finally { RUN_PENDING = false; }
   return watchJob({ id: r.id, next: 0, title, kind: body.kind, project: body.project || "" }, true);
 }
+// ---- 作業中の帯（工程のタブの下）：何を作っているか・どの段階か・経った時間。終わったら「終わりました」に変えて少し出す ----
+// 動きは付けない（ちらつかない）。読み上げは、作業の名前と段階が変わったときだけ（経った時間は読み上げない）
+const JOB_NOUN = { script: "台本を作っています", all: "台本とスライドを作っています", slides: "スライドを作っています",
+  rebuild: "スライドを作り直しています", slidesPartial: "スライドを作り直しています", regenImage: "画像を作り直しています",
+  addVideos: "動画を足しています", tts: "音声を作っています", ttsExport: "音声を動画用に書き出しています",
+  readCheck: "読みをチェックしています", telop: "テロップを作っています", finish: "動画を組み立てています",
+  telopBurn: "テロップ入りの動画を書き出しています", mergeScript: "台本をまとめています", reviseScript: "台本を直しています",
+  tasteTest: "画像を試しに作っています" };
+const JOB_TAB = { script: "1", all: "1", mergeScript: "1", reviseScript: "1", tts: "v", ttsExport: "v", readCheck: "v",
+  slides: "2", rebuild: "2", slidesPartial: "2", regenImage: "2", addVideos: "2", telop: "5", finish: "5", telopBurn: "5" };
+let JB_TIMER = null, JB_HIDE = null;
+function jobBanner(job, state, extra) {
+  const b = $("jobBanner");
+  if (!b) return;
+  clearTimeout(JB_HIDE);
+  document.querySelectorAll("#tabs .tab.job-busy").forEach((t) => t.classList.remove("job-busy"));
+  if (!job) { b.hidden = true; clearInterval(JB_TIMER); return; }
+  const noun = JOB_NOUN[job.kind] || `「${job.title}」をしています`;
+  b.hidden = false;
+  b.dataset.state = state;
+  $("jbClose").hidden = state !== "error";
+  if (state === "done" || state === "error") {
+    clearInterval(JB_TIMER);
+    $("jbIcon").textContent = state === "done" ? "✅" : "❌";
+    $("jbTitle").textContent = state === "done" ? `「${job.title}」が終わりました` : `「${job.title}」が止まりました`;
+    $("jbSub").textContent = state === "done" ? "次の工程に進めます。" : "下の記録を見てください。直したら、もう一度押してください。";
+    if (state === "done") JB_HIDE = setTimeout(() => { if (!JOB) b.hidden = true; }, 6000);
+    return;
+  }
+  const tab = JOB_TAB[job.kind];
+  if (tab) document.querySelector(`#tabs .tab[data-tab="${tab}"]`)?.classList.add("job-busy");
+  $("jbIcon").textContent = state === "review" ? "🖼️" : "⏳";
+  const title = state === "queued" ? `順番待ち：${noun.replace(/ています$/, "る")}のを待っています`
+    : state === "review" ? "画像の確認を待っています" : `${noun}…`;
+  if ($("jbTitle").textContent !== title) $("jbTitle").textContent = title;
+  $("jbSub").textContent = state === "review" ? "出てきた「画像の確認」の画面で、画像を選んでください（ほかの画面を開いているときは、閉じると出ます）。"
+    : "終わるまで、次の工程には進まないでください。" + (extra || "");
+  if (!JB_TIMER) {
+    const t0 = job.started || (job.started = Date.now());
+    const tick = () => { const s = Math.round((Date.now() - (JOB ? JOB.started || t0 : t0)) / 1000);
+      $("jbTime").textContent = s < 60 ? `${s}秒` : `${Math.floor(s / 60)}分${String(s % 60).padStart(2, "0")}秒`; };
+    tick(); JB_TIMER = setInterval(tick, 1000);
+  }
+}
+$("jbLog").onclick = () => { $("logbar").hidden = false; $("logbar").classList.remove("folded"); $("btnLogToggle").textContent = "たたむ"; $("log").scrollTop = $("log").scrollHeight; };
+$("jbClose").onclick = () => jobBanner(null);
+
 // 作業の様子を見始める（頼んだとき・画面を開き直して、終わっていない作業を見つけたとき）
 function watchJob(job, fresh) {
   JOB = job;
+  clearInterval(JB_TIMER); JB_TIMER = null;
+  job.started = Date.now();
+  jobBanner(job, "running");
+  if (PROJ) renderSide();          // 次にやること：作業中は「終わるまで待つ」に
   $("next1").hidden = $("next2").hidden = true;
   $("logbar").hidden = false;
   $("logbar").classList.remove("folded");
@@ -3446,6 +3498,7 @@ async function pollJob() {
       // このアドレスが使えなくなった：作業はサーバーで続いているかもしれないので「止まった」とは言わない
       JOB = null;
       setButtons(false);
+      jobBanner(null);
       if (REVIEW_OPEN) closeModal();
       $("jobStatus").textContent = "様子が見られません";
       $("log").textContent += "⚠ このアドレスが使えなくなったので、作業の様子が見られません（作業はサーバーで続いているかもしれません）。\n";
@@ -3455,6 +3508,7 @@ async function pollJob() {
       // スタジオを開き直した（黒い窓を閉じた など）：作業の記録はもう無いので、待つのをやめる
       JOB = null;
       setButtons(false);
+      jobBanner(null);
       if (REVIEW_OPEN) closeModal();     // 確認の画面が開いたままだと、閉じるボタンも効かず動けなくなる
       $("jobStatus").textContent = "止まりました";
       $("log").textContent += "❌ 作業の様子が分からなくなりました（スタジオを開き直したか、止まりました）。"
@@ -3472,6 +3526,7 @@ async function pollJob() {
   JOB.next = j.next;
   $("jobStatus").textContent = { queued: `順番待ち（${j.pool ? j.pool + "の" : ""}${j.position || 1}番目）`, running: "実行中…", review: "画像の確認待ち",
                                  done: "完了", error: "エラー" }[j.status];
+  jobBanner(JOB, j.status, j.status === "queued" ? `（${j.position || 1}番目）` : "");
   if (j.status === "review" && j.review) {
     // ほかの画面（画像の差し替え・納品など）を開いているときは、それを消さない。閉じたら次の様子見で出す
     if (!REVIEW_OPEN && !$("modal").hidden) $("jobStatus").textContent = "画像の確認待ち（開いている画面を閉じると出ます）";
@@ -3481,6 +3536,7 @@ async function pollJob() {
   if (j.status === "done" || j.status === "error") {
     const done = JOB; JOB = null;
     setButtons(false);
+    jobBanner(done, j.status);
     const r = j.status === "done" && j.result ? j.result : {};
     // 作業を始めた動画を、まだ開いているか（ホームに戻った・別の動画を開いたなら、その動画の引き継ぎ・画面には入れない）
     const here = !done.project || (PROJ && PROJ.dir === done.project);
