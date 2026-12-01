@@ -2126,17 +2126,19 @@ $("btnCostMonth").onclick = () => openDashboard("");
 $("railCost").onclick = () => openDashboard("");
 $("railHome").onclick = () => { if (PROJ) showView("project"); };
 // 進行状況ダッシュボード（全部の動画の段階・担当・完成の推移）。中の動画をクリックすると、その動画を開く
-// 更新情報（manual/news.html）：使い方とは別に、左端のメニューから開く。いちばん新しい日付をまだ見ていなければ「NEW」を付ける
-// （見た日付はこのパソコンに覚える。news.html の最初の <span class="date"> が、いちばん新しい更新の日付）
+// 更新情報（manual/news.html）：使い方とは別に、左端のメニューから開く。まだ見ていない更新があれば「NEW」を付ける
+// 「どこまで見たか」は、いちばん新しい日付と、更新の項目（<li>）の数で覚える（同じ日に足した更新にも付くように）。
+// 見た印はこのパソコンに覚える。news.html は毎回読み直す（ブラウザーにしまった古い版で判定しない）
 const NEWS_KEY = "studio.newsSeen";
 let NEWS_LATEST = "";
-fetch("/static/manual/news.html").then((r) => r.text()).then((t) => {
-  NEWS_LATEST = (t.match(/<span class="date">([^<]+)<\/span>/) || [])[1] || "";
+fetch("/static/manual/news.html", { cache: "no-store" }).then((r) => r.text()).then((t) => {
+  const date = (t.match(/<span class="date">([^<]+)<\/span>/) || [])[1] || "";
+  NEWS_LATEST = date ? `${date}|${(t.match(/<li[ >]/g) || []).length}` : "";
   let seen = ""; try { seen = localStorage.getItem(NEWS_KEY) || ""; } catch (e) {}
   $("railNewsDot").hidden = !NEWS_LATEST || NEWS_LATEST === seen;
 }).catch(() => {});
 $("railNews").onclick = () => {
-  modal("更新情報", `<iframe class="dash-frame" src="/static/manual/news.html" title="更新情報"></iframe>`, true);
+  modal("更新情報", `<iframe class="dash-frame" src="/static/manual/news.html?v=${encodeURIComponent(NEWS_LATEST)}" title="更新情報"></iframe>`, true);
   try { if (NEWS_LATEST) localStorage.setItem(NEWS_KEY, NEWS_LATEST); } catch (e) {}
   $("railNewsDot").hidden = true;
 };
