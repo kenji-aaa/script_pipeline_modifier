@@ -41,6 +41,7 @@ from collections import defaultdict
 
 import images
 import llm
+import runlog as RL
 import pipeline as P
 import render
 import slides as SL
@@ -140,6 +141,7 @@ def member_action(body):
             raise ValueError("不明な操作です")
         st["server_users"] = m
     llm.update_settings(upd)
+    RL.write(f"メンバー：{name}さんを{ {'add': '追加', 'role': '役割を変更', 'disable': '停止', 'enable': '再開', 'reset': 'アドレスを作り直し', 'remove': '削除'}.get(act, act)}")
     return member_list()
 
 
@@ -1370,6 +1372,11 @@ class Job:
     def log(self, msg):
         with self.lock:
             self.logs.append(msg)
+        RL.write(f"{self.tag()} {msg}")
+
+    def tag(self):
+        """記録の行の頭：[だれ｜作業｜動画]"""
+        return f"[{self.user or '管理者'}｜{JOB_TITLES.get(self.kind, self.kind)}｜{Path(self.project).name if self.project else '-'}]"
 
     def to_json(self, since=0):
         self.seen = time.time()
@@ -1440,6 +1447,7 @@ def start_job(kind, fn, project=None, user=""):
         job = Job(kind, project, user)
         job.status = "queued"
         JOBS[job.id] = job
+    RL.write(f"{job.tag()} ▶ 頼まれました（作業 {job.id}）")
 
     def run():
         take_slot(job)
@@ -1471,6 +1479,11 @@ def start_job(kind, fn, project=None, user=""):
             job.log(traceback.format_exc())
         finally:
             POOLS[job.pool].release()
+            # 終わったときに、画面が様子を見に来ていなければ記録に残す（画面が「作業中」のまま止まって見えていた目安）
+            away = time.time() - job.seen
+            RL.write(f"{job.tag()} ■ {'終わりました' if job.status == 'done' else 'エラーで止まりました'}"
+                     f"（{round(time.time() - job.created)}秒）"
+                     + (f"　⚠ 画面が{round(away)}秒、様子を見に来ていません" if away > 60 else ""))
     threading.Thread(target=run, daemon=True).start()
     return job
 
@@ -1522,10 +1535,12 @@ def make_review(job):
         job.seen = time.time()
         POOLS[job.pool].release()          # 人が選んでいる間は、枠をほかの作業に空ける
         try:
+            t_review = time.time()
             while not job.review_done.wait(30):
                 if time.time() - job.seen > REVIEW_ABANDON:      # 画面を閉じた・開き直したまま戻ってこない
                     job.log(f"    確認の画面が{REVIEW_ABANDON // 60}分開かれていないので、今の内容のまま続けます")
                     break
+            RL.write(f"{job.tag()} 画像の確認が済みました（待った時間 {round(time.time() - t_review)}秒）")
             busy = [t for t in job.redo if t.is_alive()]
             if busy:
                 job.log("    作り直している画像・動画が終わるのを待っています …")
@@ -2109,6 +2124,15 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if code >= 400 and code != 404:
+            try:
+                q0 = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                given = self.headers.get("X-Token") or q0.get("t", [""])[0]
+                who = self._user(q0) or ("使えないアドレス" if given else "合言葉なし")
+            except Exception:
+                who = "?"
+            err = body.get("error", "") if isinstance(body, dict) else ""
+            RL.write(f"[{who}] 断りました {code} {self.command} {urllib.parse.urlparse(self.path).path}　{str(err)[:120]}")
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -3006,6 +3030,7 @@ def main():
         open_window(url)
     own_session = "--no-open" not in sys.argv
     if own_session:
+        RL.start("local")
         SESSION.write_text(json.dumps({"port": port, "token": TOKEN, "pid": os.getpid(),
                                        "version": code_version()}), encoding="utf-8")
     try:
@@ -3028,6 +3053,7 @@ def main_server():
     except OSError:
         sys.exit(f"ポート {PORT} が使われています。普段のスタジオを閉じてから起動してください。")
     SERVER[0] = server
+    print(f"動きの記録：{RL.start('server')}（あとから詰まった所を確かめるとき用。合言葉は伏せてあります）")
     if running_session():
         # 段階・担当の記録・作業・settings.json のロックはプログラムごとなので、2つ同時に動かすと守り合えない
         print("⚠ この PC で、いつものスタジオ（start_studio.bat）も動いています。同じ動画を両方から触ると、"

@@ -47,3 +47,5 @@ output/
 input/
 .pytest_cache/
 *.jsonl
+# スタジオの動きの記録（runlog.py）
+logs/
