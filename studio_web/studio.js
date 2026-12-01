@@ -61,7 +61,7 @@ const TOASTS = document.createElement("div");
 TOASTS.className = "toasts";
 TOASTS.setAttribute("aria-live", "polite");
 document.body.appendChild(TOASTS);
-const TOAST_ERR = /できません|できませんでした|失敗|エラー|見つかりません|ありません|分からなくなりました|作業中です|読み込めません/;
+const TOAST_ERR = /できません|できませんでした|失敗|エラー|見つかりません|ありません|分からなくなりました|作業中です|読み込めません|担当の人か管理者だけ|変えました|使えません|終わってから実行/;   // 断られた知らせは ⚠ で出す
 function toast(msg, kind) {
   msg = String(msg ?? "");
   const err = kind ? kind === "error" : TOAST_ERR.test(msg);
@@ -3443,7 +3443,7 @@ async function runJob(body, title) {
   RUN_PENDING = true;
   let r;
   try { r = await api("/api/run", body); }
-  catch (e) { toast(e.message); return null; }
+  catch (e) { toast(e.message, "error"); return null; }     // 断られた（担当・作業中など）：成功の印で出さない
   finally { RUN_PENDING = false; }
   return watchJob({ id: r.id, next: 0, title, kind: body.kind, project: body.project || "" }, true);
 }

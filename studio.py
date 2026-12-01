@@ -2282,6 +2282,9 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(u.path)
         if path in ("/", "/index.html"):
             return self._file(WEB / "index.html")
+        if path == "/favicon.ico":                     # ブラウザーが勝手に取りに来る：合言葉なしで断って記録を汚さない（タブの絵は画面が出す）
+            self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+            return
         if path.startswith("/static/"):
             f = (WEB / path[len("/static/"):]).resolve()
             return self._file(f) if WEB.resolve() in f.parents else self._send(403, {"error": "forbidden"})
