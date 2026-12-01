@@ -914,3 +914,6 @@ html.ui-pop .rail button.rail-logo{background:linear-gradient(135deg,#ffd43b,#e8
 #tabs .tab.job-busy{outline:3px dashed #c8952e;outline-offset:-3px}
 #tabs .tab.job-busy::after,#tabs .tab.job-busy.active::after{display:block;left:auto;bottom:auto;height:auto;content:"作業中";position:absolute;right:8px;top:-9px;z-index:2;background:#c8952e;color:#fff;font-size:10px;font-weight:800;
   padding:2px 5px;border-radius:6px;line-height:1.2}
+
+/* ツールの書き出しを止めているとき（担当でない）の知らせ */
+.tool-lock{display:inline-block;margin-left:12px;padding:2px 10px;border-radius:8px;background:#fde2e1;color:#7a1410;font-weight:700;font-size:13px;border:2px solid #b3261e}

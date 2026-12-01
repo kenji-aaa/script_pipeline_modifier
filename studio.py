@@ -521,10 +521,11 @@ PART_OF_JOB = {"script": "script", "reviseScript": "script", "all": "slides", "s
                "readCheck": "tts", "telop": "finish", "finish": "finish", "telopBurn": "finish", "mergeScript": "script"}
 
 
-def part_owner_block(d, kind, me, admin):
+def part_owner_block(d, kind, me, admin, part=None):
     """その作業の工程に、ほかの人が担当になっていれば、断る理由の文（担当の人と管理者は作業できる）。無ければ None。
-    担当がいなければ作業でき、始めた人が担当になる（auto_take_part）"""
-    part = PART_OF_JOB.get(kind)
+    担当がいなければ作業でき、始めた人が担当になる（auto_take_part）。part を渡すと、作業の種類ではなくその工程で確かめる
+    （画像の差し替え＝slides、書き出した動画の取り込み＝h2v・skit）"""
+    part = part or PART_OF_JOB.get(kind)
     if admin or not part or not d or not Path(d).is_dir():
         return None
     owner = ((stage_info(d).get("parts") or {}).get(part) or {}).get("owner") or ""
@@ -2476,6 +2477,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"error": "保存できない場所・種類です"})
         # 納品の版（動画\納品\v番号\）は、まだ納品していない次の版にだけ送れる（古い画面の版の番号のまま、
         # 納品済みの版の動画を置き換えない）
+        # html2video・SkitScope で書き出した動画（動画素材のスライド_… ・対話_…）は、その工程の担当の人か管理者だけ取り込める
+        # （画面は書き出す前に止めているが、古い画面・道具から直接送られたときの守り）
+        if dest.parent.name == MATERIAL_DIR and dest.name.startswith(("スライド_", "対話_")):
+            block = part_owner_block(dest.parent.parent, None, self._user(q), self._role(q) == "admin",
+                                     part="h2v" if dest.name.startswith("スライド_") else "skit")
+            if block:
+                self.rfile.read(n)
+                return self._send(409, {"error": block, "partOwner": True})
         vm = re.fullmatch(r"v(\d+)", dest.parent.name)
         if vm and dest.parent.parent.name == DELIVER_DIR:
             done_n = len(stage_info(dest.parent.parent.parent)["versions"])
@@ -2732,6 +2741,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not self._ok_path(q, p) or not Path(p).is_file() or (src and not self._ok_path(q, src)):
                     return self._send(403, {"error": "forbidden"})
                 # スライドのフォルダは 動画\○○_スライド\ か 動画\講座\○○_スライド\（一段下）。どちらの動画の作業でも断る
+                block = part_owner_block(Path(p).parent.parent, None, self._user(q), self._role(q) == "admin", part="slides")
+                if block:
+                    return self._send(409, {"error": block, "partOwner": True})
                 busy = busy_writer(Path(p).parent.parent, SLIDES_WRITERS) or busy_writer(Path(p).parent.parent.parent, SLIDES_WRITERS)
                 if busy:                               # 作業が slides.json を書き直している間に書くと、どちらかの直しが消える
                     return self._send(409, {"error": busy.replace("保存できません", "画像を差し替えられません")})

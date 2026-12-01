@@ -55,7 +55,12 @@ making ──担当になる──▶ editing ──納品──▶ review ─�
 
 - 作業（/api/run）は、その工程（`PART_OF_JOB`）にほかの人が担当になっていれば断る（409。`part_owner_block`）。
   担当の人と管理者は作業できる。担当がいなければ作業でき、始めた人が担当になる（`auto_take_part`）。
-  工程の無い作業（画像テイストの試し生成など）は断らない。画像の差し替え・html2video／SkitScope の書き出しの取り込みは対象外
+  工程の無い作業（画像テイストの試し生成など）は断らない
+- 画像の差し替え（/api/slideImage）は slides の担当、html2video・SkitScope で書き出した動画の取り込み（/api/upload の
+  動画素材\スライド_… ・対話_…）は h2v・skit の担当で、同じように断る（`part_owner_block(..., part=)`）
+- 画面は先に止める：画像の差し替えは開く前に知らせる。ツールの書き出しのボタン（html2video の startBtn・SkitScope の exportBtn）は
+  `data-studio-locked` を付け、押してもツールに届く前に止める（ツールが disabled を戻しても効く。`applyToolLocks`。担当が変わったら付け外し）。
+  ツールのタブの上に「🔒 ○○の担当は△△さんです」
 
 ### 4. スタジオの起動と終了
 

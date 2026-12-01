@@ -178,3 +178,15 @@ class PartOwnerBlockTest(unittest.TestCase):
         self.assertIsNone(studio.part_owner_block(self.tmp.name, "tts", "テストB", True))      # 管理者
         self.assertIsNone(studio.part_owner_block(self.tmp.name, "script", "テストB", False))  # 担当なし
         self.assertIsNone(studio.part_owner_block(self.tmp.name, "tasteTest", "テストB", False))  # 工程の無い作業
+
+
+class PartOwnerBlockByPartTest(unittest.TestCase):
+    """工程を直接指定して確かめる（画像の差し替え＝slides、書き出した動画の取り込み＝h2v・skit）"""
+    def test_part_argument(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            studio.write_status(d, {"parts": {"h2v": {"owner": "テストA"}, "slides": {"owner": "テストA"}}, "history": []})
+            self.assertIn("スライドの動画の担当はテストAさん", studio.part_owner_block(d, None, "テストB", False, part="h2v"))
+            self.assertIn("スライドの担当", studio.part_owner_block(d, None, "テストB", False, part="slides"))
+            self.assertIsNone(studio.part_owner_block(d, None, "テストB", False, part="skit"))      # 担当なし
+            self.assertIsNone(studio.part_owner_block(d, None, "テストA", False, part="h2v"))      # 担当の人

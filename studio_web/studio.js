@@ -1183,8 +1183,46 @@ function showTab(t) {
 // ---- パート（工程）ごとの担当と確定。確定は印だけで、あとでファイルが変わったら ⚠ で知らせる ----
 const TAB_PART = { "1": "script", v: "tts", "2": "slides", "3": "h2v", "4": "skit", "5": "finish" };
 const shortDate = (s) => (s || "").slice(5).replace("-", "/");
+// ---- 担当でない人の書き出しを止める（html2video・SkitScope）：書き出す前に止める（書き出したあとで断ると、待った時間が無駄になる）。
+// サーバーも取り込みで断る（/api/upload）。担当がいない・自分が担当・管理者なら止めない
+function partLockOwner(part) {
+  const o = ((PROJ && PROJ.parts || {})[part] || {}).owner || "";
+  return ST && ST.serverMode && o && o !== ST.user && !IS_ADMIN() ? o : "";
+}
+const TOOL_LOCKS = [["frH2V", "h2v", "startBtn", "スライドの動画"], ["frSkit", "skit", "exportBtn", "対話の動画"]];
+function applyToolLocks() {
+  let note = "";
+  for (const [fid, part, bid, label] of TOOL_LOCKS) {
+    const owner = PROJ ? partLockOwner(part) : "";
+    const msg = `${label}の担当は${owner}さんです。書き出しは、担当の人か管理者だけができます（代わるときは「この工程の担当」から頼んでください）。`;
+    if (owner && ((fid === "frH2V" && TAB === "3") || (fid === "frSkit" && TAB === "4"))) note = msg;
+    let doc;
+    try { doc = $(fid).contentDocument; } catch (e) { continue; }
+    if (!doc || !doc.body) continue;
+    if (!doc.__studioLock) {         // 1回だけ：押されたボタンが止めてあれば、ツールに届く前に止める（ツールが disabled を戻しても効く）
+      doc.__studioLock = true;
+      const st = doc.createElement("style");
+      st.textContent = "[data-studio-locked]{opacity:.45!important;cursor:not-allowed!important}";
+      doc.head.appendChild(st);
+      doc.addEventListener("click", (e) => {
+        const b = e.target.closest && e.target.closest("[data-studio-locked]");
+        if (!b) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        toast(b.dataset.studioLocked, "error");
+      }, true);
+    }
+    const b = doc.getElementById(bid);
+    if (!b) continue;
+    if (owner) { b.dataset.studioLocked = msg; b.title = msg; }
+    else if (b.dataset.studioLocked) { delete b.dataset.studioLocked; b.removeAttribute("title"); }
+  }
+  let el = $("toolLock");
+  if (!el && note) { el = document.createElement("span"); el.id = "toolLock"; el.className = "tool-lock"; el.setAttribute("role", "status"); $("toolLine").appendChild(el); }
+  if (el) { el.textContent = note ? `🔒 ${note}` : ""; el.hidden = !note; }
+}
 function renderParts() {
   if (!PROJ || !PROJ.parts) return;
+  applyToolLocks();
   const P = PROJ.parts, me = ST.user, admin = IS_ADMIN();
   for (const k of Object.values(TAB_PART)) {
     const x = P[k], el = $("tp-" + k);
@@ -2078,7 +2116,11 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.act === "retheme") return rethemeDialog(path, b.dataset.theme);
   if (b.dataset.act === "addVideos") return addVideosDialog(slideOf(path));
   if (b.dataset.act === "partial") return partialDialog(slideOf(path));
-  if (b.dataset.act === "images") return imagesDialog(slideOf(path));
+  if (b.dataset.act === "images") {
+    const o = partLockOwner("slides");           // 担当でない人：開いてから断られないよう、先に知らせる（サーバーも保存で断る）
+    if (o) return toast(`スライドの担当は${o}さんです。画像の差し替えは、担当の人か管理者だけができます（代わるときは「この工程の担当」から頼んでください）。`, "error");
+    return imagesDialog(slideOf(path));
+  }
   if (b.dataset.act === "applyScript") return applyScriptChanges(slideOf(path));
   if (b.dataset.act === "editScript") return openScriptEditor(path);
   if (b.dataset.act === "dropDialogue") return dropDialogue(path);
@@ -3851,7 +3893,7 @@ function loadTool(frame, status, name, key, slot, force, onload) {
       link.rel = "stylesheet"; link.href = `/static/skin_${slot}.css`;
       doc.head.appendChild(link);
     } catch (e) {}
-    try { await onload(fr.contentWindow, fr.contentDocument, live); if (!live()) return; $(status).textContent = ""; if (PROJ) renderToolNotes(); }
+    try { await onload(fr.contentWindow, fr.contentDocument, live); if (!live()) return; $(status).textContent = ""; if (PROJ) { renderToolNotes(); applyToolLocks(); } }
     catch (e) { if (live()) $(status).textContent = "自動読み込みに失敗：" + e.message; }
   };
   fr.src = `/tools/${name}/index.html?studio=1`;     // スタジオの中：前回の編集の復元などはしない
