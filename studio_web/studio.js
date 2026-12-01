@@ -921,37 +921,51 @@ $("btnOverview").onclick = async () => {
 // ---- メンバー（管理者だけ）：一人ずつのアドレス（合言葉入り）を作って渡す ----
 async function openMembers() {
   let r = await api("/api/members");
+  const PICK = new Set();          // アドレスをまとめてコピーする人（チェックを入れた人）。追加・停止などで描き直しても残す
   const act = async (body) => { try { r = await api("/api/members", body); render(); } catch (e) { toast(e.message); } };
   const render = () => {
+    [...PICK].forEach((n) => { if (!active().some((m) => m.name === n)) PICK.delete(n); });   // 外した・止めた人は選ばない
     $("modalBody").innerHTML = `
       <p class="note">一人ずつ専用のアドレスを渡します（アドレス自体が合言葉です。人に回さないよう伝えてください）。
         ${r.tunnelUrl ? "" : "トンネルが動いていないので、外から使うアドレスはまだ作れません（この PC 用のアドレスだけ）。"}
         クイックトンネルはサーバーを起動し直すとアドレスが変わるので、そのときは渡し直してください。</p>
-      ${r.members.some((m) => m.active) ? `<div class="row" style="margin:0 0 8px"><button class="small" data-mall
-        title="使えるメンバー全員の「名前：アドレス」を1行ずつまとめてコピーします（止めている人は入れません）">全員のアドレスをまとめてコピー</button>
-        <span class="note">名前とアドレスが1行ずつ入ります。配るときは、それぞれ本人の分だけを渡してください。</span></div>` : ""}
-      <table class="mem-table"><thead><tr><th>名前</th><th>役割</th><th>状態</th><th></th></tr></thead><tbody>
-      ${r.members.map((m) => `<tr data-name="${esc(m.name)}"><td>${esc(m.name)}</td>
+      ${r.members.some((m) => m.active) ? `<div class="row" style="margin:0 0 8px">
+        <button class="ghost small" data-mpickall>${allPicked() ? "チェックを全部外す" : "全員にチェック"}</button>
+        <button class="small" data-mall ${PICK.size ? "" : "disabled"}
+          title="チェックを入れた人の「名前：アドレス」を1行ずつまとめてコピーします">チェックした人のアドレスをコピー（${PICK.size}人）</button>
+        <span class="note">名前とアドレスが1行ずつ入ります。配るときは、それぞれ本人の分だけを渡してください。止めている人は選べません。</span></div>` : ""}
+      <table class="mem-table"><thead><tr><th><span class="sr-only">選ぶ</span></th><th>名前</th><th>役割</th><th>状態</th><th></th></tr></thead><tbody>
+      ${r.members.map((m) => `<tr data-name="${esc(m.name)}">
+        <td><input type="checkbox" data-mpick aria-label="${esc(m.name)}さんを選ぶ" ${m.active ? "" : "disabled"} ${m.active && PICK.has(m.name) ? "checked" : ""}></td>
+        <td>${esc(m.name)}</td>
         <td><select data-mrole>${Object.entries(ST.roles).map(([k, v]) => `<option value="${k}" ${k === m.role ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></td>
         <td>${m.active ? "使える" : "止めている"}</td>
         <td><button class="ghost small" data-mact="copy">アドレスをコピー</button>
           <button class="ghost small" data-mact="${m.active ? "disable" : "enable"}">${m.active ? "止める" : "使えるようにする"}</button>
           <button class="ghost small" data-mact="reset" title="前のアドレスは使えなくなります">アドレスを作り直す</button>
           <button class="ghost small" data-mact="remove">削除</button></td></tr>`).join("") ||
-        `<tr><td colspan="4" class="note">まだいません</td></tr>`}</tbody></table>
+        `<tr><td colspan="5" class="note">まだいません</td></tr>`}</tbody></table>
       <div class="row" style="margin-top:12px"><input id="mName" placeholder="名前"><select id="mRole">${Object.entries(ST.roles).map(([k, v]) =>
         `<option value="${k}" ${k === "member" ? "selected" : ""}>${esc(v)}</option>`).join("")}</select><button id="mAdd">追加</button></div>`;
     $("mAdd").onclick = () => { const n = $("mName").value.trim(); if (n) act({ action: "add", name: n, role: $("mRole").value }); };
   };
+  const active = () => r.members.filter((m) => m.active);
+  const allPicked = () => active().length > 0 && active().every((m) => PICK.has(m.name));
   modal("メンバー", "", true);
   render();
   $("modalBody").onclick = async (e) => {
-    if (e.target.closest("[data-mall]")) {          // 使えるメンバー全員の「名前：アドレス」をまとめて
-      const list = r.members.filter((m) => m.active);
+    if (e.target.closest("[data-mpickall]")) {       // 全員にチェック／全部外す（止めている人は入れない）
+      if (allPicked()) PICK.clear(); else active().forEach((m) => PICK.add(m.name));
+      render();
+      return document.querySelector("#modalBody [data-mpickall]")?.focus();
+    }
+    if (e.target.closest("[data-mall]")) {          // チェックを入れた人の「名前：アドレス」をまとめて
+      const list = active().filter((m) => PICK.has(m.name));
+      if (!list.length) return toast("コピーする人にチェックを入れてください。");
       const local = list.some((m) => !m.url);
       const text = list.map((m) => `${m.name}：${m.url || m.localUrl}`).join(String.fromCharCode(10));
       try { await navigator.clipboard.writeText(text); toast(`${list.length}人分のアドレスをコピーしました${local ? "（トンネルが動いていないので、この PC 用のアドレスです）" : ""}。それぞれ本人の分だけを渡してください。`); }
-      catch (err) { modal("全員のアドレス", `<p class="note">下の文を選んでコピーしてください。</p><textarea style="width:100%;height:240px" readonly>${esc(text)}</textarea>`, true); }
+      catch (err) { modal("チェックした人のアドレス", `<p class="note">下の文を選んでコピーしてください。</p><textarea style="width:100%;height:240px" readonly>${esc(text)}</textarea>`, true); }
       return;
     }
     const b = e.target.closest("[data-mact]");
@@ -967,6 +981,14 @@ async function openMembers() {
     act({ action: b.dataset.mact, name });
   };
   $("modalBody").onchange = (e) => {
+    const pk = e.target.closest("[data-mpick]");
+    if (pk) {
+      const name = pk.closest("tr").dataset.name;
+      if (pk.checked) PICK.add(name); else PICK.delete(name);
+      render();
+      // 描き直しても、キーボードで選んでいた所から続けられるように
+      return document.querySelector(`#modalBody tr[data-name="${CSS.escape(name)}"] [data-mpick]`)?.focus();
+    }
     const sel = e.target.closest("[data-mrole]");
     if (sel) act({ action: "role", name: sel.closest("tr").dataset.name, role: sel.value });
   };

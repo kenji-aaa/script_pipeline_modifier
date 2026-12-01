@@ -893,3 +893,7 @@ html.ui-pop .rail button.rail-logo{background:linear-gradient(135deg,#ffd43b,#e8
 .vvl-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
 .vvl-box #vvLocalState:empty{display:none}
 .vvl-box #vvLocalState{margin-top:6px;color:var(--ink)}
+
+/* 画面には出さず、読み上げだけに使う文字 */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.mem-table input[data-mpick]{width:20px;height:20px;accent-color:var(--accent)}
