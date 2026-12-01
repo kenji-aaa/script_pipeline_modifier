@@ -4079,8 +4079,11 @@ async function watchOthers() {
     const key = w.others.map((o) => `${o.user}:${o.title}`).join("|");
     const ended = WATCH.others !== "" && WATCH.others !== key;   // ほかの人の作業が終わった・変わった（ファイルが増えたかも）
     WATCH.others = key;
-    let stale = w.sig !== PROJ.watchSig || ended;
-    if (stale && watchSafe()) { await reopenIf(dir); stale = false; }
+    // 段階・担当の記録を最後に書いたのが自分（作業を始めたときの「担当にする」など）なら、ほかの人の変更とは言わない。
+    // 描き直せるときは黙って描き直し、描き直せないとき（作業中など）は、作業が終わったあとの読み直しに任せる
+    const mine = w.sig !== PROJ.watchSig && !ended && w.by && w.by === ST.user;
+    let stale = (w.sig !== PROJ.watchSig || ended) && !mine;
+    if ((stale || mine) && watchSafe()) { await reopenIf(dir); stale = false; }
     if (PROJ && PROJ.dir === dir) watchNote(w.others, stale);
   } catch (e) { /* つながらない・権限が無い：知らせは api() が出す。次の回にまた聞く */ }
   finally { WATCH.busy = false; }

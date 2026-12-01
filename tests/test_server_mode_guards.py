@@ -135,3 +135,24 @@ class MemberNameTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChangedByTest(unittest.TestCase):
+    """段階の記録を最後に書いた人（画面が自分の変更を「ほかの人が変えました」と取り違えないため）"""
+    def test_by_and_history(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            studio.write_status(d, {"history": [{"by": "テストA"}]})
+            self.assertEqual(studio.stage_info(d).get("changedBy"), "テストA")
+            st = studio.stage_info(d)
+            studio.write_status(d, st, by="テストB")            # 担当を自動で付けたとき（やりとりは足さない）
+            self.assertEqual(studio.stage_info(d).get("changedBy"), "テストB")
+
+    def test_auto_take_part_marks_me(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(studio, "in_root", lambda p: True):
+            studio.write_status(d, {"history": [{"by": "テストA"}]})
+            studio.auto_take_part(d, "script", "管理者")
+            st = studio.stage_info(d)
+            self.assertEqual(st["parts"]["script"]["owner"], "管理者")
+            self.assertEqual(st.get("changedBy"), "管理者")

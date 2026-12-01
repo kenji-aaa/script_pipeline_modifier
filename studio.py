@@ -288,8 +288,12 @@ STAGES = {"making": "素材作成中", "editing": "編集中", "review": "確認
 STATUS_LOCK = threading.Lock()
 
 
-def write_status(d, st):
-    """段階の記録を書く。途中で落ちても壊れないよう、別名に書いてから置き換える。"""
+def write_status(d, st, by=None):
+    """段階の記録を書く。途中で落ちても壊れないよう、別名に書いてから置き換える。
+    changedBy：最後に書いた人（by を渡さなければ、やりとりの最後の人）。画面は、自分が書いた変更を
+    「ほかの人がこの動画を変えました」と取り違えないよう、これを見る（/api/watch の by）"""
+    hist = st.get("history") or []
+    st["changedBy"] = by if by is not None else (hist[-1].get("by", "") if hist else "")
     f = Path(d) / STATUS_FILE
     tmp = f.with_name(f.name + ".tmp")
     tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -618,7 +622,7 @@ def auto_take_part(d, part, me):
             if p.get("owner"):
                 return
             p["owner"] = me
-            write_status(d, st)
+            write_status(d, st, by=me)
     except OSError:
         pass
 
@@ -2344,7 +2348,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not self._ok_path(q, p) or not Path(p).is_dir():
                     return self._send(403, {"error": "forbidden"})
                 me = self._user(q)
-                return self._send(200, {"sig": watch_sig(p),
+                return self._send(200, {"sig": watch_sig(p), "by": stage_info(p).get("changedBy", ""),
                                         "others": [{"user": j.user, "title": JOB_TITLES.get(j.kind, j.kind)}
                                                    for j in sorted(active_jobs(p), key=lambda j: j.created) if j.user != me]})
             if path == "/api/jobs":                    # その動画の、終わっていない作業（画面を開き直したときに続きを見る）
