@@ -61,7 +61,7 @@ const TOASTS = document.createElement("div");
 TOASTS.className = "toasts";
 TOASTS.setAttribute("aria-live", "polite");
 document.body.appendChild(TOASTS);
-const TOAST_ERR = /できません|できませんでした|失敗|エラー|見つかりません|ありません|分からなくなりました|作業中です|読み込めません|担当の人か管理者だけ|変えました|使えません|終わってから実行/;   // 断られた知らせは ⚠ で出す
+const TOAST_ERR = /できません|できませんでした|失敗|エラー|見つかりません|ありません|分からなくなりました|作業中です|読み込めません|担当の人か管理者だけ|変えました|使えません|終わってから実行|合いません|選んでください/;   // 断られた知らせは ⚠ で出す
 function toast(msg, kind) {
   msg = String(msg ?? "");
   const err = kind ? kind === "error" : TOAST_ERR.test(msg);
@@ -1856,6 +1856,11 @@ function finishBody() {
   }
   if (!o.slidesVideo) return "スライドの動画を選んでください。";
   if (Object.values(dialogues).some((v) => !v)) return "対話の動画を選んでください。";
+  // スライドの動画の長さが音声と合わない（古い・別の動画を選んでいる）：作業は必ず失敗するので、頼む前に止めて直し方を出す
+  const v = PROJ.materials.find((m) => m.path === o.slidesVideo);
+  if (v && v.duration && Math.abs(v.duration - t.totalSec) >= 2)
+    return `スライドの動画の長さ（${Math.round(v.duration)}秒）が音声（${Math.round(t.totalSec)}秒）と合いません。`
+      + "「素材のそろい具合」で音声と同じ長さの動画を選ぶか、「4 スライドを動画に」で今の音声を読み込んで書き出し直してください。";
   return o;
 }
 $("btnFinish").onclick = async () => {

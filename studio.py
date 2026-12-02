@@ -1477,7 +1477,8 @@ def start_job(kind, fn, project=None, user=""):
             if total:
                 job.log(CO.describe(total))
             job.status = "done"
-        except (P.PipelineError, SL.SlideError, llm.LLMError, images.ImageError, ValueError, TT.TTSError) as e:
+        except (P.PipelineError, SL.SlideError, llm.LLMError, images.ImageError, ValueError, TT.TTSError,
+                FN.FinishError, RC.CheckError) as e:      # 想定内の失敗：理由だけ出す（「想定外のエラー」と長い記録は出さない）
             job.error = str(e)
             total = CO.end()
             if total:
@@ -2150,6 +2151,9 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 who = "?"
             err = body.get("error", "") if isinstance(body, dict) else ""
+            if "10053" in str(err) or "10054" in str(err):   # 返事の前に画面が閉じた（窓を閉じたときの bye など）：断ったのではない
+                err = None
+        if code >= 400 and code != 404 and err is not None:
             RL.write(f"[{who}] 断りました {code} {self.command} {urllib.parse.urlparse(self.path).path}　{str(err)[:120]}")
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -2378,8 +2382,18 @@ class Handler(BaseHTTPRequestHandler):
                                                  for j in sorted(active_jobs(p), key=lambda j: j.created)]})
             if path == "/api/vvRelay":                 # 子のPCの VOICEVOX：次に作る声の依頼を待つ（長く待つ）
                 job = JOBS.get(q.get("id", [""])[0])
-                if not job or not job.relay or not self._owns(q, job, admin_ok=False):   # 声の依頼は頼んだ本人の画面だけが取る
+                if not job or not self._owns(q, job, admin_ok=False):   # 声の依頼は頼んだ本人の画面だけが取る
                     return self._send(200, {"req": None, "done": True})
+                if not job.relay:
+                    # 頼んだ直後は、作業がまだ中継の準備（run_tts の VVRelay）をしていない（順番待ちのこともある）。
+                    # ここで「終わり」と答えると、画面が中継をやめて、60秒後に「やりとりが止まりました」で止まる。
+                    # 作業が動いている間は「まだ」と答えて、また聞いてもらう
+                    for _ in range(20):
+                        if job.relay or job.status not in ACTIVE:
+                            break
+                        time.sleep(0.25)
+                    if not job.relay:
+                        return self._send(200, {"req": None, "done": job.status not in ACTIVE})
                 req = job.relay.take(20)
                 return self._send(200, {"req": req, "done": job.relay.closed})
             if path == "/api/job":
