@@ -191,6 +191,7 @@ function renderServer() {
   if ($("btnMembers")) $("btnMembers").onclick = openMembers;
   $("btnPickRoot").hidden = !CAN_PICK();
   document.querySelector(".hide-skip").hidden = !IS_ADMIN();      // 対応不要を隠すの欄は管理者だけ
+  $("btnAddFiles").hidden = !IS_ADMIN();                          // ファイルの管理（原稿・台本を入れる）は管理者だけ
   $("rootSel").disabled = !CAN_PICK();
   if (ST.remote) $("btnOpenFolder").textContent = "ファイル一覧";
 }
@@ -1277,7 +1278,8 @@ function nextAction() {
   if (p.skip) return { text: "この動画は「対応不要」です。" };
   if (!p.scripts.length) return p.transcripts.length
     ? { text: "原稿から台本を作ります。", label: "台本へ", tab: "1" }
-    : { text: "まず docx（原稿）か完成台本を、この動画フォルダに入れてください。", label: "ファイルを入れる", act: () => $("btnAddFiles").click() };
+    : IS_ADMIN() ? { text: "まず docx（原稿）か完成台本を、この動画フォルダに入れてください。", label: "ファイルを入れる", act: () => $("btnAddFiles").click() }
+    : { text: "この動画フォルダには、まだ原稿・台本がありません。管理者に入れてもらってください。" };
   if (!p.tts.some((x) => x.timeline)) return { text: "完成台本からナレーションの音声を作ります。", label: "音声へ", tab: "v" };
   const au = audioOf();
   if (au && (au.changed.length || au.missing.length)) return { text: au.changed.length
@@ -3380,7 +3382,7 @@ function previewSlides(html) {
 const SCRIPT_MODE_NOTE = {
   normal: "",
   expand: "原稿の意味と話の順番はそのままに、説明・例・つなぎの言葉を足して 1.5倍くらいに膨らませます。対話の場面は、要るときだけ足します（あとで「対話を外す」で外せます）。",
-  faithful: "AI は台本を書き直さず、スライドに区切るだけにします（章・対話・締めのあいさつも足しません）。" };
+  faithful: "用意した台本をそのまま使います。AI は台本を書き直さず、スライドに区切るだけにします（章・対話・締めのあいさつも足しません）。台本は「原稿」の欄で選びます（台本のファイルは管理者が動画フォルダに入れます）。" };
 const MODE_TITLE = { normal: "（AI生成）", faithful: "（忠実に再現）", expand: "（台本を拡張）" };
 function showScriptMode() {
   const m = $("selScriptMode").value;

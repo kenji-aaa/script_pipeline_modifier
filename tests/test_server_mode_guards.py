@@ -190,3 +190,16 @@ class PartOwnerBlockByPartTest(unittest.TestCase):
             self.assertIn("スライドの担当", studio.part_owner_block(d, None, "テストB", False, part="slides"))
             self.assertIsNone(studio.part_owner_block(d, None, "テストB", False, part="skit"))      # 担当なし
             self.assertIsNone(studio.part_owner_block(d, None, "テストA", False, part="h2v"))      # 担当の人
+
+
+class MemberUploadPlaceTest(unittest.TestCase):
+    """ファイルの管理は管理者だけ：メンバーが送れるのは、作業でできるものの置き場だけ"""
+    def test_places(self):
+        ok = studio.member_upload_ok
+        self.assertTrue(ok(r"C:\work\デモ用1\動画素材\スライド_x.mp4"))
+        self.assertTrue(ok(r"C:\work\デモ用1\納品\v2\完成.mp4"))
+        self.assertTrue(ok(r"C:\work\デモ用1\デモ_スライド\images\_upload_3.png"))
+        self.assertFalse(ok(r"C:\work\デモ用1\原稿.docx"))                       # 動画フォルダに直接（原稿・台本）
+        self.assertFalse(ok(r"C:\work\デモ用1\デモ_完成台本.txt"))
+        self.assertFalse(ok(r"C:\work\デモ用1\デモ_スライド\images\slide03.jpg"))   # 差し替え以外の画像の上書き
+        self.assertFalse(ok(r"C:\work\デモ用1\納品\見本.mp4"))

@@ -521,6 +521,16 @@ PART_OF_JOB = {"script": "script", "reviseScript": "script", "all": "slides", "s
                "readCheck": "tts", "telop": "finish", "finish": "finish", "telopBurn": "finish", "mergeScript": "script"}
 
 
+def member_upload_ok(dest):
+    """メンバーが送ってよい置き場か（作業でできるもの）：動画素材\・納品番号\・○○_スライド\images\_upload_…"""
+    dest = Path(dest)
+    if dest.parent.name == MATERIAL_DIR:
+        return True
+    if re.fullmatch(r"v\d+", dest.parent.name) and dest.parent.parent.name == DELIVER_DIR:
+        return True
+    return dest.parent.name == "images" and dest.parent.parent.name.endswith("_スライド") and dest.name.startswith("_upload_")
+
+
 def part_owner_block(d, kind, me, admin, part=None):
     """その作業の工程に、ほかの人が担当になっていれば、断る理由の文（担当の人と管理者は作業できる）。無ければ None。
     担当がいなければ作業でき、始めた人が担当になる（auto_take_part）。part を渡すと、作業の種類ではなくその工程で確かめる
@@ -2494,6 +2504,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"error": "保存できない場所・種類です"})
         # 納品の版（動画\納品\v番号\）は、まだ納品していない次の版にだけ送れる（古い画面の版の番号のまま、
         # 納品済みの版の動画を置き換えない）
+        # ファイルの管理（原稿・台本などを動画フォルダに入れる）は管理者だけ。メンバーが送れるのは、作業でできるものの置き場だけ：
+        # 動画素材\（html2video・SkitScope の書き出し）・納品番号\（納品）・○○_スライド\images\_upload_…（画像の差し替え）
+        if self._role(q) != "admin" and not member_upload_ok(dest):
+            self.rfile.read(n)
+            return self._send(403, {"error": "ファイルを入れられるのは管理者だけです。原稿や台本は、管理者に動画フォルダへ入れてもらってください。"})
         # html2video・SkitScope で書き出した動画（動画素材のスライド_… ・対話_…）は、その工程の担当の人か管理者だけ取り込める
         # （画面は書き出す前に止めているが、古い画面・道具から直接送られたときの守り）
         if dest.parent.name == MATERIAL_DIR and dest.name.startswith(("スライド_", "対話_")):
@@ -2825,7 +2840,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(409, {"error": str(e)})
                 auto_take_part(body.get("project"), PART_OF_JOB.get(body["kind"]), self._user(q))
                 return self._send(200, {"id": job.id})
-            if path == "/api/mkdir":                   # 新しい動画フォルダを作る
+            if path == "/api/mkdir":                   # 新しい動画フォルダを作る（ファイルの管理は管理者だけ）
+                if self._role(q) != "admin":
+                    return self._send(403, {"error": "フォルダを作れるのは管理者だけです"})
                 parent, name = Path(body.get("dir", "")), re.sub(r'[\\/:*?"<>|]', "_", str(body.get("name", ""))).strip()
                 if not name or not in_root(parent) or not parent.is_dir():
                     return self._send(400, {"error": "フォルダを作れません"})
