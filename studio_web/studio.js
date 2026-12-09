@@ -3089,6 +3089,35 @@ async function openScriptEditor(path) {
   $("scriptEditor").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function edDirty() { return ED ? ED.slides.filter((x) => x.text !== ED.orig[x.n]) : []; }
+// 字幕調整の画面から：そのスライドの台本・読みの編集へ移る（要望書：完成した動画で見つけたセリフを、すぐ直せるように）
+window.jumpToScene = async (n, where) => {
+  if (!PROJ) return;
+  const waitFor = async (sel, ms = 6000) => {
+    for (let t = 0; t < ms; t += 150) { const e = document.querySelector(sel); if (e) return e; await new Promise((r) => setTimeout(r, 150)); }
+    return null;
+  };
+  const flash = (e) => { e.classList.add("jump-flash"); setTimeout(() => e.classList.remove("jump-flash"), 2400); };
+  if (where === "script") {
+    const path = (CARRY.script && PROJ.scripts.includes(CARRY.script)) ? CARRY.script : PROJ.scripts[0];
+    if (!path) return toast("完成台本が見つかりません。");
+    goTab("1");
+    await openScriptEditor(path);
+    const box = await waitFor(`#scriptEditor .ed-slide[data-n="${n}"]`);
+    if (!box) return toast(`台本にスライド${n}が見つかりません。`);
+    box.scrollIntoView({ block: "center", behavior: "smooth" });
+    flash(box);
+    box.querySelector("textarea")?.focus({ preventScroll: true });
+    toast(`スライド${n}の台本です。直したら「保存」を押し、音声とテロップを作り直してください。`);
+  } else {
+    goTab("v");
+    const b = await waitFor(`[data-tts-read="${n}"]`);
+    if (!b) return toast(`スライド${n}の音声が見つかりません。`);
+    const row = b.closest(".item");
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
+    flash(row);
+    b.click();
+  }
+};
 function speakChars(x) {
   const body = x.kind === "dialogue" ? x.text.split("\n").slice(1).map((l) => l.replace(/^[^：:]{1,12}[：:]/, "")).join("") : x.text;
   return body.replace(/\s/g, "").length;
@@ -4389,3 +4418,9 @@ async function watchOthers() {
 }
 setInterval(watchOthers, 20000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) watchOthers(); });
+
+// 「この工程で直せること」：閉じたら、このパソコンで覚える（はじめは開いておく）
+document.querySelectorAll("details.can-edit").forEach((d) => {
+  try { if (localStorage.getItem("studio.canEdit." + d.dataset.ce) === "0") d.open = false; } catch (e) { /* 覚えられなくても動く */ }
+  d.addEventListener("toggle", () => { try { localStorage.setItem("studio.canEdit." + d.dataset.ce, d.open ? "1" : "0"); } catch (e) { /* 同上 */ } });
+});

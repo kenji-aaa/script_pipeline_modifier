@@ -932,3 +932,17 @@ html.ui-pop .rail button.rail-logo{background:linear-gradient(135deg,#ffd43b,#e8
 
 /* ツールの書き出しを止めているとき（担当でない）の知らせ */
 .tool-lock{display:inline-block;margin-left:12px;padding:2px 10px;border-radius:8px;background:#fde2e1;color:#7a1410;font-weight:700;font-size:13px;border:2px solid #b3261e}
+
+/* 字幕調整から移ってきたスライド：しばらく光らせる */
+.jump-flash{animation:jumpflash 2.4s ease-out}
+@keyframes jumpflash{0%,40%{box-shadow:0 0 0 4px #f0a500;background:#fff7e0}100%{box-shadow:none}}
+@media (prefers-reduced-motion:reduce){.jump-flash{animation:none;outline:4px solid #f0a500}}
+
+/* 工程ごとの「この工程で直せること」（要望書：どこで何を直せるか分かるように） */
+.can-edit{margin:0 0 12px;border:2px solid #cfe3f7;border-radius:12px;background:#f4f9ff;padding:8px 14px}
+.can-edit summary{cursor:pointer;font-weight:700;font-size:14px;color:#1d4f86}
+.can-edit ul{margin:8px 0 4px;padding:0;list-style:none;display:grid;gap:6px}
+.can-edit li{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:4px 12px;font-size:13.5px;line-height:1.6}
+.can-edit .ce-k{color:#1d4f86}
+.can-edit .ce-more{font-size:13px}
+@media (max-width:700px){.can-edit li{grid-template-columns:1fr}}

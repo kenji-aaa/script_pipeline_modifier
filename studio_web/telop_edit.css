@@ -200,3 +200,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .te-vol label small{font-size:13px;white-space:nowrap}
 .te-vol b{font-size:14px}
 .te-tl-keys .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* いまのスライド（シーン）：番号の札。押すとそこから。いまの札は濃い色 */
+.te-scenes{flex:none;margin:0 18px 8px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.te-scenes .te-scene-chips{flex:1 1 260px;min-width:0}
+.te-scene-now{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.te-scene-now b{font-size:14px;margin-right:4px}
+.te-scene-chips{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+#teSceneChips .te-chip{flex:none;min-width:34px;height:30px;padding:0 8px;border-radius:8px;border:2px solid var(--line);background:#fff;box-shadow:none;font-weight:700;font-size:13px;cursor:pointer;color:inherit}
+#teSceneChips .te-chip.k-dialogue{border-style:dashed}
+#teSceneChips .te-chip.k-silent{color:var(--muted)}
+#teSceneChips .te-chip.on{background:#2f7de1;border-color:#2f7de1;color:#fff}
+#teSceneChips .te-chip:focus-visible{outline:3px solid #f0a500;outline-offset:1px}

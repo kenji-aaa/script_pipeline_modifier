@@ -113,6 +113,12 @@
         </div>
       </div>
     </div>
+    <div class="te-scenes" id="teScenes" hidden>
+      <div class="te-scene-now"><b id="teSceneNow"></b>
+        <button class="ghost small" id="teSceneScript" title="台本の画面で、このスライドの文を直します">📝 台本を直す</button>
+        <button class="ghost small" id="teSceneRead" title="音声の画面で、このスライドの読み上げる音を直します">🔊 読みを直す</button></div>
+      <div class="te-scene-chips" id="teSceneChips" role="list" aria-label="スライド（押すとそこから見られます）"></div>
+    </div>
     <div class="te-tl" id="teTl">
       <div class="te-tl-bar">
         <b>タイムライン</b>
@@ -236,6 +242,7 @@
     q("teState").className = "te-state" + (ch.length ? " warn" : "");
     renderList();
     renderCap();
+    renderScenes();
     showInfo();
     requestAnimationFrame(layoutTl);
     mixSetup(it);
@@ -266,8 +273,61 @@
     renderCap();
     markNow();
     moveHead();
+    markScene(t);
     if (!video.paused) raf = requestAnimationFrame(tick);
   }
+  // ---- いまのスライド（シーン）：番号と時間を出し、押すとその場所へ。台本・読みの編集へ移れる ----
+  const SCENE_KIND = { narration: "ナレーション", dialogue: "対話", silent: "読まない" };
+  function sceneAt(t) {
+    const sc = (TE.item && TE.item.scenes) || [];
+    return sc.find(([, a, b]) => t >= a - 0.01 && t < b) || (t >= ((sc[sc.length - 1] || [])[2] || 0) ? sc[sc.length - 1] : null);
+  }
+  function renderScenes() {
+    const sc = (TE.item && TE.item.scenes) || [];
+    q("teScenes").hidden = !TE.item || !TE.item.video;
+    if (!sc.length) {
+      q("teSceneChips").innerHTML = `<span class="note">スライドの番号は、仕上げで書き出し直すと出ます（対話のある動画は、書き出し直したものから出ます）。</span>`;
+      q("teSceneNow").textContent = "";
+      q("teSceneScript").hidden = q("teSceneRead").hidden = true;
+      TE.scene = null;
+      return;
+    }
+    q("teSceneChips").innerHTML = sc.map(([n, a, b, k]) =>
+      `<button type="button" class="te-chip k-${k}" role="listitem" data-scene="${n}" title="スライド${n}（${SCENE_KIND[k] || ""}）${fmt(a)}〜${fmt(b)}：押すとここから見ます">${n}</button>`).join("");
+    TE.scene = null;
+    markScene(video.currentTime || 0);
+  }
+  function markScene(t) {
+    const s = sceneAt(t);
+    const n = s ? s[0] : null;
+    if (n === TE.scene) return;
+    TE.scene = n;
+    q("teSceneChips").querySelectorAll("[data-scene]").forEach((c) => {
+      const on = Number(c.dataset.scene) === n;
+      c.classList.toggle("on", on);
+      c.setAttribute("aria-current", on ? "true" : "false");
+      if (on && c.scrollIntoView) c.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    q("teSceneNow").textContent = s ? `いま：スライド${n}（${SCENE_KIND[s[3]] || ""}・${fmt(s[1])}〜${fmt(s[2])}）` : "";
+    q("teSceneScript").hidden = !s;
+    q("teSceneRead").hidden = !s || s[3] === "silent";
+  }
+  q("teSceneChips").addEventListener("click", (e) => {
+    const c = e.target.closest("[data-scene]");
+    if (!c) return;
+    const s = (TE.item.scenes || []).find(([n]) => n === Number(c.dataset.scene));
+    if (s) { video.pause(); TE.until = null; seek(s[1] + 0.02); }
+  });
+  // 台本・読みの編集へ：この画面を閉じて、そのスライドの編集を開く（直していないテロップがあれば先に聞く）
+  async function goScene(where) {
+    const n = TE.scene;
+    if (n == null) return;
+    if (TE.dirty && !await askDiscard("移る")) return;
+    await closeEditor(true);
+    if (window.jumpToScene) window.jumpToScene(n, where);
+  }
+  q("teSceneScript").onclick = () => goScene("script");
+  q("teSceneRead").onclick = () => goScene("read");
   video.addEventListener("play", () => {
     if (!q("teViewer").hidden) { video.pause(); return; }      // 音が二重にならないよう、小窓を見ている間は鳴らさない
     q("tePlay").textContent = "⏸ 止める"; cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); });

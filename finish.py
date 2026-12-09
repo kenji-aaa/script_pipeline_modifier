@@ -725,7 +725,7 @@ def _note_source(srt, source, duration):
 MIX_FILE = ".仕上げの音.json"            # 完成フォルダ：テロップなしの MP4 に入れた BGM・声の音量の記録
 
 
-def record_mix(mp4, bgm, narration_gain, inputs=None):
+def record_mix(mp4, bgm, narration_gain, inputs=None, scenes=None):
     """テロップなしの MP4 に入れた音の設定を記録する（字幕調整の画面で、変わったら組み立て直すため）。
     inputs：作るのに使った素材（{名前: パス}）。あとで素材が変わったか（書き出し直しが要るか）を調べるのに使う。
     動画フォルダの中の素材は、動画フォルダからの相対の位置で覚える（動画フォルダの名前を変えても追えるように）。"""
@@ -744,7 +744,44 @@ def record_mix(mp4, bgm, narration_gain, inputs=None):
             if proj in rp.parents:
                 ins[k]["rel"] = str(rp.relative_to(proj))
     data[mp4.name] = {"bgm": bgm, "narrationGain": narration_gain, "mtime": mp4.stat().st_mtime, "inputs": ins}
+    if scenes:      # スライドごとの、完成の動画での時刻（字幕調整の画面で「いまスライド何枚目か」を出す）
+        data[mp4.name]["scenes"] = scenes
     write_text_atomic(f, json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def _scene_kinds(timeline_path):
+    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
+    return tl, {s["slide"]: s.get("kind") or "narration" for s in tl.get("slides", [])}
+
+
+def scenes_from_plan(plan, timeline_path):
+    """[[スライド番号, 出る, 消える, 種類]]（完成の動画の時間軸。対話を差し込んだぶんもずらしてある）"""
+    try:
+        _, kinds = _scene_kinds(timeline_path)
+        times = slide_times(plan, timeline_path)
+    except Exception:
+        return None
+    return [[n, round(a, 3), round(b, 3), kinds.get(n, "narration")] for n, (a, b) in sorted(times.items())]
+
+
+def scenes_of(mp4):
+    """字幕調整の画面用：完成の動画のスライドごとの時刻。書き出したときの記録があればそれ。
+    無ければ（前に書き出した動画）、対話の無い動画に限って timeline.json から作る（対話があると時刻がずれるため出さない）。"""
+    mix = load_mix(mp4)
+    if not mix:
+        return None
+    if mix.get("scenes"):
+        return mix["scenes"]
+    tl_in = (mix.get("inputs") or {}).get("音声（timeline）") or {}
+    p = Path(mp4).parent.parent / tl_in["rel"] if tl_in.get("rel") else Path(tl_in.get("path") or "-")
+    try:
+        tl, kinds = _scene_kinds(p)
+    except Exception:
+        return None
+    if any(s.get("kind") == "dialogue" for s in tl.get("segments") or []):
+        return None
+    return [[s["slide"], round(float(s["start"]), 3), round(float(s["end"]), 3), kinds.get(s["slide"], "narration")]
+            for s in tl.get("slides", []) if s.get("start") is not None]
 
 
 def load_mix(mp4):
@@ -2170,7 +2207,8 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
         ins = {"音声（timeline）": timeline_path, "スライドの動画": slides_video, "テロップ": telop_srt}
         for k, v in sorted((dialogue_videos or {}).items()):
             ins[f"対話の動画（スライド{k}）"] = v
-        record_mix(clean, bgm if bgm and bgm.get("on") else None, plan.get("narrationGain"), ins)
+        record_mix(clean, bgm if bgm and bgm.get("on") else None, plan.get("narrationGain"), ins,
+                   scenes=scenes_from_plan(plan, timeline_path))
         made.append(str(clean))
         log(f"✅ MP4：{clean}")
     if burn:

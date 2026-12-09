@@ -129,6 +129,9 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
 
       <!-- 1 台本作成 -->
       <div class="pane" data-pane="1" hidden>
+        <details class="can-edit" data-ce="1" open><summary>✏️ この工程で直せること</summary>
+          <ul><li><b class="ce-k">台本の文</b><span>「完成台本」の一覧の <b>確認・修正</b> で、スライドごとに文を直せます。AI に直してもらうこともできます。</span></li><li><b class="ce-k">用意した台本</b><span>作り方で <b>忠実に再現</b> を選ぶと、言葉を変えずにスライドに区切るだけにします。</span></li><li><b class="ce-k">掛け合い</b><span><b>2人の掛け合いにする</b> にチェックすると、全体を2人の会話にします。</span></li></ul>
+          <a class="ce-more" href="/static/manual/index.html#t1" target="_blank" rel="noopener">？ くわしい使い方</a></details>
         <h4 class="list-head redo-head">台本を作り直す・まとめる</h4>
         <article class="card make-card">
           <div class="row">
@@ -178,6 +181,9 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
 
       <!-- 2 音声（MiniMax TTS） -->
       <div class="pane" data-pane="v" hidden>
+        <details class="can-edit" data-ce="v" open><summary>✏️ この工程で直せること</summary>
+          <ul><li><b class="ce-k">読み方（音声だけ）</b><span>スライドの <b>読み</b> で直します。全部の動画で同じ読み方にするなら <b>読み替え辞書</b>。画面とテロップの文字は変わりません。</span></li><li><b class="ce-k">言い方（語尾・言葉を足す）</b><span><b>読み</b> で直して <b>台本にも同じ直しを入れる</b> にチェック。台本・スライド・テロップも同じになります。</span></li><li><b class="ce-k">声・速さ・間</b><span><b>声と間の設定</b>（声・速さ・文と文の間・スライドの間・かぎかっこ）と <b>間の登録</b>。</span></li><li><b class="ce-k">流れの確認</b><span><b>▶ 全部を通して再生</b> で、動画と同じ間で続けて聞けます。</span></li></ul>
+          <a class="ce-more" href="/static/manual/index.html#t2" target="_blank" rel="noopener">？ くわしい使い方</a></details>
         <article class="card">
           <div class="row"><label>完成台本</label><select id="ttsScript"></select></div>
           <!-- 声を作る場所（トンネル越し・VOICEVOX のときだけ）：設定の奥にしまわず、音声のタブを開いたらすぐ見える所に出す -->
@@ -271,6 +277,9 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
 
       <!-- 3 スライド作成 -->
       <div class="pane" data-pane="2" hidden>
+        <details class="can-edit" data-ce="2" open><summary>✏️ この工程で直せること</summary>
+          <ul><li><b class="ce-k">見た目</b><span><b>スライドの見た目を選ぶ</b>（テーマと絵）、<b>動画の画面の形</b>（A・B）、<b>詳しい設定</b>（画像の置き方・動きをなくす など）。</span></li><li><b class="ce-k">画像</b><span>できたスライドの <b>作り直す ▾</b> → <b>画像を差し替える…</b> で、自分の画像に替える・AI で作り直す・置き方を変える。</span></li><li><b class="ce-k">用意した絵</b><span>いちばん上の <b>用意した絵でスライドを作る</b> で、絵をそのままスライドにします。</span></li><li><b class="ce-k">台本を直したあと</b><span>一覧に出る <b>台本の変更を反映</b> を押すと、変わったスライドだけ作り直します。</span></li></ul>
+          <a class="ce-more" href="/static/manual/index.html#t3" target="_blank" rel="noopener">？ くわしい使い方</a></details>
         <!-- 用意した絵（画像のフォルダ／絵だけのパワポ）と完成台本でスライドを作る。AI は使わない -->
         <article class="card pic-card" id="picCard">
           <h4>用意した絵でスライドを作る <small class="note">AI は使いません・費用なし</small></h4>
@@ -394,6 +403,9 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
 
       <!-- 6 仕上げ -->
       <div class="pane" data-pane="5" hidden>
+        <details class="can-edit" data-ce="5" open><summary>✏️ この工程で直せること</summary>
+          <ul><li><b class="ce-k">テロップ・BGM</b><span><b>字幕を調整する</b> で、テロップの文字・出る時間・見た目と、BGM・音量を直します。</span></li><li><b class="ce-k">動画で見つけたセリフ</b><span>字幕の調整画面の下に出る <b>スライドの番号</b> を押し、<b>📝 台本を直す</b> か <b>🔊 読みを直す</b> で、そのスライドの編集へ移れます。</span></li><li><b class="ce-k">切り替え・書き出し</b><span><b>詳しい設定</b> で、スライドの切り替え・Premiere 用なども選べます。</span></li></ul>
+          <a class="ce-more" href="/static/manual/index.html#t6" target="_blank" rel="noopener">？ くわしい使い方</a></details>
         <article class="card fin-now" id="finNow"></article>
         <article class="card ready">
           <h3 class="card-title">素材のそろい具合</h3>

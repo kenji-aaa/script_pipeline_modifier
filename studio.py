@@ -1907,6 +1907,7 @@ def telop_info(d):
                       "video": str(video) if video.exists() else None,
                       "videoMtime": video.stat().st_mtime if video.exists() else None,
                       "mix": FN.load_mix(video) if video.exists() else None,
+                      "scenes": FN.scenes_of(video) if video.exists() else None,     # いまスライド何枚目か（編集へ移る）
                       "stems": FN.stems(video) if video.exists() else None,     # 音量の聞き比べ用（声だけ・BGM だけ）
                       "changed": FN.changed_inputs(video) if video.exists() else [],
                       "burned": str(burned) if burned.exists() else None,
