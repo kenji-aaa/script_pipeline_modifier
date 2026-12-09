@@ -928,9 +928,10 @@ def telop_setting():
 def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=None,
              max_images=None, review=None, telop=None, out_dir=None, image_slides=None, video_slides=None,
              base=None, targets=None, diagram_slides=None, layout=None, slide_layouts=None, credit=None,
-             screen=None):
+             screen=None, still=False):
     """完成台本からスライド一式を作る。出力フォルダのパスを返す。
     screen：画面の形（"band"＝A スライド＋字幕の帯／"overlay"＝B 全画面に帯を重ねる。None なら記録しない）。
+    still：スライドの中の動き（文字・枠が順に出てくる）をなくし、最初から全部出しておく。
     B は下に字幕の帯が重なるので、テロップ用に下を空けて作る。
     layout：画像の置き方（side／bleed／full。None・"theme" ならテーマに合わせる）。
     credit：表紙に入れるクレジット（VOICEVOX の声など。None なら入れない・作り直しでは今のまま）。
@@ -1015,6 +1016,8 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
     if screen in ("band", "overlay"):
         telop = screen == "overlay"
     L(f"    テロップ用に下を空ける：{'あり（本文の下端 Y=850px）' if telop else 'なし'}")
+    if still:
+        L("    スライドの中の動き：なし（文字・枠を最初から全部出す）")
     if layout in render.IMAGE_LAYOUTS:
         L(f"    画像の置き方：{render.IMAGE_LAYOUTS[layout]}")
     icons = load_icons()
@@ -1081,6 +1084,8 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
             new["telopSafe"] = telop
             if screen in ("band", "overlay"):
                 new["screen"] = screen
+            if still:
+                new["still"] = True
             if layout in render.IMAGE_LAYOUTS:
                 new["imageLayout"] = layout
             if credit:
@@ -1324,7 +1329,7 @@ def _write_log(out, lines):
         f.write(f"==== {stamp} ====\n" + "\n".join(lines) + "\n\n")
 
 
-def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, credit=None, screen=None):
+def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, credit=None, screen=None, still=None):
     """slides.json を手で直したあと、AIを呼ばずにHTMLだけ作り直す（仕様書 7.1）。
     画像は images フォルダの既存ファイルをそのまま使う（作り直さない）。"""
     slides_json = Path(slides_json)
@@ -1357,6 +1362,14 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, cr
             meta["screen"] = screen
         data["screen"] = screen
         telop = screen == "overlay"
+    # スライドの中の動き：指定があれば記録を変える（None なら今のまま）
+    if still is not None and bool(data.get("still")) != bool(still):
+        meta["still"] = True if still else None
+    if still is not None:
+        if still:
+            data["still"] = True
+        else:
+            data.pop("still", None)
     # テロップ用の空き：指定があればそれに、なければ slides.json の記録（無ければ設定）に従う
     if telop is None:
         telop = bool(data.get("telopSafe", telop_setting()))

@@ -228,6 +228,7 @@ function fillSlideOptions() {
   $("kakeaiA").value = ""; $("kakeaiB").value = ""; showKakeai();
   $("chkReview").checked = ST.reviewImages;
   $("chkCredit").checked = ST.titleCredit !== false;
+  $("chkStill").checked = !!ST.slideStill;
   opt($("selLayout"), Object.entries(ST.imageLayouts || { theme: "テーマに合わせる" }), true);
   setTimeout(() => layoutPic(), 0);
   $("selLayout").value = ST.imageLayout || "theme";
@@ -417,7 +418,7 @@ const screenMode = () => (document.querySelector('input[name="screenMode"]:check
 // スライドの設定は変えたらすぐ保存（次回も同じ設定で始まる）
 for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"], ["numMax", "maxImages", Number], ["selLayout", "imageLayout"],
                                ["chkReview", "reviewImages", "checked"],
-                               ["chkCredit", "titleCredit", "checked"]]) {
+                               ["chkCredit", "titleCredit", "checked"], ["chkStill", "slideStill", "checked"]]) {
   $(id).addEventListener("change", async () => {
     const el = $(id);
     const v = conv === "checked" ? el.checked : conv ? conv(el.value) : el.value;
@@ -1484,7 +1485,7 @@ function renderProject() {
            <button class="small" data-act="applyScript" data-path="${esc(d.path)}">台本の変更を反映</button>` : "";
     const thumb = d.html ? `<span class="sthumb" data-thumb="${esc(d.html)}" title="押すとスライドを見ます"><iframe src="${fileUrl(d.html, d.mtime || "")}" loading="lazy" tabindex="-1" title="表紙"></iframe></span>` : "";
     return `<div class="item slide-item ${d.path === CARRY.slideDir ? "cur" : ""}">${thumb}<span class="name">${esc(d.name)}</span>${chg}
-      <span class="meta">${d.count}枚${d.theme ? "・" + esc(themeLabel(d.theme)) : ""}${d.screen ? "・画面 " + (d.screen === "overlay" ? "B" : "A") : d.telopSafe ? "・テロップ空きあり" : ""}　${src}</span>${audio}${old}
+      <span class="meta">${d.count}枚${d.theme ? "・" + esc(themeLabel(d.theme)) : ""}${d.screen ? "・画面 " + (d.screen === "overlay" ? "B" : "A") : d.telopSafe ? "・テロップ空きあり" : ""}${d.still ? "・動きなし" : ""}　${src}</span>${audio}${old}
       <span class="acts">
         <button class="text-btn" data-act="open" data-path="${esc(d.path)}">フォルダ</button>
         <span class="menu"><button class="ghost small menu-btn">作り直す ▾</button><span class="menu-list" role="menu">
@@ -2150,7 +2151,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.act === "preview") return previewSlides(path);
   if (b.dataset.act === "rebuild") {
     return runJob({ kind: "rebuild", slidesJson: path, theme: b.dataset.theme || $("selTheme").value, screen: screenMode(),
-                    imageLayout: $("selLayout").value, titleCredit: $("chkCredit").checked,
+                    imageLayout: $("selLayout").value, titleCredit: $("chkCredit").checked, still: $("chkStill").checked,
                     timeline: matchTimeline(slideOf(path)) || CARRY.timeline || null },
                   "HTMLの作り直し");
   }
@@ -3529,7 +3530,8 @@ $("btnSlides").onclick = async () => {
 function slideOpts() {
   return { theme: $("selTheme").value, imageTaste: $("selTaste").value, maxImages: Number($("numMax").value),
            screen: screenMode(), review: $("chkReview").checked, outName: $("outName").value.trim(),
-           imageLayout: $("selLayout").value, titleCredit: $("chkCredit").checked, timeline: CARRY.timeline || null };
+           imageLayout: $("selLayout").value, titleCredit: $("chkCredit").checked, still: $("chkStill").checked,
+           timeline: CARRY.timeline || null };
 }
 
 let RUN_PENDING = false;  // 作業を頼んでいる途中（返事が来る前に、もう一度押されても2つ頼まない）

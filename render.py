@@ -1187,6 +1187,12 @@ VIDEO_JS = """<script>
 </script>"""
 
 
+# スライドの中の動きをなくす（slides.json の still）：文字・枠・線を、スライドが出た瞬間から全部出しておく
+STILL_CSS = """
+[data-anim],.page.active [data-anim]{animation:none!important;opacity:1!important;transform:none!important}
+"""
+
+
 def render_html(data, theme_name, icons, base_dir=None, telop=None):
     """base_dir：slides.json のあるフォルダ（images\\ の画像を data URI で埋め込むため）。
     telop：テロップ用に下を空けるか（None なら slides.json の telopSafe に従う）。"""
@@ -1220,7 +1226,7 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
         f'{SOFT_CSS if style == "soft" else ""}{BOUNCE_CSS if bounce else ""}'
         f'{TELOP_CSS if telop else ""}{SCREEN_CSS if data.get("screen") in ("band", "overlay") else ""}'
         f'{OVERLAY_CREDIT_CSS if data.get("screen") == "overlay" and data.get("credit") else ""}'
-        f'{VIDEO_CSS if has_video else ""}</style></head>'
+        f'{VIDEO_CSS if has_video else ""}{STILL_CSS if data.get("still") else ""}</style></head>'
         f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
         f'{VIDEO_JS if has_video else ""}</body></html>\n'
     )

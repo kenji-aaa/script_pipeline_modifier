@@ -70,7 +70,7 @@ BYE_GRACE = 90                # 窓を閉じた合図（/api/bye）のあと、�
 SERVER_MODE = "--server" in sys.argv       # みんなで使う（トンネル越し）。窓を開かず、閉じても止まらない
 TUNNEL = {"url": None, "proc": None}       # クイックトンネル（cloudflared）の共有用アドレス
 UPLOAD_EXTS = {".prproj", ".mp4", ".docx", ".txt", ".md", ".mp3", ".wav", ".m4a", ".srt", ".json", ".png", ".jpg", ".jpeg", ".webp"}
-MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "screen", "kakeaiSpeakers", "reviewImages", "imageLayout", "titleCredit",
+MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "screen", "kakeaiSpeakers", "reviewImages", "imageLayout", "titleCredit", "slideStill",
                    "videoModel", "videoResolution", "videoEnd"}    # メンバーが変えてよい設定（キー・場所は不可）
 ROLES = {"admin": "管理者（確認・承認）", "member": "メンバー"}
 # 頼みごとの中で、値がファイル・フォルダのパスになるキー（値は相対パスでも場所を確かめる。Handler._bad_paths）
@@ -1059,6 +1059,7 @@ def state():
         "speakerColors": FN.SPEAKER_COLORS,
         "imageLayout": st.get("image_layout", "theme"),
         "titleCredit": bool(st.get("title_credit", True)),
+        "slideStill": bool(st.get("slide_still", False)),     # スライドの中の動き（文字・枠が順に出る）をなくす
         "imageLayouts": {"theme": "テーマに合わせる", **render.IMAGE_LAYOUTS},
         "reviewImages": bool(st.get("review_images", True)),
         "videoModels": {k: v["label"] for k, v in VD.MODELS.items()},
@@ -1076,7 +1077,7 @@ def state():
 
 SETTINGS_KEYS = (("theme", "theme"), ("imageTaste", "image_taste"), ("maxImages", "max_images"),
                  ("telopSafe", "telop_safe"), ("screen", "screen"), ("kakeaiSpeakers", "kakeai_speakers"), ("reviewImages", "review_images"),
-                 ("imageLayout", "image_layout"), ("titleCredit", "title_credit"),
+                 ("imageLayout", "image_layout"), ("titleCredit", "title_credit"), ("slideStill", "slide_still"),
                  ("videoModel", "video_model"), ("videoResolution", "video_resolution"),
                  ("videoEnd", "video_end"), ("bgmDir", "bgm_dir"), ("ttsKeyFile", "tts_key_file"),
                  ("premiereTemplate", "premiere_template"),
@@ -1284,7 +1285,7 @@ def project(d):
             "path": str(sj.parent), "name": str(sj.parent.relative_to(d)),
             "html": str(sj.parent / "training_animated.html") if (sj.parent / "training_animated.html").exists() else None,
             "slidesJson": str(sj), "source": SL.source_script(sj, data), "version": data.get("version", 1),
-            "theme": data.get("theme"), "count": len(data.get("slides", [])), "telopSafe": data.get("telopSafe", False), "screen": data.get("screen"),
+            "theme": data.get("theme"), "count": len(data.get("slides", [])), "telopSafe": data.get("telopSafe", False), "screen": data.get("screen"), "still": bool(data.get("still")),
             "imageLayout": data.get("imageLayout") or "theme",
             "mtime": sj.stat().st_mtime,
             "htmlMtime": (sj.parent / "training_animated.html").stat().st_mtime if (sj.parent / "training_animated.html").exists() else 0,
@@ -1757,7 +1758,8 @@ def run_slides(job, body):
                       out_dir=out_dir, image_slides=image_slides, video_slides=video_slides,
                       diagram_slides=_ints(body.get("diagramSlides")),
                       layout=body.get("imageLayout", st["imageLayout"]),
-                      slide_layouts=body.get("slideLayouts"), credit=slide_credit(body, st, job.log) or None)
+                      slide_layouts=body.get("slideLayouts"), credit=slide_credit(body, st, job.log) or None,
+                      still=bool(body.get("still", st["slideStill"])))
     return {"outDir": str(out), "html": str(out / "training_animated.html")}
 
 
@@ -1799,7 +1801,7 @@ def run_slides_partial(job, body):
                       image_slides=[int(n) for n in body.get("imageSlides") or []],
                       video_slides=[int(n) for n in body.get("videoSlides") or []],
                       targets=[int(n) for n in body.get("targets") or []],
-                      diagram_slides=_ints(body.get("diagramSlides")))
+                      diagram_slides=_ints(body.get("diagramSlides")), still=bool(data.get("still")))
     return {"outDir": str(out), "html": str(Path(out) / "training_animated.html")}
 
 
@@ -1820,7 +1822,7 @@ def run_regen_image(job, body):
 def run_rebuild(job, body):
     out = SL.rebuild_html(body["slidesJson"], theme=body.get("theme"), log=job.log,
                           telop=body.get("telop"), layout=body.get("imageLayout"), screen=body.get("screen"),
-                          credit=slide_credit(body, state(), job.log) if "titleCredit" in body else None)
+                          still=body.get("still"), credit=slide_credit(body, state(), job.log) if "titleCredit" in body else None)
     return {"outDir": str(out), "html": str(Path(out) / "training_animated.html")}
 
 
