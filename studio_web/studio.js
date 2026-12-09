@@ -3746,7 +3746,7 @@ function showReview(j) {
   const items = j.review.items;
   if (j.review.kind === "video") return showVideoReview(j);
   const html = `<p class="note">気になる画像は「作り直す」か「アイコンにする」を選んで、最後に「この内容で続ける」を押してください。
-    場面の説明を書き換えてから「作り直す」を押すと、その場面で作り直します${C("（1枚 約$0.015）")}。
+    場面の説明を書き換えてから「作り直す」を押すと、その場面で作り直します${C(`（1枚 ${JPY(ST.imageCost)}）`)}。
     ${items.some((i) => i.forVideo) ? "「動画のファーストフレーム」の画像は、このあと動かして動画にします（動きの始まりの姿になっているか見てください）。" : ""}</p>
     ${j.review.cast ? `<p class="note">登場人物：${esc(j.review.cast)}</p>` : ""}
     <div class="review-grid">${items.map((it) => `

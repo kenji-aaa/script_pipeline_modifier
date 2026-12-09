@@ -88,9 +88,15 @@ PRESETS = {
 IMAGE_MODELS = {
     "gemini": ["gemini-nano-banana-2.1", "gemini-3.1-flash-image", "gemini-3.1-flash-lite-image",
                "gemini-3-pro-image"],
-    "openai": ["gpt-image-1-mini", "gpt-image-2", "gpt-image-2.5-flare", "gpt-image-1.5"],
+    # 2.6 Flare：速い・ふだんの画像向け（既定）／Sunburst：細かい絵・修正向け（2026-12 の公式の案内）
+    "openai": ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"],
     "custom": [],
 }
+# 提供が終わった画像のモデル → 代わりのモデル。設定に残っていても、こちらで作る（12/9）。
+# gpt-image-1-mini・1.5 は 2026-12-01、gpt-image-1 は 2026-10-23 に終わった。gpt-image-2 は 2027-02-10 に終わる
+RETIRED_IMAGE_MODELS = {"gpt-image-1-mini": "gpt-image-2.6-flare", "gpt-image-1": "gpt-image-2.6-flare",
+                        "gpt-image-1.5": "gpt-image-2.6-flare", "gpt-image-2": "gpt-image-2.6-flare",
+                        "dall-e-3": "gpt-image-2.6-flare", "dall-e-2": "gpt-image-2.6-flare"}
 IMAGE_QUALITY = "medium"     # OpenAI の画質（low / medium / high）
 IMAGE_SIZES = {"wide": "1536x1024", "square": "1024x1024", "tall": "1024x1536"}   # OpenAI の大きさ
 
@@ -198,7 +204,7 @@ def update_connection(name, **values):
 
 
 # 既定の接続先：テキストは OpenAI gpt-6-luna（スライド1本 約$0.003。Gemini の無料枠は1日2本程度で量産に向かない）、
-# 画像は OpenAI gpt-image-1-mini（1枚約$0.015で最安）
+# 画像は OpenAI gpt-image-2.6-flare（1枚約$0.035。前の gpt-image-1-mini は 2026-12-01 に提供が終わった）
 DEFAULT_CONNECTION = {"text": "openai", "image": "openai"}
 
 
@@ -244,6 +250,7 @@ def get_base_url(name):
 def get_model(name, role="text"):
     if role == "image":
         m = str(_conn_settings(name).get("image_model", "")).strip()
+        m = RETIRED_IMAGE_MODELS.get(m, m)          # 提供が終わったモデルは、代わりのモデルにする
         return m or (IMAGE_MODELS[name][0] if IMAGE_MODELS[name] else "")
     return str(_conn_settings(name).get("model", "")).strip() or PRESETS[name]["default_model"]
 

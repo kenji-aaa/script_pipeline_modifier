@@ -31,7 +31,11 @@ TEXT_PRICES = {
     "gemini-2.5-pro": (1.25, 10.00),
 }
 # 画像（トークン課金）：100万トークンあたり（文字の入力, 画像の出力）USD
+# （2026-12 の公式の料金表。gpt-image-2.5・2.6 は Sunburst・Flare とも同じ値段）
 IMAGE_TOKEN_PRICES = {
+    "gpt-image-2.6-flare": (5.00, 30.00), "gpt-image-2.6-sunburst": (5.00, 30.00),
+    "gpt-image-2.5-flare": (5.00, 30.00), "gpt-image-2.5-sunburst": (5.00, 30.00),
+    "gpt-image-2": (5.00, 30.00),
     "gpt-image-1-mini": (2.00, 8.00),
     "gpt-image-1": (5.00, 40.00),
 }
@@ -40,6 +44,20 @@ IMAGE_FLAT = {
     ("gpt-image-1-mini", "1024x1024"): 0.011, ("gpt-image-1-mini", "1536x1024"): 0.015,
     ("gpt-image-1-mini", "1024x1536"): 0.015,
 }
+# 1枚の目安（横長・中画質。画面の「約○円」に使う）。2.6 Flare は 2026-12-09 の実測（1536x1024 中画質で $0.034）。
+# ほかは公式の1枚の表がまだ無いので、同じ値段の gpt-image-2 の表（中画質 1536x1024 で $0.041）を目安にする。
+# 実際の費用は、返ってきた使用量で記録する
+IMAGE_ESTIMATE = {
+    "gpt-image-2.6-flare": 0.035, "gpt-image-2.6-sunburst": 0.041, "gpt-image-2.5-flare": 0.041,
+    "gpt-image-2.5-sunburst": 0.041, "gpt-image-2": 0.041,
+    "gemini-nano-banana-2.1": 0.034, "gemini-3.1-flash-image": 0.067, "gemini-3.1-flash-lite-image": 0.034,
+    "gemini-3-pro-image": 0.134,
+}
+
+
+def image_estimate(model):
+    """画像1枚の目安（USD）。知らないモデルは高めの目安にする（安く見せない）"""
+    return IMAGE_ESTIMATE.get(model, 0.05)
 GEMINI_IMAGE_OUT_PER_M = 30.0                   # Gemini の画像モデルの画像出力（100万トークンあたり）
 WHISPER_PER_MIN = 0.006
 

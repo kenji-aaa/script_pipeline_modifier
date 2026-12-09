@@ -26,8 +26,8 @@ DEFAULT_CAST = "先輩：30代女性、紺のカーディガン／後輩：20代
 PREVIEW_W = {"wide": 520, "square": 300}   # 高さ300px前後に収める
 COMPARE_W = {"wide": 220, "square": 124}    # 高さ124px前後にそろえる
 # 1枚あたりの目安（公式の料金表より、2026-10 時点）
-PRICE_HINT = {"gpt-image-1-mini": "約$0.015", "gpt-image-2": "約$0.04", "gpt-image-2.5-flare": "約$0.04",
-              "gpt-image-1.5": "約$0.05", "gemini-nano-banana-2.1": "約$0.034",
+PRICE_HINT = {"gpt-image-2.6-flare": "約$0.035", "gpt-image-2.6-sunburst": "約$0.04", "gpt-image-2.5-flare": "約$0.04",
+              "gpt-image-2.5-sunburst": "約$0.04", "gemini-nano-banana-2.1": "約$0.034",
               "gemini-3.1-flash-image": "約$0.067", "gemini-3.1-flash-lite-image": "約$0.034",
               "gemini-3-pro-image": "約$0.134"}
 

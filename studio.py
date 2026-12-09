@@ -1066,7 +1066,7 @@ def state():
         "videoModel": VD.settings()[0], "videoResolution": VD.settings()[1],
         "videoCost": VD.cost(),                     # 動画1本（8秒）の費用の目安
         "videoEnd": FN.video_end_mode(), "videoEndModes": FN.VIDEO_END_MODES,
-        "imageCost": 0.015,
+        "imageCost": CO.image_estimate(llm.get_model(llm.current_connection_name("image"), "image")),   # 画像1枚の目安
         "tts": TT.settings(), "ttsVoices": TT.VOICES, "ttsModels": TT.MODELS, "ttsEmotions": TT.EMOTIONS, "ttsEmotionJa": TT.EMOTION_JA, "ttsSounds": TT.SOUNDS,
         "ttsKeySource": TT.key_source(), "ttsKeyFile": str(TT.key_file()), "ttsPrice": TT.PRICE_PER_M_CHARS,
         "premiereTemplate": str(FN.prproj_template()), "premiereTemplateDefault": str(FN.DEFAULT_PRPROJ_TEMPLATE),
