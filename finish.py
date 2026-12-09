@@ -626,50 +626,6 @@ def band_style(lay):
     return clean_style(s)
 
 
-def screen_media(lay, duration, fps, material_dir, name, log=print):
-    """Premiere 用：画面の形の素材の動画。A は背景（背景の色・スライドの枠・字幕の帯）を V1 に、
-    B は字幕の帯だけ（まわりは透明。QuickTime Animation の .mov）を上のトラックに置く。動画の長さと同じ長さ。"""
-    y, h = lay["band"]
-    line = (f",drawbox=x=0:y={y}:w={WIDTH}:h={lay['line']}:color={lay['lineColor']}:t=fill" if lay.get("line") else "")
-    band = f"drawbox=x=0:y={y}:w={WIDTH}:h={h}:color={lay['bandColor']}@{lay['opacity']:g}:t=fill{line}"
-    d = Path(material_dir) / "画面の形"
-    d.mkdir(parents=True, exist_ok=True)
-    if "slide" in lay:
-        x, sy, w, sh = lay["slide"]
-        fr = lay.get("frame") or 0
-        frame = (f"drawbox=x={x - fr}:y={sy - fr}:w={w + 2 * fr}:h={sh + 2 * fr}:color={lay['frameColor']}:t={fr},"
-                 if fr else "")
-        dst = d / f"{name}_画面A_背景.mp4"
-        src = f"color=c={lay['bg']}:s={WIDTH}x{HEIGHT}:r={fps}:d={duration:.3f},{frame}{band},format=yuv420p"
-        codec = ["-c:v", "libx264", "-preset", "fast", "-crf", "18", "-tune", "stillimage"]
-    else:
-        dst = d / f"{name}_画面B_字幕の帯.mov"
-        src = f"color=c=black@0:s={WIDTH}x{HEIGHT}:r={fps}:d={duration:.3f},format=rgba,{band}"
-        codec = ["-c:v", "qtrle", "-pix_fmt", "argb", "-g", "100000"]     # 変わらない絵なので、キーフレームは最初だけ（軽くなる）
-    _run([_tool("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", src, *codec, str(dst)],
-         "画面の形の素材づくり")
-    log(f"    Premiere 用の画面の形の素材：動画素材\\画面の形\\{dst.name}")
-    return str(dst)
-
-
-def screen_motion(lay):
-    """Premiere 用：A のとき、入れ子の素材（スライドなど）を縮めて上に置く Basic Motion（拡大率・位置）。B は無し。"""
-    if not lay or "slide" not in lay:
-        return ""
-    x, sy, w, sh = lay["slide"]
-    scale = w / WIDTH * 100
-    # 位置は画面の真ん中からのずれを、画面の幅・高さに対する割合で書く（Final Cut Pro 7 XML の Center）
-    horiz = (x + w / 2 - WIDTH / 2) / WIDTH
-    vert = (sy + sh / 2 - HEIGHT / 2) / HEIGHT
-    return ("<filter><effect><name>Basic Motion</name><effectid>basic</effectid><effectcategory>motion</effectcategory>"
-            "<effecttype>motion</effecttype><mediatype>video</mediatype>"
-            "<parameter><parameterid>scale</parameterid><name>Scale</name><valuemin>0</valuemin><valuemax>1000</valuemax>"
-            f"<value>{scale:.4f}</value></parameter>"
-            "<parameter><parameterid>center</parameterid><name>Center</name>"
-            f"<value><horiz>{horiz:.5f}</horiz><vert>{vert:.5f}</vert></value></parameter>"
-            "</effect></filter>")
-
-
 def screen_filter(lay):
     """ffmpeg のフィルタ：1920×1080 の映像を、画面の形にする。"""
     y, h = lay["band"]
@@ -1430,8 +1386,6 @@ def write_premiere_xml(plan, path, name):
         groups["映像"].append(c["src"])
     for o in plan.get("overlays", []):
         groups["映像"].append(o["src"])
-    if plan.get("screenMedia"):
-        groups["映像"].append(plan["screenMedia"])
     groups["ナレーション"].append(plan.get("narrationXml") or plan["narration"])
     for b in plan.get("bgm_xml", []):
         groups["BGM"].append(b["src"])
@@ -1485,16 +1439,6 @@ def write_premiere_xml(plan, path, name):
                 f"<duration>{D}</duration>{rate}<start>0</start><end>{D}</end><in>0</in><out>{D}</out>"
                 f"{seq}{extra}</clipitem>")
     ref = f'<sequence id="{src_id}"/>'
-    # 画面の形：A は V1 に背景（枠・字幕の帯）、V2 に縮めた素材。B は V1 に素材、V2 に字幕の帯
-    lay, sm = plan.get("screen"), plan.get("screenMedia")
-    if lay and sm and "slide" in lay:
-        video_tracks = (f"<track>{clip('scr', sm, 0.0, plan['duration'], 0.0)}</track>"
-                        f"<track>{nest('nest-v', inner, screen_motion(lay))}</track>")
-    elif lay and sm:
-        video_tracks = (f"<track>{nest('nest-v', inner)}</track>"
-                        f"<track>{clip('scr', sm, 0.0, plan['duration'], 0.0)}</track>")
-    else:
-        video_tracks = f"<track>{nest('nest-v', inner)}</track>"
     ch = lambda n: f"<sourcetrack><mediatype>audio</mediatype><trackindex>{n}</trackindex></sourcetrack>"
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="5">\n'
@@ -1502,7 +1446,7 @@ def write_premiere_xml(plan, path, name):
         f'<sequence id="sequence-{tag}"><name>{_esc(name)}</name><duration>{D}</duration>{rate}'
         f"{timecode}<in>-1</in><out>-1</out>"
         f"<media><video><format>{picture(WIDTH, HEIGHT, with_codec=True)}</format>"
-        f"{video_tracks}</video>"
+        f"<track>{nest('nest-v', inner)}</track></video>"
         f"<audio>{audio_format}"
         f"<track>{nest('nest-a1', ref, ch(1))}</track>"      # 入れ子の素材の音声は1トラック（左右に分けて2つ並べると同じ音が2本に見える）
         f"{'<track>' + ''.join(a3) + '</track>' if a3 else ''}"
@@ -2058,9 +2002,6 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
                 shutil.copy2(src, dst)
                 log(f"    ナレーションをタイトル付きの名前で置きました：動画素材\\{dst.name}")
             plan["narrationXml"] = str(dst)
-        if plan.get("screen"):
-            plan["screenMedia"] = screen_media(plan["screen"], plan["duration"], plan["fps"],
-                                               out_dir.parent / "動画素材", name, log)
         xml = write_premiere_xml(plan, out_dir / f"{name}_Premiere.xml", name)
         made.append(str(xml))
         log(f"✅ Premiere 用：{xml}")

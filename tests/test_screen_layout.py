@@ -32,8 +32,3 @@ def test_screen_file_and_effective_style(tmp_path):
     FN.save_screen(tmp_path, None)
     assert FN.screen_of(tmp_path) is None
 
-
-def test_motion_for_band_only():
-    m = FN.screen_motion(FN.screen_layout("band"))
-    assert "<value>76.6667</value>" in m and "<horiz>0.00000</horiz>" in m and "<vert>-0.09444</vert>" in m
-    assert FN.screen_motion(FN.screen_layout("overlay")) == ""
