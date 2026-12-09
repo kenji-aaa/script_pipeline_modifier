@@ -225,6 +225,7 @@ function fillSlideOptions() {
   $("selTaste").value = ST.imageTaste;
   $("numMax").value = ST.maxImages;
   showScreen();
+  $("kakeaiA").value = ""; $("kakeaiB").value = ""; showKakeai();
   $("chkReview").checked = ST.reviewImages;
   $("chkCredit").checked = ST.titleCredit !== false;
   opt($("selLayout"), Object.entries(ST.imageLayouts || { theme: "テーマに合わせる" }), true);
@@ -2484,7 +2485,8 @@ function renderTtsSpeakers() {
   const spd = (n) => (vv ? (map[n] || {}).vvSpeed ?? ST.tts.vvSpeed : (map[n] || {}).speed) ?? 1;
   $("ttsSpeakers").innerHTML = names.map((n) => `<div class="spk-row" data-spk="${esc(n)}"><b>${esc(n)}</b>
       <select data-spk-voice></select><span class="note">速さ</span>
-      <input type="number" data-spk-speed step="0.05" min="0.5" max="2" style="width:70px" value="${spd(n)}"></div>`).join("")
+      <input type="number" data-spk-speed step="0.05" min="0.5" max="2" style="width:70px" value="${spd(n)}">
+      <span class="note">字幕の色</span><span class="spk-color" data-spk-dot></span><select data-spk-color title="掛け合いの台本のとき、この人のテロップの色（仕上げで使います）"></select></div>`).join("")
     || `<span class="note">この台本に対話はありません</span>`;
   document.querySelectorAll("#ttsSpeakers .spk-row").forEach((row) => {
     const m = map[row.dataset.spk] || {};
@@ -2492,6 +2494,12 @@ function renderTtsSpeakers() {
     const list = vv ? (VV ? VV.speakers : []) : ST.ttsVoices;
     sel.innerHTML = list.map(([id, l]) => `<option value="${esc(id)}">${esc(l)}</option>`).join("");
     sel.value = vv ? String(m.vvVoice ?? vvByName(row.dataset.spk) ?? ST.tts.vvVoice) : (m.voiceId || ST.tts.voicePresetId);
+    const col = row.querySelector("[data-spk-color]"), dot = row.querySelector("[data-spk-dot]");
+    col.innerHTML = `<option value="">おまかせ</option>` + (ST.speakerColors || []).map(([c, l]) => `<option value="${esc(c)}">${esc(l)}</option>`).join("");
+    col.value = m.telopColor || "";
+    const paint = () => { dot.style.background = col.value || "transparent"; dot.hidden = !col.value; };
+    col.addEventListener("change", paint);
+    paint();
   });
 }
 function collectTtsSettings() {
@@ -2511,10 +2519,11 @@ function collectTtsSettings() {
     speakerMap: [...document.querySelectorAll("#ttsSpeakers .spk-row")].map((row) => {
       const old = (ST.tts.speakerMap || []).find((x) => x.speaker === row.dataset.spk) || {};
       const v = row.querySelector("[data-spk-voice]").value, sp = parseFloat(row.querySelector("[data-spk-speed]").value) || 1;
+      const telopColor = row.querySelector("[data-spk-color]").value || undefined;
       if (ttsEngine() === "voicevox")       // もう一方のエンジンの声は残しておく
-        return { ...old, speaker: row.dataset.spk, voiceMode: old.voiceMode || "preset", voiceId: old.voiceId || ST.tts.voicePresetId,
+        return { ...old, telopColor, speaker: row.dataset.spk, voiceMode: old.voiceMode || "preset", voiceId: old.voiceId || ST.tts.voicePresetId,
                  speed: old.speed ?? 1, ...(v !== "" ? { vvVoice: Number(v) } : {}), vvSpeed: sp };
-      return { ...old, speaker: row.dataset.spk, voiceMode: "preset", voiceId: v, speed: sp };
+      return { ...old, telopColor, speaker: row.dataset.spk, voiceMode: "preset", voiceId: v, speed: sp };
     }),
   };
 }
@@ -2548,6 +2557,12 @@ async function loadTts() {
   if (PAUSES === null) { PAUSES = TTS.pauses || []; PAUSES_BASE = PAUSES; renderPauses(); }
   ttsWhere(ttsEngine());
   if (!$("ttsModel").options.length) renderTtsSettings(); else renderTtsSpeakers();
+  // 掛け合いの台本：話す人の声と字幕の色を選ぶ欄（声と間の設定の「対話の話者」）を開いて見せる
+  if ((TTS.kakeai || []).length >= 2 && !$("ttsSetBox").open) {
+    if (SIMPLE) document.querySelector("#smTts")?.setAttribute("open", "");
+    $("ttsSetBox").open = true;
+    toast(`掛け合いの台本です（${TTS.kakeai.join("・")}）。声と字幕の色は「声と間の設定」の「対話の話者」で選べます。`);
+  }
   $("ttsMmxp").innerHTML = TTS.mmxps.map((m) => `<option value="${esc(m)}">${esc(relName(m).length > 60 ? baseName(m) : relName(m))}</option>`).join("");
   const done = TTS.items.filter((x) => x.done).length, all = TTS.items.filter((x) => x.kind !== "silent").length;
   const rcStale = Object.values(TTS.readCheck || {}).filter((r) => r.stale).length;
@@ -3445,7 +3460,26 @@ try { $("chkFaithfulChap").checked = localStorage.getItem("studio.faithfulChapte
 $("chkFaithfulChap").onchange = () => { try { localStorage.setItem("studio.faithfulChapters", $("chkFaithfulChap").checked ? "1" : "0"); } catch (e) { /* 覚えられなくても動く */ } };
 document.querySelectorAll('input[name="scriptMode"]').forEach((r) => { r.onchange = () => { if (r.checked) setScriptMode(r.value); }; });
 showScriptMode();
-const scriptMode = () => ({ mode: $("selScriptMode").value, chapters: $("chkFaithfulChap").checked });
+// 2人の掛け合い：チェックはこのパソコンに覚える。2人の名前は設定（管理者の2人がはじめの2人。メンバーは自分の分）
+try { $("chkKakeai").checked = localStorage.getItem("studio.kakeai") === "1"; } catch (e) { /* 覚えられなくても動く */ }
+function showKakeai() {
+  $("kakeaiWho").hidden = !$("chkKakeai").checked;
+  const [a, b] = ST.kakeaiSpeakers || ["めたん", "ずんだもん"];
+  if (!$("kakeaiA").value) $("kakeaiA").value = a;
+  if (!$("kakeaiB").value) $("kakeaiB").value = b;
+}
+$("chkKakeai").onchange = () => {
+  try { localStorage.setItem("studio.kakeai", $("chkKakeai").checked ? "1" : "0"); } catch (e) { /* 覚えられなくても動く */ }
+  showKakeai();
+};
+for (const id of ["kakeaiA", "kakeaiB"]) {
+  $(id).addEventListener("change", async () => {
+    const v = [$("kakeaiA").value.trim(), $("kakeaiB").value.trim()];
+    ST = { ...ST, ...await api("/api/settings", { kakeaiSpeakers: v }) };
+  });
+}
+const scriptMode = () => ({ mode: $("selScriptMode").value, chapters: $("chkFaithfulChap").checked,
+                            kakeai: $("chkKakeai").checked, kakeaiSpeakers: [$("kakeaiA").value.trim(), $("kakeaiB").value.trim()] });
 $("btnScript").onclick = () => runJob({ kind: "script", input: $("selTranscript").value, ...scriptMode() },
                                       `台本を作る${MODE_TITLE[$("selScriptMode").value] || ""}`);
 $("btnAll").onclick = () => runJob({ kind: "all", input: $("selTranscript").value, ...scriptMode(), ...slideOpts() }, "台本からスライドまで");

@@ -97,6 +97,17 @@ def parse_script(script_text):
     order, blocks = split_slides(script_text)
     if not order:
         raise SlideError("完成台本から「スライドN」が見つかりませんでした。")
+    # 掛け合いの台本（「めたん：〜」の行）：スライドには話す人の名前を出さない（文の数は変わらない）
+    try:
+        import tts
+        labels = tts.narration_labels(["\n".join(blocks[n].split("\n")[1:]) for n in order], tts.settings())
+    except Exception:
+        labels = set()
+    if labels:
+        for n in order:
+            head, *rest = blocks[n].split("\n")
+            if rest and rest[0].strip() != "[対話]":
+                blocks[n] = "\n".join([head] + [tts.strip_labels(l, labels) for l in rest])
     slides = []
     for idx, n in enumerate(order):
         body_lines = [l for l in blocks[n].split("\n")[1:] if l.strip() != "[読まない]"]   # 「スライドN」と、読まない印を除く

@@ -147,6 +147,15 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
               <b>台本を拡張</b><span>中身と話の順番はそのままに、説明や例を足して膨らませます</span></label>
           </fieldset>
           <p class="note" id="faithfulNote"></p>
+          <div class="kakeai-row" id="kakeaiRow">
+            <label class="chk" style="color:var(--ink)" title="台本全体を、2人の会話（「めたん：〜」の行）にします。忠実に再現では、言葉は変えずに、文ごとに話す人を割り振るだけです。対話の場面（キャラクターの動画）は足しません"><input type="checkbox" id="chkKakeai"> 2人の掛け合いにする</label>
+            <span class="kakeai-who" id="kakeaiWho" hidden>
+              <label>説明役 <input id="kakeaiA" maxlength="16" style="width:120px" list="kakeaiNames"></label>
+              <label>聞き手役 <input id="kakeaiB" maxlength="16" style="width:120px" list="kakeaiNames"></label>
+              <datalist id="kakeaiNames"><option value="めたん"><option value="ずんだもん"><option value="春日部つむぎ"><option value="雨晴はう"><option value="青山龍星"><option value="冥鳴ひまり"></datalist>
+              <span class="note">名前が VOICEVOX のキャラクターなら、その声で読みます</span>
+            </span>
+          </div>
           <label class="chk" id="faithfulChapRow" hidden style="color:var(--ink)" title="原稿に章の見出しが無いとき、話の区切りに「第1章 ○○」のスライドを足します。画面に出すだけで読み上げません。外すと、原稿のスライドだけで続けて進みます（原稿にある章の見出しは、どちらでも残ります）"><input type="checkbox" id="chkFaithfulChap"> 章の区切りのスライド（扉）を足す（読み上げません）</label>
           <select id="selScriptMode" hidden aria-hidden="true" tabindex="-1">
             <option value="normal">AI生成</option>

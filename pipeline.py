@@ -375,8 +375,107 @@ def dialogue_prompt(video_dir, log=print):
             "ここに書かれた対話そのものは出力しない。\n\n" + "\n\n".join(parts))
 
 
-def run_pipeline(infile, conn, log=print):
+# ---- 掛け合い：できた台本を、2人の会話（「名前：発言」の行）にする（12/9） -----------------------
+# AI生成・拡張は会話らしく直してよい（聞き手の短い問いかけ・あいづちも足す）。忠実は言葉を変えずに話す人を割り振るだけ。
+KAKEAI_PROMPT = "12_kakeai.txt"
+KAKEAI_DEFAULT = ("めたん", "ずんだもん")      # 1人目＝説明役、2人目＝聞き手役
+_KAKEAI_MODE = {
+    "faithful": "・元の台本の言葉を1文字も変えない・足さない・消さない・順番を変えない。することは、"
+                "それぞれの文を誰が話すかを決めて、行に分けて名前を付けることだけ\n"
+                "・あいづちや問いかけも足さない（{B} は、元の文のうち問いかけ・確かめ・感想に当たる文を話す）",
+    "rewrite": "・元の台本の内容（説明・例・数字・話の順番）は全部残す。消したり、新しい主張を足したりしない\n"
+               "・会話らしい言い方に直してよい。{B} の短い問いかけ・あいづち（「どういうこと？」「なるほど」など）は"
+               "足してよい（1スライドに1〜3回まで）\n"
+               "・話し言葉にするが、研修としての丁寧さは保つ",
+}
+
+
+def kakeai_speakers(speakers):
+    """話す2人の名前（空・同じ名前・記号入りは既定に戻す）。"""
+    out = []
+    for i, s in enumerate(list(speakers or [])[:2]):
+        s = re.sub(r"[\s：:。、「」\[\]]", "", str(s or ""))[:16]
+        out.append(s or KAKEAI_DEFAULT[i])
+    while len(out) < 2:
+        out.append(KAKEAI_DEFAULT[len(out)])
+    if out[0] == out[1]:
+        out = list(KAKEAI_DEFAULT)
+    return out
+
+
+def kakeai_prompt(speakers, faithful):
+    a, b = kakeai_speakers(speakers)
+    mode = _KAKEAI_MODE["faithful" if faithful else "rewrite"]
+    return load_prompt(KAKEAI_PROMPT).replace("{MODE}", mode).replace("{A}", a).replace("{B}", b)
+
+
+def strip_speaker_labels(script, speakers):
+    """台本の行の頭の「名前：」（話す2人の名前だけ）を外す。"""
+    names = "|".join(re.escape(s) for s in speakers)
+    return re.sub(rf"(?m)^\s*(?:{names})\s*[：:]\s*", "", script)
+
+
+def kakeai_check(before, after, speakers):
+    """掛け合いにした台本の確かめ：直すことのリスト（空ならよい）。スライドの数・番号、名前の付き方を見る。"""
+    issues = []
+    o1, b1 = split_slides(before)
+    o2, b2 = split_slides(after)
+    if o1 != o2:
+        return [f"スライドの数・番号が変わった（前 {len(o1)}枚・あと {len(o2)}枚）。スライドの数と番号は変えない"]
+    lab = re.compile(rf"^\s*({'|'.join(re.escape(s) for s in speakers)})\s*[：:]")
+    used, plain = set(), 0
+    for n in o2:
+        lines = [l for l in b2[n].split("\n")[1:] if l.strip()]
+        src = [l for l in b1[n].split("\n")[1:] if l.strip()]
+        if not src or src[0].strip() in ("[対話]",) or NO_READ in [l.strip() for l in src] or "。" not in "".join(src):
+            continue                    # タイトル・章・対話・読まないスライドは名前を付けない
+        for l in lines:
+            m = lab.match(l)
+            if m:
+                used.add(m.group(1))
+            else:
+                plain += 1
+    if plain:
+        issues.append(f"名前の付いていない本文の行が {plain}行ある。本文の行は全部「{speakers[0]}：」か「{speakers[1]}：」で始める")
+    if len(used) < 2:
+        issues.append("2人のうち1人しか話していない。2人とも話すようにする")
+    return issues
+
+
+def make_kakeai(text, conn, speakers, faithful, workdir, log=print):
+    """できた台本を、2人の掛け合いの形にして返す。"""
+    speakers = kakeai_speakers(speakers)
+    log(f"[12] 掛け合いにしています …（{speakers[0]}＝説明役・{speakers[1]}＝聞き手役"
+        + ("・言葉は変えずに割り振るだけ" if faithful else "") + "）")
+    system, user, out, issues = kakeai_prompt(speakers, faithful), text, None, []
+    for attempt in (1, 2):
+        c = conn_for("01", conn)
+        out = sanitize(call_llm(c, system, user, temperature=0.3, log=log))
+        (workdir / f"12_掛け合い{'' if attempt == 1 else '_2回目'}.txt").write_text(out, encoding="utf-8")
+        issues = kakeai_check(text, out, speakers)
+        if faithful and not issues:
+            added, removed = faithful_diff(_body_text(text), strip_speaker_labels(out, speakers))
+            n_add, n_del = sum(map(len, added)), sum(map(len, removed))
+            if n_add > 8 or n_del > 20:
+                issues.append(f"元の台本の言葉が変わった（足した {n_add}文字・消した {n_del}文字）。言葉は1文字も変えない")
+        if not issues:
+            break
+        if attempt == 1:
+            log(f"    直すところがあるので、やり直させます：{'／'.join(issues)[:120]}")
+            user = (text + "\n\n━━━━━━━━━━━━━━━━━━\n【前回の掛け合いで、直すこと】\n"
+                    + "".join(f"・{x}\n" for x in issues))
+    if issues:
+        log("    ⚠ 掛け合いに、直したいところが残っています（台本の確認・修正で直してください）：")
+        for x in issues:
+            log(f"      ・{x}")
+    else:
+        log("    ✓ 2人の掛け合いにしました")
+    return out
+
+
+def run_pipeline(infile, conn, log=print, kakeai=None):
     """1本のトランスクリプトを 01→07 まで通し、完成台本のパスを返す。
+    kakeai：話す2人の名前（渡すと、全体を2人の掛け合いにする。対話の場面（07）は足さない）。
     進捗は log(str) に流す。エラーは PipelineError を送出。"""
     infile = resolve_input(infile)
     import costs
@@ -397,7 +496,7 @@ def run_pipeline(infile, conn, log=print):
 
     text = review_loop(text, workdir, conn, log=log, source_reference=source_reference)
 
-    if ENABLE_DIALOGUE:
+    if ENABLE_DIALOGUE and not kakeai:
         log("[07] 07_dialogue.txt 実行中 …（実践章が対人シーンなら対話化）")
         dial = sanitize(call_llm(conn_for("07", conn), dialogue_prompt(infile.parent, log),
                                  with_source_reference(text, source_reference), log=log))
@@ -411,7 +510,10 @@ def run_pipeline(infile, conn, log=print):
 
     check_stray(text, log)
     final = infile.parent / f"{stem}_{FINAL_DIR}.txt"   # 完成台本は入力と同じフォルダ
-    final.write_text(enforce_closing(sanitize(text), log=log), encoding="utf-8")
+    text = enforce_closing(sanitize(text), log=log)
+    if kakeai:
+        text = make_kakeai(text, conn, kakeai, False, workdir, log)
+    final.write_text(text, encoding="utf-8")
     log(f"✅ 完成台本: {final}")
     return final
 
@@ -496,7 +598,7 @@ def drop_quiet_slides(text, log=print):
     return renumber_slides("\n\n".join(blocks[n] for n in order if n not in quiet))[0]
 
 
-def run_pipeline_faithful(infile, conn, log=print, chapters=True):
+def run_pipeline_faithful(infile, conn, log=print, chapters=True, kakeai=None):
     """忠実モード：原稿（人が書いたナレーション台本）の言葉のまま、スライドに区切って完成台本にする。"""
     infile = resolve_input(infile)
     import costs
@@ -541,6 +643,8 @@ def run_pipeline_faithful(infile, conn, log=print, chapters=True):
     if not chapters:
         text = drop_quiet_slides(text, log)
     text = _tidy_title(text)
+    if kakeai:                     # 言葉は変えずに、話す人を割り振るだけ
+        text = make_kakeai(text, conn, kakeai, True, workdir, log)
     check_stray(text, log)
     final = infile.parent / f"{infile.stem}_{FINAL_DIR}.txt"
     final.write_text(text.strip() + "\n", encoding="utf-8")
@@ -621,7 +725,7 @@ def drop_dialogue(script):
     return text + "\n", dropped
 
 
-def run_pipeline_expand(infile, conn, log=print):
+def run_pipeline_expand(infile, conn, log=print, kakeai=None):
     """拡張モード：原稿の中身（意味と話の組み立て）を変えずに膨らませ、要るときだけ対話の場面を足して完成台本にする。"""
     infile = resolve_input(infile)
     import costs
@@ -670,19 +774,25 @@ def run_pipeline_expand(infile, conn, log=print):
     text = "\n".join(l for l in text.split("\n") if l.strip() != NO_READ)
     (workdir / "10_拡張_対話なし.txt").write_text(text, encoding="utf-8")
 
-    log("[07] 07_dialogue.txt 実行中 …（対話の場面が要るかを決め、要るときだけ足す）")
-    dial = sanitize(call_llm(conn_for("07", conn), dialogue_prompt(infile.parent, log),
-                             with_source_reference(text, f"資料名：{infile.stem}\n{source}"), log=log))
-    (workdir / "07_対話化.txt").write_text(dial, encoding="utf-8")
-    text, at = add_dialogue_slide(text, dial, log)
-    if at:
-        log(f"    → 対話の場面をスライド{at}に足しました（要らないときは、完成台本の「対話を外す」で外せます）")
+    if kakeai:
+        log("[07] 全体を掛け合いにするので、対話の場面は足しません")
     else:
-        log("    → 対話の場面は足しませんでした（対人のやりとりの場面が無いため）")
+        log("[07] 07_dialogue.txt 実行中 …（対話の場面が要るかを決め、要るときだけ足す）")
+        dial = sanitize(call_llm(conn_for("07", conn), dialogue_prompt(infile.parent, log),
+                                 with_source_reference(text, f"資料名：{infile.stem}\n{source}"), log=log))
+        (workdir / "07_対話化.txt").write_text(dial, encoding="utf-8")
+        text, at = add_dialogue_slide(text, dial, log)
+        if at:
+            log(f"    → 対話の場面をスライド{at}に足しました（要らないときは、完成台本の「対話を外す」で外せます）")
+        else:
+            log("    → 対話の場面は足しませんでした（対人のやりとりの場面が無いため）")
 
     check_stray(text, log)
     final = infile.parent / f"{infile.stem}_{FINAL_DIR}.txt"
-    final.write_text(enforce_closing(text.strip(), log=log) + "\n", encoding="utf-8")
+    text = enforce_closing(text.strip(), log=log)
+    if kakeai:
+        text = make_kakeai(text, conn, kakeai, False, workdir, log).strip()
+    final.write_text(text + "\n", encoding="utf-8")
     order, blocks = split_slides(text)
     log(f"✅ 完成台本（拡張モード・{len(order)}枚）: {final}")
     return final

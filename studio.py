@@ -70,7 +70,7 @@ BYE_GRACE = 90                # 窓を閉じた合図（/api/bye）のあと、�
 SERVER_MODE = "--server" in sys.argv       # みんなで使う（トンネル越し）。窓を開かず、閉じても止まらない
 TUNNEL = {"url": None, "proc": None}       # クイックトンネル（cloudflared）の共有用アドレス
 UPLOAD_EXTS = {".prproj", ".mp4", ".docx", ".txt", ".md", ".mp3", ".wav", ".m4a", ".srt", ".json", ".png", ".jpg", ".jpeg", ".webp"}
-MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "screen", "reviewImages", "imageLayout", "titleCredit",
+MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "screen", "kakeaiSpeakers", "reviewImages", "imageLayout", "titleCredit",
                    "videoModel", "videoResolution", "videoEnd"}    # メンバーが変えてよい設定（キー・場所は不可）
 ROLES = {"admin": "管理者（確認・承認）", "member": "メンバー"}
 # 頼みごとの中で、値がファイル・フォルダのパスになるキー（値は相対パスでも場所を確かめる。Handler._bad_paths）
@@ -1054,6 +1054,9 @@ def state():
         # 画面の形（A＝band／B＝overlay）。管理者の設定 screen が全員のはじめの形
         "screen": st.get("screen") if st.get("screen") in FN.SCREENS else FN.DEFAULT_SCREEN,
         "screens": {k: v["label"] for k, v in FN.SCREENS.items()},
+        # 掛け合いの2人（1人目＝説明役・2人目＝聞き手役）。管理者の設定が全員のはじめの2人
+        "kakeaiSpeakers": P.kakeai_speakers(st.get("kakeai_speakers")),
+        "speakerColors": FN.SPEAKER_COLORS,
         "imageLayout": st.get("image_layout", "theme"),
         "titleCredit": bool(st.get("title_credit", True)),
         "imageLayouts": {"theme": "テーマに合わせる", **render.IMAGE_LAYOUTS},
@@ -1072,7 +1075,7 @@ def state():
 
 
 SETTINGS_KEYS = (("theme", "theme"), ("imageTaste", "image_taste"), ("maxImages", "max_images"),
-                 ("telopSafe", "telop_safe"), ("screen", "screen"), ("reviewImages", "review_images"),
+                 ("telopSafe", "telop_safe"), ("screen", "screen"), ("kakeaiSpeakers", "kakeai_speakers"), ("reviewImages", "review_images"),
                  ("imageLayout", "image_layout"), ("titleCredit", "title_credit"),
                  ("videoModel", "video_model"), ("videoResolution", "video_resolution"),
                  ("videoEnd", "video_end"), ("bgmDir", "bgm_dir"), ("ttsKeyFile", "tts_key_file"),
@@ -1660,10 +1663,12 @@ def run_script(job, body):
     # 作り方：忠実（言葉を変えずに区切るだけ）／拡張（中身は変えずに膨らませる）／ふつう
     mode = body.get("mode") or ("faithful" if body.get("faithful") else "normal")
     run = {"faithful": P.run_pipeline_faithful, "expand": P.run_pipeline_expand}.get(mode, P.run_pipeline)
+    # 2人の掛け合いにする（話す2人の名前。どの作り方とも組み合わせられる）
+    kakeai = P.kakeai_speakers(body.get("kakeaiSpeakers")) if body.get("kakeai") else None
     if mode == "faithful":
-        final = run(body["input"], conn, log=job.log, chapters=body.get("chapters", True) is not False)
+        final = run(body["input"], conn, log=job.log, chapters=body.get("chapters", True) is not False, kakeai=kakeai)
     else:
-        final = run(body["input"], conn, log=job.log)
+        final = run(body["input"], conn, log=job.log, kakeai=kakeai)
     return {"script": str(final)}
 
 
@@ -2017,13 +2022,13 @@ def tts_info(q):
     name = q.get("name", [""])[0] or tts_name_for(d, script)
     items = TT.status(d, name, script)
     st = TT.settings()
+    labels = TT.narration_labels([it["text"] for it in items if it["kind"] == "narration"], st)
     speakers = sorted({split_speaker(l.split("：", 1)[0])[0] for it in items if it["kind"] == "dialogue"
-                       for l in it["text"].split("\n")[1:] if "：" in l}
-                      | TT.narration_labels([it["text"] for it in items if it["kind"] == "narration"], st))
+                       for l in it["text"].split("\n")[1:] if "：" in l} | labels)
     todo = [it for it in items if it["kind"] != "silent" and not it["done"]]
     chars = sum(it["chars"] for it in todo)
     mmxps = [str(m) for m in sorted(get_root().glob("**/*.mmxp"))][:40]
-    return {"name": name, "items": items, "speakers": speakers, "todoChars": chars, "dict": TT.load_dict(), "pauses": TT.load_pauses(),
+    return {"name": name, "items": items, "speakers": speakers, "kakeai": sorted(labels), "todoChars": chars, "dict": TT.load_dict(), "pauses": TT.load_pauses(),
             "todoCost": 0 if TT.engine(st) == "voicevox" else round(chars * TT.PRICE_PER_M_CHARS.get(st["model"], 100.0) / 1e6, 3),
             "engineChanged": [it["n"] for it in items if it.get("engineChanged")],
             "allChars": sum(it["chars"] for it in items if it["kind"] != "silent"), "mmxps": mmxps,

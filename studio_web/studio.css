@@ -793,6 +793,10 @@ details.side-more h4{margin:12px 0 4px}
 #faithfulNote{margin:4px 0 8px}
 @media (max-width:900px){.mode-pick{grid-template-columns:1fr}}
 .screen-pick{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kakeai-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:6px 0}
+.kakeai-who{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.kakeai-who label{color:var(--ink);font-weight:600}
+.spk-row .spk-color{display:inline-block;width:16px;height:16px;border-radius:50%;vertical-align:middle;border:1px solid rgba(0,0,0,.25)}
 .screen-pick .mode-card img{width:100%;max-width:320px;border-radius:8px;border:1px solid var(--line);margin:2px 0 4px}
 
 /* スライドの見た目：見本の絵つきの4枚（ラジオは絵の上の左上に重ねる） */

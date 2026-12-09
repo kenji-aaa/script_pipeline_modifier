@@ -835,6 +835,71 @@ def drop_title_telop(entries, timeline_path, slides_json):
     return [e for e in entries if not any(a - 0.001 <= (e[0] + e[1]) / 2 < b for a, b in spans)]
 
 
+# ---- 掛け合いのテロップ：話す人の名前を外し、人ごとに字幕の色を変える（12/9） -------------------
+# 色は、字幕の帯（淡い色）の上でも、帯なしの白い縁の字でも読める濃い色だけを候補にする（並びの順に1人目・2人目…）
+SPEAKER_COLORS = [["#C2185B", "濃いピンク"], ["#2E7D2E", "濃い緑"], ["#1F4E9E", "濃い青"],
+                  ["#B4530A", "濃いオレンジ"], ["#6A3FA0", "濃いむらさき"], ["#1F2430", "黒"]]
+_SPEAKER_HEAD = re.compile(r"^\s*([^\s：:、。「」]{1,16})\s*[：:]\s*")
+
+
+def telop_speakers(entries):
+    """テロップの頭の「名前：」のうち、話す人の名前とみなすもの（2人以上がそれぞれ2回以上出るとき）。出た順。"""
+    count, order = {}, []
+    for e in entries:
+        m = _SPEAKER_HEAD.match(e[2])
+        if m:
+            k = m.group(1)
+            if k not in count:
+                order.append(k)
+            count[k] = count.get(k, 0) + 1
+    many = [k for k in order if count[k] >= 2]
+    return many if len(many) >= 2 else []
+
+
+def speaker_colors(names):
+    """話す人ごとの字幕の色：声と間の設定の「対話の話者」で選んだ色、無ければ候補を順に。"""
+    try:
+        import tts
+        chosen = {sp.get("speaker"): sp.get("telopColor") for sp in tts.settings().get("speakerMap") or []}
+    except Exception:
+        chosen = {}
+    valid = {c for c, _ in SPEAKER_COLORS}
+    try:                    # 掛け合いの2人（説明役・聞き手役）の順に、1つ目・2つ目の色（先に話したのが聞き手でも同じ色に）
+        sys.path.insert(0, str(BASE))
+        import llm
+        pair = [str(x) for x in (llm.load_settings().get("kakeai_speakers") or ["めたん", "ずんだもん"])]
+    except Exception:
+        pair = ["めたん", "ずんだもん"]
+    names = sorted(names, key=lambda n: pair.index(n) if n in pair else len(pair) + list(names).index(n))
+    out, k = {}, 0
+    for n in names:
+        if chosen.get(n) in valid:
+            out[n] = chosen[n]
+        else:
+            free = [c for c, _ in SPEAKER_COLORS if c not in out.values() and c not in chosen.values()]
+            out[n] = (free or [SPEAKER_COLORS[k % len(SPEAKER_COLORS)][0]])[0]
+        k += 1
+    return out
+
+
+def speaker_telop(entries):
+    """掛け合いのテロップ：名前を外した [(出る, 消える, 文字)] と、行ごとの話す人のリスト（名前の無い行は前の人のまま）。
+    掛け合いでなければ、そのまま返す（話す人は全部 None）。"""
+    names = telop_speakers(entries)
+    if not names:
+        return list(entries), [None] * len(entries)
+    out, who, cur = [], [], None
+    for e in entries:
+        m = _SPEAKER_HEAD.match(e[2])
+        if m and m.group(1) in names:
+            cur = m.group(1)
+            out.append((e[0], e[1], e[2][m.end():]))
+        else:
+            out.append(tuple(e[:3]))
+        who.append(cur)
+    return out, who
+
+
 def shift_srt(entries, plan):
     """ナレーションの時間軸のテロップを、対話を差し込んだ完成の時間軸に直す。"""
     out = []
@@ -1968,7 +2033,17 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
         entries = drop_title_telop(entries, timeline_path, slides_json)
         if n != len(entries):
             log(f"    テロップ：タイトル・章扉の {n - len(entries)}行は出しません")
-    entries = rewrap(shift_srt(entries, plan)) if entries else None
+    who = []
+    if entries:
+        entries, who = speaker_telop(shift_srt(entries, plan))
+        entries = rewrap(entries)
+        names = [n for n in dict.fromkeys(who) if n]
+        if names:
+            cols = speaker_colors(names)
+            log("    テロップ：掛け合いなので、話す人の名前を外し、人ごとに色を変えます（"
+                + "・".join(f"{n}＝{dict(SPEAKER_COLORS).get(cols[n], cols[n])}" for n in names) + "）")
+    else:
+        entries = None
     if (burn or premiere) and telop_srt and not entries:
         log("    ⚠ テロップを読めませんでした（テロップなしで続けます）")
     made = []
@@ -1986,6 +2061,10 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
                 log("    ⚠ 前に字幕調整の画面で直したテロップは、テロップか動画が変わったため使えません。"
                     "作り直したので、もう一度調整してください")
             write_srt(entries, srt)
+            if any(who):        # 話す人ごとの色は、テロップ1行ごとの見た目として残す（字幕調整の画面で1行ずつ変えられる）
+                cols = speaker_colors([n for n in dict.fromkeys(who) if n])
+                save_block_styles(srt, [(a, b, t, {"color": cols[w]} if w else None)
+                                        for (a, b, t), w in zip(entries, who)])
             _note_source(srt, telop_srt, plan["duration"])
             log(f"    テロップ（完成の時間軸）：{srt.name}　{len(entries)}行")
         made.append(str(srt))
