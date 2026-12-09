@@ -3402,7 +3402,7 @@ function previewSlides(html) {
 const SCRIPT_MODE_NOTE = {
   normal: "",
   expand: "原稿の意味と話の順番はそのままに、説明・例・つなぎの言葉を足して 1.5倍くらいに膨らませます。対話の場面は、要るときだけ足します（あとで「対話を外す」で外せます）。",
-  faithful: "用意した台本をそのまま使います。AI は台本を書き直さず、スライドに区切るだけにします（章・対話・締めのあいさつも足しません）。台本は「原稿」の欄で選びます（台本のファイルは管理者が動画フォルダに入れます）。" };
+  faithful: "用意した台本をそのまま使います。AI は台本を書き直さず、スライドに区切るだけにします（対話・締めのあいさつは足しません。章の区切りのスライドを足すかは、下で選べます）。台本は「原稿」の欄で選びます（台本のファイルは管理者が動画フォルダに入れます）。" };
 const MODE_TITLE = { normal: "（AI生成）", faithful: "（忠実に再現）", expand: "（台本を拡張）" };
 function showScriptMode() {
   const m = $("selScriptMode").value;
@@ -3412,6 +3412,7 @@ function showScriptMode() {
   });
   $("faithfulNote").textContent = SCRIPT_MODE_NOTE[m] || "";
   $("faithfulNote").hidden = !SCRIPT_MODE_NOTE[m];
+  $("faithfulChapRow").hidden = m !== "faithful";
   smSummary();
 }
 try {
@@ -3423,9 +3424,12 @@ function setScriptMode(m) {
   try { localStorage.setItem("studio.scriptMode", m); } catch (e) { /* 覚えられなくても動く */ }
   showScriptMode();
 }
+// 忠実モードで章の区切りのスライド（読まない扉）を足すか。このパソコンに覚える（はじめは足す＝前と同じ）
+try { $("chkFaithfulChap").checked = localStorage.getItem("studio.faithfulChapters") !== "0"; } catch (e) { $("chkFaithfulChap").checked = true; }
+$("chkFaithfulChap").onchange = () => { try { localStorage.setItem("studio.faithfulChapters", $("chkFaithfulChap").checked ? "1" : "0"); } catch (e) { /* 覚えられなくても動く */ } };
 document.querySelectorAll('input[name="scriptMode"]').forEach((r) => { r.onchange = () => { if (r.checked) setScriptMode(r.value); }; });
 showScriptMode();
-const scriptMode = () => ({ mode: $("selScriptMode").value });
+const scriptMode = () => ({ mode: $("selScriptMode").value, chapters: $("chkFaithfulChap").checked });
 $("btnScript").onclick = () => runJob({ kind: "script", input: $("selTranscript").value, ...scriptMode() },
                                       `台本を作る${MODE_TITLE[$("selScriptMode").value] || ""}`);
 $("btnAll").onclick = () => runJob({ kind: "all", input: $("selTranscript").value, ...scriptMode(), ...slideOpts() }, "台本からスライドまで");

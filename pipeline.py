@@ -470,7 +470,33 @@ def faithful_diff(source, script):
     return added, removed
 
 
-def run_pipeline_faithful(infile, conn, log=print):
+_FAITHFUL_CHAP_RE = re.compile(r"━+\n【章のスライド（読まない）を足す】\n━+\n.*?(?=━+\n【出力の形)", re.S)
+
+
+def faithful_prompt(chapters=True):
+    """忠実モードの指示。chapters=False なら、読まない章のスライドを足す部分を外し、「足さない」と書く。"""
+    system = load_prompt(FAITHFUL_PROMPT)
+    if chapters:
+        return system
+    out = _FAITHFUL_CHAP_RE.sub("", system)
+    out = out.replace("（章のスライドは下の「読まない」の形でだけ足せる）",
+                      "（原稿に無い章のスライドも足さない。「[読まない]」のスライドは作らない）")
+    if out == system:
+        raise PipelineError("忠実モードの指示（09_faithful.txt）の形が変わっていて、章のスライドを外せませんでした")
+    return out
+
+
+def drop_quiet_slides(text, log=print):
+    """「[読まない]」のスライド（AI が足した章扉）を外して、番号を振り直す。"""
+    order, blocks = split_slides(text)
+    quiet = [n for n in order if NO_READ in blocks[n].split("\n")]
+    if not quiet:
+        return text
+    log(f"    章のスライドは足さない設定なので、AI が足した {len(quiet)}枚を外しました")
+    return renumber_slides("\n\n".join(blocks[n] for n in order if n not in quiet))[0]
+
+
+def run_pipeline_faithful(infile, conn, log=print, chapters=True):
     """忠実モード：原稿（人が書いたナレーション台本）の言葉のまま、スライドに区切って完成台本にする。"""
     infile = resolve_input(infile)
     import costs
@@ -479,8 +505,9 @@ def run_pipeline_faithful(infile, conn, log=print):
     workdir.mkdir(parents=True, exist_ok=True)
     source = read_input(infile)
     log(f"入力: {infile.name}  ({len(source)}文字)  接続: {conn.describe()}")
-    log("[忠実モード] 原稿の言葉を変えずに、スライドに区切ります（台本化・章の追加・対話化はしません）")
-    system = load_prompt(FAITHFUL_PROMPT)
+    log("[忠実モード] 原稿の言葉を変えずに、スライドに区切ります（台本化・対話化はしません）"
+        + ("" if chapters else "・章の区切りのスライドは足しません"))
+    system = faithful_prompt(chapters)
     user = source
     for attempt in (1, 2):
         c = conn_for("01", conn)
@@ -511,6 +538,8 @@ def run_pipeline_faithful(infile, conn, log=print):
     else:
         log("    ✓ 原稿の言葉のまま区切れました（句読点・記号のほかは同じです）")
     (workdir / "09_忠実_原稿との違い.txt").write_text("\n".join(report) or "違いなし", encoding="utf-8")
+    if not chapters:
+        text = drop_quiet_slides(text, log)
     text = _tidy_title(text)
     check_stray(text, log)
     final = infile.parent / f"{infile.stem}_{FINAL_DIR}.txt"

@@ -147,6 +147,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
               <b>台本を拡張</b><span>中身と話の順番はそのままに、説明や例を足して膨らませます</span></label>
           </fieldset>
           <p class="note" id="faithfulNote"></p>
+          <label class="chk" id="faithfulChapRow" hidden style="color:var(--ink)" title="原稿に章の見出しが無いとき、話の区切りに「第1章 ○○」のスライドを足します。画面に出すだけで読み上げません。外すと、原稿のスライドだけで続けて進みます（原稿にある章の見出しは、どちらでも残ります）"><input type="checkbox" id="chkFaithfulChap"> 章の区切りのスライド（扉）を足す（読み上げません）</label>
           <select id="selScriptMode" hidden aria-hidden="true" tabindex="-1">
             <option value="normal">AI生成</option>
             <option value="faithful">忠実に再現</option>

@@ -1657,7 +1657,10 @@ def run_script(job, body):
     # 作り方：忠実（言葉を変えずに区切るだけ）／拡張（中身は変えずに膨らませる）／ふつう
     mode = body.get("mode") or ("faithful" if body.get("faithful") else "normal")
     run = {"faithful": P.run_pipeline_faithful, "expand": P.run_pipeline_expand}.get(mode, P.run_pipeline)
-    final = run(body["input"], conn, log=job.log)
+    if mode == "faithful":
+        final = run(body["input"], conn, log=job.log, chapters=body.get("chapters", True) is not False)
+    else:
+        final = run(body["input"], conn, log=job.log)
     return {"script": str(final)}
 
 
