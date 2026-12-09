@@ -792,6 +792,8 @@ details.side-more h4{margin:12px 0 4px}
 .mode-card:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
 #faithfulNote{margin:4px 0 8px}
 @media (max-width:900px){.mode-pick{grid-template-columns:1fr}}
+.screen-pick{grid-template-columns:repeat(2,minmax(0,1fr))}
+.screen-pick .mode-card img{width:100%;max-width:320px;border-radius:8px;border:1px solid var(--line);margin:2px 0 4px}
 
 /* スライドの見た目：見本の絵つきの4枚（ラジオは絵の上の左上に重ねる） */
 .look-pick{grid-template-columns:repeat(4,minmax(0,1fr))}

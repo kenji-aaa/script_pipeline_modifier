@@ -70,7 +70,7 @@ BYE_GRACE = 90                # 窓を閉じた合図（/api/bye）のあと、�
 SERVER_MODE = "--server" in sys.argv       # みんなで使う（トンネル越し）。窓を開かず、閉じても止まらない
 TUNNEL = {"url": None, "proc": None}       # クイックトンネル（cloudflared）の共有用アドレス
 UPLOAD_EXTS = {".prproj", ".mp4", ".docx", ".txt", ".md", ".mp3", ".wav", ".m4a", ".srt", ".json", ".png", ".jpg", ".jpeg", ".webp"}
-MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "reviewImages", "imageLayout", "titleCredit",
+MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "screen", "reviewImages", "imageLayout", "titleCredit",
                    "videoModel", "videoResolution", "videoEnd"}    # メンバーが変えてよい設定（キー・場所は不可）
 ROLES = {"admin": "管理者（確認・承認）", "member": "メンバー"}
 # 頼みごとの中で、値がファイル・フォルダのパスになるキー（値は相対パスでも場所を確かめる。Handler._bad_paths）
@@ -1051,6 +1051,9 @@ def state():
         "imageTaste": st.get("image_taste", "theme"),
         "maxImages": int(st.get("max_images", SL.DEFAULT_MAX_IMAGES)),
         "telopSafe": bool(st.get("telop_safe", True)),
+        # 画面の形（A＝band／B＝overlay）。管理者の設定 screen が全員のはじめの形
+        "screen": st.get("screen") if st.get("screen") in FN.SCREENS else FN.DEFAULT_SCREEN,
+        "screens": {k: v["label"] for k, v in FN.SCREENS.items()},
         "imageLayout": st.get("image_layout", "theme"),
         "titleCredit": bool(st.get("title_credit", True)),
         "imageLayouts": {"theme": "テーマに合わせる", **render.IMAGE_LAYOUTS},
@@ -1069,7 +1072,7 @@ def state():
 
 
 SETTINGS_KEYS = (("theme", "theme"), ("imageTaste", "image_taste"), ("maxImages", "max_images"),
-                 ("telopSafe", "telop_safe"), ("reviewImages", "review_images"),
+                 ("telopSafe", "telop_safe"), ("screen", "screen"), ("reviewImages", "review_images"),
                  ("imageLayout", "image_layout"), ("titleCredit", "title_credit"),
                  ("videoModel", "video_model"), ("videoResolution", "video_resolution"),
                  ("videoEnd", "video_end"), ("bgmDir", "bgm_dir"), ("ttsKeyFile", "tts_key_file"),
@@ -1278,7 +1281,7 @@ def project(d):
             "path": str(sj.parent), "name": str(sj.parent.relative_to(d)),
             "html": str(sj.parent / "training_animated.html") if (sj.parent / "training_animated.html").exists() else None,
             "slidesJson": str(sj), "source": SL.source_script(sj, data), "version": data.get("version", 1),
-            "theme": data.get("theme"), "count": len(data.get("slides", [])), "telopSafe": data.get("telopSafe", False),
+            "theme": data.get("theme"), "count": len(data.get("slides", [])), "telopSafe": data.get("telopSafe", False), "screen": data.get("screen"),
             "imageLayout": data.get("imageLayout") or "theme",
             "mtime": sj.stat().st_mtime,
             "htmlMtime": (sj.parent / "training_animated.html").stat().st_mtime if (sj.parent / "training_animated.html").exists() else 0,
@@ -1741,7 +1744,9 @@ def run_slides(job, body):
         out_dir = Path(body["script"]).parent / name
     review = make_review(job) if body.get("review", st["reviewImages"]) and img_conn else None
     out = SL.generate(body["script"], conn, theme=theme, log=job.log, image_conn=img_conn, taste=taste,
-                      max_images=max_images, review=review, telop=bool(body.get("telop", st["telopSafe"])),
+                      max_images=max_images, review=review,
+                      telop=(body.get("screen") or st["screen"]) == "overlay",
+                      screen=body.get("screen") or st["screen"],
                       out_dir=out_dir, image_slides=image_slides, video_slides=video_slides,
                       diagram_slides=_ints(body.get("diagramSlides")),
                       layout=body.get("imageLayout", st["imageLayout"]),
@@ -1783,7 +1788,7 @@ def run_slides_partial(job, body):
     img_conn = llm.Connection(llm.current_connection_name("image"), role="image")
     review = make_review(job) if body.get("review", st["reviewImages"]) else None
     out = SL.generate(script, conn, theme=data.get("theme"), log=job.log, image_conn=img_conn, taste=taste,
-                      review=review, telop=data.get("telopSafe"), base=sj,
+                      review=review, telop=data.get("telopSafe"), base=sj, screen=data.get("screen"),
                       image_slides=[int(n) for n in body.get("imageSlides") or []],
                       video_slides=[int(n) for n in body.get("videoSlides") or []],
                       targets=[int(n) for n in body.get("targets") or []],
@@ -1807,7 +1812,7 @@ def run_regen_image(job, body):
 
 def run_rebuild(job, body):
     out = SL.rebuild_html(body["slidesJson"], theme=body.get("theme"), log=job.log,
-                          telop=body.get("telop"), layout=body.get("imageLayout"),
+                          telop=body.get("telop"), layout=body.get("imageLayout"), screen=body.get("screen"),
                           credit=slide_credit(body, state(), job.log) if "titleCredit" in body else None)
     return {"outDir": str(out), "html": str(Path(out) / "training_animated.html")}
 
@@ -1880,8 +1885,10 @@ def telop_info(d):
                       "entries": [[round(a, 3), round(b, 3), t, ov]
                                   for a, b, t, ov in FN.with_block_styles(srt, FN.read_srt(srt))]})
     vs = FN.video_style(fd)
-    return {"items": items, "style": vs or FN.telop_style(), "globalStyle": FN.telop_style(), "videoStyle": bool(vs),
-            "defaultStyle": FN.TELOP_STYLE_DEFAULT,
+    return {"items": items, "style": FN.effective_style(fd), "globalStyle": FN.telop_style(), "videoStyle": bool(vs),
+            "screen": FN.screen_of(fd),         # 画面の形（字幕の帯の位置。無ければ None）
+            # 「最初の見た目に戻す」の見た目：字幕の帯があるときは、帯の上で読みやすい見た目
+            "defaultStyle": FN.band_style(FN.screen_of(fd)) if FN.screen_of(fd) else FN.TELOP_STYLE_DEFAULT,
             "fonts": FN.available_fonts(), "noBold": sorted(FN.NO_BOLD_FONTS), "ratios": FN.bundled_ratios(),
             "weights": [[k, v[0], v[1], v[2]] for k, v in FN.TELOP_WEIGHTS.items()], "width": FN.WIDTH, "height": FN.HEIGHT}
 
@@ -1948,7 +1955,7 @@ def run_telop_burn(job, body):
         job.log("    テロップの見た目：この動画だけの見た目を使います")
     if any(e[3] for e in entries):
         job.log(f"    テロップの見た目：{sum(1 for e in entries if e[3])}行は、その行だけの見た目を使います")
-    out = FN.burn_telop(video, entries, srt.with_name(f"{name}_テロップ入り.mp4"), job.log, style=vs or FN.telop_style())
+    out = FN.burn_telop(video, entries, srt.with_name(f"{name}_テロップ入り.mp4"), job.log, style=FN.effective_style(srt.parent))
     job.log(f"✅ テロップ入り MP4：{out}")
     return {"files": [str(out)], "outDir": str(srt.parent), "burned": str(out)}
 

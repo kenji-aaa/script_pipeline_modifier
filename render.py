@@ -683,6 +683,16 @@ TELOP_CSS = """
 .page-no{bottom:206px}
 """
 
+# 画面の形（slides.json の screen。A＝band：スライド＋字幕の帯、B＝overlay：全画面に帯を重ねる）のとき：
+# ページ番号は右上（下は字幕の帯なので）。表紙の番号は飾りと組なので、そのまま
+SCREEN_CSS = """
+.page:not(.title-page) .page-no{top:64px;bottom:auto}
+"""
+# B は下の 208px に帯が重なるので、表紙のクレジットを帯の上に出す
+OVERLAY_CREDIT_CSS = """
+.slide-credit{bottom:236px}
+"""
+
 ARROW_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" '
              'stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>')
 
@@ -1208,7 +1218,9 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
         f'{CREDIT_CSS if data.get("credit") else ""}'
         f'{POP_CSS if style in ("pop", "soft") else ""}{LAYOUT_CSS if lays - {"side"} else ""}'
         f'{SOFT_CSS if style == "soft" else ""}{BOUNCE_CSS if bounce else ""}'
-        f'{TELOP_CSS if telop else ""}{VIDEO_CSS if has_video else ""}</style></head>'
+        f'{TELOP_CSS if telop else ""}{SCREEN_CSS if data.get("screen") in ("band", "overlay") else ""}'
+        f'{OVERLAY_CREDIT_CSS if data.get("screen") == "overlay" and data.get("credit") else ""}'
+        f'{VIDEO_CSS if has_video else ""}</style></head>'
         f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
         f'{VIDEO_JS if has_video else ""}</body></html>\n'
     )

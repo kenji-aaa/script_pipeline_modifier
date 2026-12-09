@@ -224,7 +224,7 @@ function fillSlideOptions() {
   opt($("selTaste"), Object.entries(ST.tastes), true);
   $("selTaste").value = ST.imageTaste;
   $("numMax").value = ST.maxImages;
-  $("chkTelop").checked = ST.telopSafe;
+  showScreen();
   $("chkReview").checked = ST.reviewImages;
   $("chkCredit").checked = ST.titleCredit !== false;
   opt($("selLayout"), Object.entries(ST.imageLayouts || { theme: "テーマに合わせる" }), true);
@@ -396,9 +396,26 @@ function layoutPic() {
 }
 $("selLayout").addEventListener("change", layoutPic);
 $("selTheme").addEventListener("change", layoutPic);
+// 動画の画面の形（A＝band・B＝overlay）。選んだら保存（次回も同じ形で始まる。仕上げもこの形で組み立てる）
+function showScreen() {
+  const v = ST.screen || "band";
+  document.querySelectorAll('input[name="screenMode"]').forEach((r) => {
+    r.checked = r.value === v;
+    r.closest(".mode-card").classList.toggle("on", r.checked);
+  });
+}
+document.querySelectorAll('input[name="screenMode"]').forEach((r) => {
+  r.addEventListener("change", async () => {
+    if (!r.checked) return;
+    ST = { ...ST, screen: r.value };
+    showScreen();
+    ST = { ...ST, ...await api("/api/settings", { screen: r.value }) };
+  });
+});
+const screenMode = () => (document.querySelector('input[name="screenMode"]:checked') || {}).value || ST.screen || "band";
 // スライドの設定は変えたらすぐ保存（次回も同じ設定で始まる）
 for (const [id, key, conv] of [["selTheme", "theme"], ["selTaste", "imageTaste"], ["numMax", "maxImages", Number], ["selLayout", "imageLayout"],
-                               ["chkTelop", "telopSafe", "checked"], ["chkReview", "reviewImages", "checked"],
+                               ["chkReview", "reviewImages", "checked"],
                                ["chkCredit", "titleCredit", "checked"]]) {
   $(id).addEventListener("change", async () => {
     const el = $(id);
@@ -1031,7 +1048,6 @@ function smSummary() {
   const eng = document.querySelector('input[name="ttsEngine"]:checked')?.value;
   set("smTts", eng === "voicevox" ? "VOICEVOX" : eng === "minimax" ? "MiniMax" : "");
   set("smSlides", [$("selLayout").value && $("selLayout").value !== "theme" && $("selLayout").selectedOptions[0]?.textContent,
-                   $("chkTelop").checked && "テロップ用に空ける",
                    $("chkReview").checked && "画像を確認", $("outName").value.trim() && "出力名あり"].filter(Boolean).join("・"));
 }
 function applySimple() {
@@ -1467,7 +1483,7 @@ function renderProject() {
            <button class="small" data-act="applyScript" data-path="${esc(d.path)}">台本の変更を反映</button>` : "";
     const thumb = d.html ? `<span class="sthumb" data-thumb="${esc(d.html)}" title="押すとスライドを見ます"><iframe src="${fileUrl(d.html, d.mtime || "")}" loading="lazy" tabindex="-1" title="表紙"></iframe></span>` : "";
     return `<div class="item slide-item ${d.path === CARRY.slideDir ? "cur" : ""}">${thumb}<span class="name">${esc(d.name)}</span>${chg}
-      <span class="meta">${d.count}枚${d.theme ? "・" + esc(themeLabel(d.theme)) : ""}${d.telopSafe ? "・テロップ空きあり" : ""}　${src}</span>${audio}${old}
+      <span class="meta">${d.count}枚${d.theme ? "・" + esc(themeLabel(d.theme)) : ""}${d.screen ? "・画面 " + (d.screen === "overlay" ? "B" : "A") : d.telopSafe ? "・テロップ空きあり" : ""}　${src}</span>${audio}${old}
       <span class="acts">
         <button class="text-btn" data-act="open" data-path="${esc(d.path)}">フォルダ</button>
         <span class="menu"><button class="ghost small menu-btn">作り直す ▾</button><span class="menu-list" role="menu">
@@ -2115,7 +2131,7 @@ document.addEventListener("click", async (e) => {
   }
   if (b.dataset.act === "preview") return previewSlides(path);
   if (b.dataset.act === "rebuild") {
-    return runJob({ kind: "rebuild", slidesJson: path, theme: b.dataset.theme || $("selTheme").value, telop: $("chkTelop").checked,
+    return runJob({ kind: "rebuild", slidesJson: path, theme: b.dataset.theme || $("selTheme").value, screen: screenMode(),
                     imageLayout: $("selLayout").value, titleCredit: $("chkCredit").checked,
                     timeline: matchTimeline(slideOf(path)) || CARRY.timeline || null },
                   "HTMLの作り直し");
@@ -3269,8 +3285,8 @@ async function imagesDialog(sd) {
 async function applyImages() {      // 差し替えた画像でスライドの HTML を作り直す（AI なし）
   if (!IMG_DIRTY) return null;
   const { sd } = IMG_DIRTY;
-  const job = await runJob({ kind: "rebuild", slidesJson: sd.slidesJson, theme: sd.theme || $("selTheme").value, telop: !!sd.telopSafe },
-                           "画像の差し替えを反映");
+  const job = await runJob({ kind: "rebuild", slidesJson: sd.slidesJson, theme: sd.theme || $("selTheme").value, telop: !!sd.telopSafe,
+                            screen: sd.screen || undefined }, "画像の差し替えを反映");
   if (job) IMG_DIRTY = null;         // 始まらなかったら覚えたまま（画像の差し替えの画面をもう一度閉じると、また反映を試す）
   else toast("差し替えた画像は保存してあります。作業が終わってから、スライドの「…」→「画像を差し替える」を開いて閉じると反映します。");
   return job;
@@ -3461,7 +3477,7 @@ $("btnSlides").onclick = async () => {
 };
 function slideOpts() {
   return { theme: $("selTheme").value, imageTaste: $("selTaste").value, maxImages: Number($("numMax").value),
-           telop: $("chkTelop").checked, review: $("chkReview").checked, outName: $("outName").value.trim(),
+           screen: screenMode(), review: $("chkReview").checked, outName: $("outName").value.trim(),
            imageLayout: $("selLayout").value, titleCredit: $("chkCredit").checked, timeline: CARRY.timeline || null };
 }
 

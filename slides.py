@@ -916,8 +916,11 @@ def telop_setting():
 
 def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=None,
              max_images=None, review=None, telop=None, out_dir=None, image_slides=None, video_slides=None,
-             base=None, targets=None, diagram_slides=None, layout=None, slide_layouts=None, credit=None):
+             base=None, targets=None, diagram_slides=None, layout=None, slide_layouts=None, credit=None,
+             screen=None):
     """完成台本からスライド一式を作る。出力フォルダのパスを返す。
+    screen：画面の形（"band"＝A スライド＋字幕の帯／"overlay"＝B 全画面に帯を重ねる。None なら記録しない）。
+    B は下に字幕の帯が重なるので、テロップ用に下を空けて作る。
     layout：画像の置き方（side／bleed／full。None・"theme" ならテーマに合わせる）。
     credit：表紙に入れるクレジット（VOICEVOX の声など。None なら入れない・作り直しでは今のまま）。
     slide_layouts：スライドごとの置き方 {"スライド番号": "full" など}（全体の置き方より優先）。
@@ -998,6 +1001,8 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
         diagram_slides = sorted({int(n) for n in diagram_slides})
         L(f"    図解: スライド{'・'.join(map(str, diagram_slides))}")
     telop = telop_setting() if telop is None else telop
+    if screen in ("band", "overlay"):
+        telop = screen == "overlay"
     L(f"    テロップ用に下を空ける：{'あり（本文の下端 Y=850px）' if telop else 'なし'}")
     if layout in render.IMAGE_LAYOUTS:
         L(f"    画像の置き方：{render.IMAGE_LAYOUTS[layout]}")
@@ -1063,6 +1068,8 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
         new, raw = request_slides(conn, system, prompt, L)
         if isinstance(new, dict):
             new["telopSafe"] = telop
+            if screen in ("band", "overlay"):
+                new["screen"] = screen
             if layout in render.IMAGE_LAYOUTS:
                 new["imageLayout"] = layout
             if credit:
@@ -1306,7 +1313,7 @@ def _write_log(out, lines):
         f.write(f"==== {stamp} ====\n" + "\n".join(lines) + "\n\n")
 
 
-def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, credit=None):
+def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, credit=None, screen=None):
     """slides.json を手で直したあと、AIを呼ばずにHTMLだけ作り直す（仕様書 7.1）。
     画像は images フォルダの既存ファイルをそのまま使う（作り直さない）。"""
     slides_json = Path(slides_json)
@@ -1333,6 +1340,12 @@ def rebuild_html(slides_json, theme=None, log=print, telop=None, layout=None, cr
         parsed.append(p)
     rep = Report()
     n_img = sum(1 for sl in data["slides"] if isinstance(sl.get("image"), dict))
+    # 画面の形：指定があれば記録を変える（B は下を空ける・A は空けない）
+    if screen in ("band", "overlay"):
+        if data.get("screen") != screen:
+            meta["screen"] = screen
+        data["screen"] = screen
+        telop = screen == "overlay"
     # テロップ用の空き：指定があればそれに、なければ slides.json の記録（無ければ設定）に従う
     if telop is None:
         telop = bool(data.get("telopSafe", telop_setting()))

@@ -326,11 +326,13 @@
     // 本物のテロップと間違えないよう、点線の枠と「見本」の札を付ける。再生中は出さない
     const sample = !now && TE.tab === "style" && video.paused;
     if (sample) now = TE.entries[TE.sel] || TE.entries.find((e) => e.a >= t) || TE.entries[0] || { t: "テロップの見本です" };
-    const s = styleOf(now), k = q("teStage").clientWidth / TE.data.width;
+    const sc = TE.data.screen;          // 画面の形（字幕の帯）：字幕は帯の真ん中・後ろの四角なし（焼き込みと同じ）
+    const s = sc ? { ...styleOf(now), box: false } : styleOf(now), k = q("teStage").clientWidth / TE.data.width;
     const w = (TE.data.weights || []).find((x) => x[0] === s.weight) || ["bold", true, 0];
     const bold = w[1] && !(TE.data.noBold || []).includes(s.font), fat = w[2];
     const lh = s.size * k, fs = lh / (TE.ratio[s.font] || 1.3);
-    cap.style.bottom = `${s.marginV * k}px`;
+    cap.style.bottom = sc ? `${(TE.data.height - sc.textY) * k}px` : `${s.marginV * k}px`;
+    cap.style.transform = sc ? "translateY(50%)" : "";
     cap.style.padding = `0 ${80 * k}px`;
     cap.style.fontFamily = `"${s.font}", sans-serif`;
     cap.style.fontSize = `${fs}px`;
@@ -955,6 +957,10 @@
     q("teOlDel").hidden = !!s.box || TE.olShown <= 1;
     const ol = el.querySelector('[data-st="outlineColor"]');
     if (ol) ol.closest("label").hidden = !!s.box;
+    if (TE.data.screen) {               // 字幕の帯があるときは、位置は帯の真ん中に決まり、後ろの四角は使わない
+      el.querySelectorAll('[data-st="marginV"], [data-st="box"]').forEach((x) => { x.closest("label").hidden = true; });
+      el.querySelectorAll("[data-boxonly]").forEach((x) => { x.hidden = true; });
+    }
     q("teStyleReset").textContent = blockMode() ? "この行の見た目を、ほかの行と同じに戻す" : "最初の見た目に戻す";
   }
   function afterStyle() {

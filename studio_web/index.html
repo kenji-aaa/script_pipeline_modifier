@@ -310,8 +310,17 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
             </div>
             <div class="pick-list" id="imgPick" hidden></div>
           </div>
+          <!-- 動画の画面の形（A・B）：作る前に選ぶことなので、かんたん表示でもしまわない。仕上げもこの形で組み立てる -->
+          <fieldset class="mode-pick screen-pick" id="screenPick">
+            <legend>動画の画面の形を選ぶ</legend>
+            <label class="mode-card"><input type="radio" name="screenMode" value="band">
+              <img src="/static/img/screen_band.jpg" alt="スライドが上に小さめにあり、下に字幕の帯がある画面">
+              <b>A　スライド＋字幕の帯</b><span>スライドを少し小さくして上に置き、下の帯に字幕を出します</span></label>
+            <label class="mode-card"><input type="radio" name="screenMode" value="overlay">
+              <img src="/static/img/screen_overlay.jpg" alt="スライドが画面いっぱいで、下に字幕の帯が重なっている画面">
+              <b>B　スライドを全画面</b><span>スライドを画面いっぱいに出し、下に字幕の帯を重ねます（スライドは下を空けて作ります）</span></label>
+          </fieldset>
           <div class="row checks" data-sm="smSlides">
-            <label class="chk"><input type="checkbox" id="chkTelop"> テロップ用に下を空ける</label>
             <label class="chk"><input type="checkbox" id="chkReview"> 生成後に画像を確認する</label>
             <label class="chk" title="VOICEVOX の声を使ったとき、表紙（タイトルのスライド）の下の真ん中（テロップと同じ位置）に「VOICEVOX:○○」と入れます（VOICEVOX は動画のどこかにクレジットを入れる決まりです）"><input type="checkbox" id="chkCredit"> 表紙に VOICEVOX のクレジットを入れる</label>
           </div>

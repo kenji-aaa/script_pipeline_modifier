@@ -550,8 +550,139 @@ def save_video_style(finish_dir, style):
 
 
 def effective_style(finish_dir=None):
-    """この動画で使う見た目：この動画だけの見た目があればそれ、無ければ全体の設定。"""
-    return (video_style(finish_dir) if finish_dir else None) or telop_style()
+    """この動画で使う見た目：この動画だけの見た目があればそれ、無ければ全体の設定。
+    字幕の帯がある画面の形（A・B）で、この動画だけの見た目が無いときは、帯の上で読みやすい見た目（濃い字・縁なし）。"""
+    vs = video_style(finish_dir) if finish_dir else None
+    if vs:
+        return vs
+    sc = screen_of(finish_dir) if finish_dir else None
+    return band_style(sc) if sc else telop_style()
+
+
+# ---- 画面の形（12/9） -------------------------------------------------------------
+# band：A　スライドを縮めて上に置き、下に字幕の帯（背景・帯の色はテーマから）
+# overlay：B　スライドは全画面（下を空けて作る）、下に字幕の帯を重ねる
+# どちらも字幕は帯の真ん中に出す。形は slides.json の "screen" に持ち、書き出した動画の形は
+# 完成フォルダの SCREEN_FILE に残す（字幕調整の画面での焼き込みも、同じ位置・見た目にするため）
+SCREENS = {
+    "band": {"label": "スライド＋字幕の帯", "slide": (224, 24, 1472, 828), "frame": 4,
+             "band": (876, 184), "line": 6, "opacity": 1.0},
+    "overlay": {"label": "スライドを全画面・字幕の帯を重ねる", "band": (872, 208), "line": 6, "opacity": 0.95},
+}
+DEFAULT_SCREEN = "band"
+SCREEN_FILE = ".画面の形.json"
+
+
+def _mix(hexcolor, other, k):
+    """2つの色を混ぜる（k：other の割合 0〜1）。"""
+    a = [int(hexcolor[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(other[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * k):02X}" for x, y in zip(a, b))
+
+
+def screen_layout(screen, theme=None):
+    """画面の形の寸法と色（None：帯なし＝前の作り）。theme：テーマの名前（色をテーマから決める）"""
+    if screen not in SCREENS:
+        return None
+    sys.path.insert(0, str(BASE))
+    try:
+        import render
+        c = render.load_theme(theme or render.DEFAULT_THEME)["colors"]
+    except Exception:
+        c = {}
+    base = _hex(c.get("accent2"), "#2747A6")
+    lay = {"screen": screen, **SCREENS[screen],
+           "bg": _mix(base, "#FFFFFF", 0.93), "frameColor": _mix(base, "#FFFFFF", 0.78),
+           "bandColor": _mix(base, "#FFFFFF", 0.84), "lineColor": _mix(base, "#FFFFFF", 0.5),
+           "ink": _hex(c.get("ink"), "#1F2430")}
+    y, h = lay["band"]
+    lay["textY"] = y + h // 2
+    return lay
+
+
+def screen_of(finish_dir):
+    """書き出した動画の画面の形（完成フォルダの SCREEN_FILE。無ければ None＝帯なし）"""
+    try:
+        d = json.loads((Path(finish_dir) / SCREEN_FILE).read_text(encoding="utf-8"))
+        return d if d.get("screen") in SCREENS else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def save_screen(finish_dir, lay):
+    f = Path(finish_dir) / SCREEN_FILE
+    if not lay:
+        f.unlink(missing_ok=True)
+        return
+    f.parent.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(f, json.dumps(lay, ensure_ascii=False, indent=1))
+
+
+def band_style(lay):
+    """帯の上の字幕のはじめの見た目：全体の設定の字・大きさ・太さのまま、色は濃い字にして縁・影・後ろの四角をなくす。"""
+    s = dict(telop_style())
+    s.update({"size": max(s["size"], 56), "color": lay.get("ink", "#1F2430"), "outline": 0, "outline2": 0, "outline3": 0,
+              "shadow": False, "box": False})
+    return clean_style(s)
+
+
+def screen_media(lay, duration, fps, material_dir, name, log=print):
+    """Premiere 用：画面の形の素材の動画。A は背景（背景の色・スライドの枠・字幕の帯）を V1 に、
+    B は字幕の帯だけ（まわりは透明。QuickTime Animation の .mov）を上のトラックに置く。動画の長さと同じ長さ。"""
+    y, h = lay["band"]
+    line = (f",drawbox=x=0:y={y}:w={WIDTH}:h={lay['line']}:color={lay['lineColor']}:t=fill" if lay.get("line") else "")
+    band = f"drawbox=x=0:y={y}:w={WIDTH}:h={h}:color={lay['bandColor']}@{lay['opacity']:g}:t=fill{line}"
+    d = Path(material_dir) / "画面の形"
+    d.mkdir(parents=True, exist_ok=True)
+    if "slide" in lay:
+        x, sy, w, sh = lay["slide"]
+        fr = lay.get("frame") or 0
+        frame = (f"drawbox=x={x - fr}:y={sy - fr}:w={w + 2 * fr}:h={sh + 2 * fr}:color={lay['frameColor']}:t={fr},"
+                 if fr else "")
+        dst = d / f"{name}_画面A_背景.mp4"
+        src = f"color=c={lay['bg']}:s={WIDTH}x{HEIGHT}:r={fps}:d={duration:.3f},{frame}{band},format=yuv420p"
+        codec = ["-c:v", "libx264", "-preset", "fast", "-crf", "18", "-tune", "stillimage"]
+    else:
+        dst = d / f"{name}_画面B_字幕の帯.mov"
+        src = f"color=c=black@0:s={WIDTH}x{HEIGHT}:r={fps}:d={duration:.3f},format=rgba,{band}"
+        codec = ["-c:v", "qtrle", "-pix_fmt", "argb", "-g", "100000"]     # 変わらない絵なので、キーフレームは最初だけ（軽くなる）
+    _run([_tool("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", src, *codec, str(dst)],
+         "画面の形の素材づくり")
+    log(f"    Premiere 用の画面の形の素材：動画素材\\画面の形\\{dst.name}")
+    return str(dst)
+
+
+def screen_motion(lay):
+    """Premiere 用：A のとき、入れ子の素材（スライドなど）を縮めて上に置く Basic Motion（拡大率・位置）。B は無し。"""
+    if not lay or "slide" not in lay:
+        return ""
+    x, sy, w, sh = lay["slide"]
+    scale = w / WIDTH * 100
+    # 位置は画面の真ん中からのずれを、画面の幅・高さに対する割合で書く（Final Cut Pro 7 XML の Center）
+    horiz = (x + w / 2 - WIDTH / 2) / WIDTH
+    vert = (sy + sh / 2 - HEIGHT / 2) / HEIGHT
+    return ("<filter><effect><name>Basic Motion</name><effectid>basic</effectid><effectcategory>motion</effectcategory>"
+            "<effecttype>motion</effecttype><mediatype>video</mediatype>"
+            "<parameter><parameterid>scale</parameterid><name>Scale</name><valuemin>0</valuemin><valuemax>1000</valuemax>"
+            f"<value>{scale:.4f}</value></parameter>"
+            "<parameter><parameterid>center</parameterid><name>Center</name>"
+            f"<value><horiz>{horiz:.5f}</horiz><vert>{vert:.5f}</vert></value></parameter>"
+            "</effect></filter>")
+
+
+def screen_filter(lay):
+    """ffmpeg のフィルタ：1920×1080 の映像を、画面の形にする。"""
+    y, h = lay["band"]
+    line = (f",drawbox=x=0:y={y}:w={WIDTH}:h={lay['line']}:color={lay['lineColor']}:t=fill"
+            if lay.get("line") else "")
+    band = f"drawbox=x=0:y={y}:w={WIDTH}:h={h}:color={lay['bandColor']}@{lay['opacity']:g}:t=fill{line}"
+    if "slide" not in lay:
+        return band
+    x, sy, w, sh = lay["slide"]
+    fr = lay.get("frame") or 0
+    frame = (f"drawbox=x={x - fr}:y={sy - fr}:w={w + 2 * fr}:h={sh + 2 * fr}:color={lay['frameColor']}:t={fr},"
+             if fr else "")
+    return (f"scale={w}:{sh},pad={WIDTH}:{HEIGHT}:{x}:{sy}:color={lay['bg']},{frame}{band}")
 
 
 # テロップ1行ごとの見た目（字幕調整の画面で「選んだテロップだけ」変えたもの）。SRT の横に置く。
@@ -1299,6 +1430,8 @@ def write_premiere_xml(plan, path, name):
         groups["映像"].append(c["src"])
     for o in plan.get("overlays", []):
         groups["映像"].append(o["src"])
+    if plan.get("screenMedia"):
+        groups["映像"].append(plan["screenMedia"])
     groups["ナレーション"].append(plan.get("narrationXml") or plan["narration"])
     for b in plan.get("bgm_xml", []):
         groups["BGM"].append(b["src"])
@@ -1352,6 +1485,16 @@ def write_premiere_xml(plan, path, name):
                 f"<duration>{D}</duration>{rate}<start>0</start><end>{D}</end><in>0</in><out>{D}</out>"
                 f"{seq}{extra}</clipitem>")
     ref = f'<sequence id="{src_id}"/>'
+    # 画面の形：A は V1 に背景（枠・字幕の帯）、V2 に縮めた素材。B は V1 に素材、V2 に字幕の帯
+    lay, sm = plan.get("screen"), plan.get("screenMedia")
+    if lay and sm and "slide" in lay:
+        video_tracks = (f"<track>{clip('scr', sm, 0.0, plan['duration'], 0.0)}</track>"
+                        f"<track>{nest('nest-v', inner, screen_motion(lay))}</track>")
+    elif lay and sm:
+        video_tracks = (f"<track>{nest('nest-v', inner)}</track>"
+                        f"<track>{clip('scr', sm, 0.0, plan['duration'], 0.0)}</track>")
+    else:
+        video_tracks = f"<track>{nest('nest-v', inner)}</track>"
     ch = lambda n: f"<sourcetrack><mediatype>audio</mediatype><trackindex>{n}</trackindex></sourcetrack>"
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="5">\n'
@@ -1359,7 +1502,7 @@ def write_premiere_xml(plan, path, name):
         f'<sequence id="sequence-{tag}"><name>{_esc(name)}</name><duration>{D}</duration>{rate}'
         f"{timecode}<in>-1</in><out>-1</out>"
         f"<media><video><format>{picture(WIDTH, HEIGHT, with_codec=True)}</format>"
-        f"<track>{nest('nest-v', inner)}</track></video>"
+        f"{video_tracks}</video>"
         f"<audio>{audio_format}"
         f"<track>{nest('nest-a1', ref, ch(1))}</track>"      # 入れ子の素材の音声は1トラック（左右に分けて2つ並べると同じ音が2本に見える）
         f"{'<track>' + ''.join(a3) + '</track>' if a3 else ''}"
@@ -1437,14 +1580,21 @@ def _ass_layers(s, suf=""):
     return styles, events
 
 
-def write_ass(entries, path, style=None):
+def write_ass(entries, path, style=None, screen=None):
     """焼き込み用の字幕（画面のピクセルで大きさを決めるため ASS にする）。見た目は telop_style。
-    entries の4つ目に、そのテロップだけの見た目（変えたところだけ）があれば、それを重ねて使う。"""
+    entries の4つ目に、そのテロップだけの見た目（変えたところだけ）があれば、それを重ねて使う。
+    screen：画面の形（screen_layout）。帯があれば、字幕は帯の真ん中に出し、後ろの四角は付けない。"""
     s = clean_style(style) if style is not None else telop_style()
+    pos = ""
+    if screen and screen.get("textY"):
+        s["box"] = False
+        pos = "{\\an5\\pos(%d,%d)}" % (WIDTH // 2, screen["textY"])
     kinds = {}                         # 見た目ごとに Style をまとめる（同じ見た目のテロップは同じ Style）
 
     def kind(ov):
         eff = clean_style({**s, **ov}) if ov else s
+        if pos:
+            eff["box"] = False
         key = json.dumps(eff, sort_keys=True)
         if key not in kinds:
             kinds[key] = _ass_layers(eff, "" if not kinds else f"_{len(kinds)}")
@@ -1454,7 +1604,7 @@ def write_ass(entries, path, style=None):
     for e in entries:
         a, z, t = e[0], e[1], e[2]
         _, events = kind(e[3] if len(e) > 3 else None)
-        ev += events(_ass_time(a), _ass_time(z), t.replace(chr(10), chr(92) + "N"))
+        ev += events(_ass_time(a), _ass_time(z), pos + t.replace(chr(10), chr(92) + "N"))
     head = (
         "[Script Info]\nScriptType: v4.00+\n"
         f"PlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
@@ -1487,7 +1637,7 @@ def burn_telop(src, entries, out, log=print, style=None):
     dur = probe(src)["duration"] or 0
     tmp_out = out.with_name("." + out.stem + ".書き出し中.mp4")     # 「.」始まり：完成フォルダの一覧に出さない
     with tempfile.TemporaryDirectory() as tmp:
-        write_ass(entries, Path(tmp) / "telop.ass", style)
+        write_ass(entries, Path(tmp) / "telop.ass", style, screen_of(src.parent))
         for hw in (True, False):
             used_hw = bool(hw and hw_encoder())
             cmd = [_tool("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
@@ -1638,6 +1788,10 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
     if dips:                                                # 暗転は動画スライドを重ねた後に（重ねた動画も一緒に暗くする）
         graph.append(f"{vout}{dip_v}[vd]")
         vout = "[vd]"
+    lay = plan.get("screen")
+    if lay:                                                 # 画面の形：スライドを縮める・字幕の帯（暗転の後に。帯は暗くしない）
+        graph.append(f"{vout}{screen_filter(lay)}[vs]")
+        vout = "[vs]"
     out = Path(out).resolve()
     tmp_mp4 = out.with_name("." + out.stem + ".書き出し中.mp4")     # 「.」始まり：完成フォルダの一覧に出さない
     voice_stem, bgm_stem_path = stem_paths(out)
@@ -1645,7 +1799,7 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
     tmp_bgm = bgm_stem_path.with_name(bgm_stem_path.stem + ".書き出し中.m4a")
     with tempfile.TemporaryDirectory() as tmp:
         if telop_entries:
-            write_ass(telop_entries, Path(tmp) / "telop.ass")
+            write_ass(telop_entries, Path(tmp) / "telop.ass", effective_style(out.parent), lay)
             graph.append(f"{vout}{ass_filter(tmp)}[vt]")      # パスの書き方の問題を避けるため、作業フォルダで実行する
             vout = "[vt]"
         for hw in (True, False):
@@ -1801,6 +1955,15 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
         title_card(title, credits or [], out_dir.parent / "動画素材" / "タイトル" / f"{name}_タイトル.mp4", plan["fps"],
                    out_dir / f"{name}_サムネイル.png", font=effective_style(out_dir)["font"])
         log(f"    サムネイルの画像：{name}_サムネイル.png（題：{title}）")
+    plan["screen"] = None
+    if slides_json and Path(slides_json).exists():
+        try:
+            sdata = json.loads(Path(slides_json).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            sdata = {}
+        plan["screen"] = screen_layout(sdata.get("screen"), sdata.get("theme"))
+        if plan["screen"]:
+            log(f"    画面の形：{plan['screen']['label']}")
     order = " → ".join(f"対話(スライド{c['slide']})" if c["kind"] == "dialogue" else
                        "タイトル" if c["kind"] == "title" else f"part{c['part']}" for c in plan["clips"])
     log(f"[仕上げ] 並び：{order}／全体 {plan['duration']:.1f}秒")
@@ -1895,6 +2058,9 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
                 shutil.copy2(src, dst)
                 log(f"    ナレーションをタイトル付きの名前で置きました：動画素材\\{dst.name}")
             plan["narrationXml"] = str(dst)
+        if plan.get("screen"):
+            plan["screenMedia"] = screen_media(plan["screen"], plan["duration"], plan["fps"],
+                                               out_dir.parent / "動画素材", name, log)
         xml = write_premiere_xml(plan, out_dir / f"{name}_Premiere.xml", name)
         made.append(str(xml))
         log(f"✅ Premiere 用：{xml}")
@@ -1902,6 +2068,8 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
             made += premiere_project_files(out_dir.parent, name, log)
     if burn and not entries:
         raise FinishError("テロップを焼き込むには、テロップ（SRT）が必要です。")
+    if mp4 or burn:
+        save_screen(out_dir, plan["screen"])        # 字幕調整の画面での焼き込みも、同じ形にする
     if mp4 or burn:     # テロップ入りも、テロップなしの MP4 に焼き込んで作る（字幕調整の画面はこの MP4 で確認する）
         log("    1本の MP4 に書き出し …" if mp4 else "    テロップなしの MP4 に書き出し …（字幕調整の画面でも使います）")
         clean = assemble_mp4(plan, out_dir / f"{name}.mp4", None, log)
