@@ -1067,7 +1067,28 @@ ARROW_RIGHT = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
                'stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>')
 
 
+def picture_slide(sl, base_dir=None, credit=None):
+    """用意した絵のスライド（slides.from_pictures）：絵を画面いっぱいに出すだけ（文字・動きなし）。"""
+    import images
+    f = Path(base_dir) / sl["picture"] if base_dir else None
+    img = (f'<img class="picture" src="{images.data_uri(f)}" alt="">' if f and f.exists()
+           else '<div class="picture missing">絵が見つかりません</div>')
+    cr = f'<p class="slide-credit">{esc(credit)}</p>' if sl.get("type") == "title" and credit else ""
+    return (f'<section class="page picture-page" data-document-role="page" data-label="スライド{sl["n"]}">'
+            f'{img}{cr}</section>')
+
+
+PICTURE_CSS = """
+/* 用意した絵のスライド：絵を画面いっぱいに（縦横の比が違えば、余白はテーマの背景の色） */
+.page.picture-page{padding:0}
+.picture-page .picture{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
+.picture-page .picture.missing{display:flex;align-items:center;justify-content:center;font-size:48px;color:#b00}
+"""
+
+
 def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side="right", layout=None, credit=None):
+    if sl.get("picture"):
+        return picture_slide(sl, base_dir, credit)
     t = sl["type"]
     plan = plan_slide(sl)
     delays = assign_delays(plan)
@@ -1226,7 +1247,8 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
         f'{SOFT_CSS if style == "soft" else ""}{BOUNCE_CSS if bounce else ""}'
         f'{TELOP_CSS if telop else ""}{SCREEN_CSS if data.get("screen") in ("band", "overlay") else ""}'
         f'{OVERLAY_CREDIT_CSS if data.get("screen") == "overlay" and data.get("credit") else ""}'
-        f'{VIDEO_CSS if has_video else ""}{STILL_CSS if data.get("still") else ""}</style></head>'
+        f'{VIDEO_CSS if has_video else ""}{STILL_CSS if data.get("still") else ""}'
+        f'{PICTURE_CSS if data.get("pictures") else ""}</style></head>'
         f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
         f'{VIDEO_JS if has_video else ""}</body></html>\n'
     )

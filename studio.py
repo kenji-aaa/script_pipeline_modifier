@@ -75,7 +75,7 @@ MEMBER_SETTINGS = {"theme", "imageTaste", "maxImages", "telopSafe", "screen", "k
 ROLES = {"admin": "管理者（確認・承認）", "member": "メンバー"}
 # 頼みごとの中で、値がファイル・フォルダのパスになるキー（値は相対パスでも場所を確かめる。Handler._bad_paths）
 PATH_KEYS = {"dir", "path", "input", "inputs", "script", "slidesJson", "timeline", "telop", "srt", "slidesVideo",
-             "dialogues", "mmxp", "course", "src", "premiereProject", "audio", "timing", "outDir"}
+             "dialogues", "mmxp", "course", "src", "premiereProject", "audio", "timing", "outDir", "pictures"}
 _BAD_NAME = re.compile(r"[\\/:]|\.\.")      # 名前（音声の名前など）にフォルダの区切り・.. を入れさせない
 _ABS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\|/)")     # 絶対パスに見える文字（キーが何でも確かめる）
 OWNER_NAME = "管理者"                         # サーバーの PC で開いた画面（起動時のトークン）の名前
@@ -517,7 +517,7 @@ def stage_action(d, body, me, role):
 PARTS = {"script": "台本", "tts": "音声", "slides": "スライド", "h2v": "スライドの動画", "skit": "対話の動画",
          "finish": "仕上げ", "edit": "編集"}
 PART_OF_JOB = {"script": "script", "reviseScript": "script", "all": "slides", "slides": "slides", "rebuild": "slides",
-               "addVideos": "slides", "slidesPartial": "slides", "regenImage": "slides", "tts": "tts", "ttsExport": "tts",
+               "addVideos": "slides", "slidesPartial": "slides", "regenImage": "slides", "slidesPictures": "slides", "tts": "tts", "ttsExport": "tts",
                "readCheck": "tts", "telop": "finish", "finish": "finish", "telopBurn": "finish", "mergeScript": "script"}
 
 
@@ -1286,6 +1286,7 @@ def project(d):
             "html": str(sj.parent / "training_animated.html") if (sj.parent / "training_animated.html").exists() else None,
             "slidesJson": str(sj), "source": SL.source_script(sj, data), "version": data.get("version", 1),
             "theme": data.get("theme"), "count": len(data.get("slides", [])), "telopSafe": data.get("telopSafe", False), "screen": data.get("screen"), "still": bool(data.get("still")),
+            "pictures": bool(data.get("pictures")),
             "imageLayout": data.get("imageLayout") or "theme",
             "mtime": sj.stat().st_mtime,
             "htmlMtime": (sj.parent / "training_animated.html").stat().st_mtime if (sj.parent / "training_animated.html").exists() else 0,
@@ -1351,7 +1352,8 @@ def project(d):
             "hasPrproj": bool(latest_prproj(d)),
             "deliverDir": str(d / DELIVER_DIR), "deliverSets": deliver_sets(d),
             "dir": str(d), "name": d.name, "transcripts": transcripts, "scripts": scripts,
-            "scriptSummaries": summaries, "slideDirs": slide_dirs, "tts": tts, "checks": checks, "videos": videos,
+            "scriptSummaries": summaries, "slideDirs": slide_dirs,
+            "pictureSources": picture_sources_safe(d), "tts": tts, "checks": checks, "videos": videos,
             "audioState": {s: audio_state_safe(d, s) for s in scripts}}
 
 
@@ -1443,14 +1445,14 @@ def active_jobs(project=None):
 JOB_TITLES = {"script": "台本を作る", "all": "台本からスライドまで", "slides": "スライドを作る",
               "rebuild": "HTMLの作り直し", "tasteTest": "画像テイストの試し生成", "telop": "テロップを作る",
               "finish": "仕上げの書き出し", "addVideos": "動画を足す", "reviseScript": "台本を AI で直す",
-              "tts": "音声を作る", "ttsExport": "動画用に書き出す", "slidesPartial": "画像を変えて作り直す",
+              "tts": "音声を作る", "ttsExport": "動画用に書き出す", "slidesPartial": "画像を変えて作り直す", "slidesPictures": "用意した絵でスライドを作る",
               "mergeScript": "まとめて1本の台本にする", "readCheck": "音声の読みのチェック",
               "telopBurn": "テロップの焼き込み", "regenImage": "画像を作り直す"}
 
 
 # 作業が書き直すファイルと、同じファイルを画面から保存する操作（作業中に保存すると、どちらかの直しが消える）。
 # 作業中は、同じファイルを書く保存だけを断る（ほかの保存は、作業中でもできる）
-SLIDES_WRITERS = {"all", "slides", "rebuild", "addVideos", "slidesPartial", "regenImage"}   # slides.json ← 画像の差し替え
+SLIDES_WRITERS = {"all", "slides", "rebuild", "addVideos", "slidesPartial", "regenImage", "slidesPictures"}   # slides.json ← 画像の差し替え
 SCRIPT_WRITERS = {"script", "all", "mergeScript"}                                         # 完成台本 ← 台本の保存・対話を外す
 FINISH_SRT_WRITERS = {"finish"}                                                            # 完成フォルダのテロップ ← 字幕調整の保存
 
@@ -1760,6 +1762,26 @@ def run_slides(job, body):
                       layout=body.get("imageLayout", st["imageLayout"]),
                       slide_layouts=body.get("slideLayouts"), credit=slide_credit(body, st, job.log) or None,
                       still=bool(body.get("still", st["slideStill"])))
+    return {"outDir": str(out), "html": str(out / "training_animated.html")}
+
+
+def picture_sources_safe(d):
+    try:
+        return SL.picture_sources(d)
+    except Exception:
+        return []
+
+
+def run_slides_pictures(job, body):
+    """用意した絵（画像のフォルダ／絵だけのパワポ）と完成台本でスライドを作る（AI なし・費用なし）。"""
+    st = state()
+    out_dir = None
+    if body.get("outName"):
+        name = re.sub(r'[\\/:*?"<>|]', "_", body["outName"].strip())
+        out_dir = Path(body["script"]).parent / name
+    out = SL.from_pictures(body["script"], body["pictures"], log=job.log, out_dir=out_dir,
+                           theme=body.get("theme") or st["theme"], screen=body.get("screen") or st["screen"],
+                           credit=slide_credit(body, st, job.log) or None)
     return {"outDir": str(out), "html": str(out / "training_animated.html")}
 
 
@@ -2748,7 +2770,7 @@ class Handler(BaseHTTPRequestHandler):
             if any(not in_root(x) for x in body.get("inputs") or []) or ("course" in body and not in_root(body["course"])):
                 return self._send(403, {"error": "このファイルは扱えません"})
             runners = {"script": run_script, "slides": run_slides, "all": run_all,
-                       "rebuild": run_rebuild, "tasteTest": run_taste_test,
+                       "rebuild": run_rebuild, "tasteTest": run_taste_test, "slidesPictures": run_slides_pictures,
                        "telop": run_telop, "telopBurn": run_telop_burn, "finish": run_finish, "addVideos": run_add_videos,
                        "reviseScript": run_revise_script,
                        "tts": run_tts, "ttsExport": run_tts_export, "slidesPartial": run_slides_partial,

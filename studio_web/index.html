@@ -263,6 +263,16 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
 
       <!-- 3 スライド作成 -->
       <div class="pane" data-pane="2" hidden>
+        <!-- 用意した絵（画像のフォルダ／絵だけのパワポ）と完成台本でスライドを作る。AI は使わない -->
+        <article class="card pic-card" id="picCard">
+          <h4>用意した絵でスライドを作る <small class="note">AI は使いません・費用なし</small></h4>
+          <p class="note">AI で作った絵などを、そのままスライドにします。台本の「スライド1・2・3…」に、絵を名前の番号順に1枚ずつ合わせます。
+            絵は、この動画のフォルダに<b>画像（png・jpg）を入れたフォルダ</b>か、<b>絵だけのパワポ</b>を置いてください。</p>
+          <div class="row"><label>完成台本</label><span id="picScript" class="note"></span></div>
+          <div class="row"><label>使う絵</label><select id="selPictures"></select></div>
+          <p class="note" id="picCount" aria-live="polite"></p>
+          <div class="row"><button id="btnPictures">用意した絵でスライドを作る</button></div>
+        </article>
         <h4 class="list-head redo-head">設定を変えてスライドを作り直す</h4>
         <article class="card make-card">
           <div class="row"><label>完成台本</label><select id="selScript"></select></div>

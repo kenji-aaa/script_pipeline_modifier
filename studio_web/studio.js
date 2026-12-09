@@ -1303,7 +1303,7 @@ function nextAction() {
   if (au && (au.changed.length || au.missing.length)) return { text: au.changed.length
       ? `台本か読み（辞書）が変わったので、スライド${au.changed.join("・")}の音声を作り直してください。`
       : `スライド${au.missing.join("・")}の音声がまだありません。`, label: "音声へ", tab: "v" };
-  if (!p.slideDirs.some((d) => d.html)) return { text: "完成台本からスライドを作ります。", label: "スライドへ", tab: "2" };
+  if (!p.slideDirs.some((d) => d.html)) return { text: (p.pictureSources || []).length ? "用意した絵と完成台本でスライドを作ります。" : "完成台本からスライドを作ります。", label: "スライドへ", tab: "2" };
   const ch = sd && sd.scriptChanges;
   if (ch && ((ch.changed || []).length || ch.structural)) return { text: "台本が変わりました。スライドに反映してください。", label: "スライドへ", tab: "2" };
   const v = slidesVideoOf(sd);
@@ -1354,6 +1354,7 @@ function hereAction(n) {
   if (TAB === "2") {
     const ap = document.querySelector('#slideList [data-act="applyScript"]');
     return ap ? { ...n, label: "台本の変更を反映", act: () => ap.click(), here: true }
+              : !$("btnPictures").disabled ? { ...n, label: "用意した絵でスライドを作る", act: press("btnPictures"), here: true }
               : { ...n, label: "スライドを作る", act: press("btnSlides"), here: true };
   }
   if (TAB === "5" && $("btnTelop") && !$("btnTelop").hidden) return { ...n, label: $("btnTelop").textContent || "テロップを作る", act: press("btnTelop"), here: true };
@@ -1479,18 +1480,18 @@ function renderProject() {
     const chg = ch.error
       ? `<span class="issue">台本と比べられませんでした：${esc(ch.error)}</span>`
       : ch.structural
-      ? `<span class="issue">台本のスライドの枚数・種類が変わりました。「スライドを作る」で作り直してください</span>`
+      ? `<span class="issue">台本のスライドの枚数・種類が変わりました。${d.pictures ? "絵の数をそろえて「用意した絵でスライドを作る」" : "「スライドを作る」"}で作り直してください</span>`
       : ch.changed && ch.changed.length
         ? `<span class="issue">台本が変わったスライド：${ch.changed.join("・")}</span>
            <button class="small" data-act="applyScript" data-path="${esc(d.path)}">台本の変更を反映</button>` : "";
     const thumb = d.html ? `<span class="sthumb" data-thumb="${esc(d.html)}" title="押すとスライドを見ます"><iframe src="${fileUrl(d.html, d.mtime || "")}" loading="lazy" tabindex="-1" title="表紙"></iframe></span>` : "";
     return `<div class="item slide-item ${d.path === CARRY.slideDir ? "cur" : ""}">${thumb}<span class="name">${esc(d.name)}</span>${chg}
-      <span class="meta">${d.count}枚${d.theme ? "・" + esc(themeLabel(d.theme)) : ""}${d.screen ? "・画面 " + (d.screen === "overlay" ? "B" : "A") : d.telopSafe ? "・テロップ空きあり" : ""}${d.still ? "・動きなし" : ""}　${src}</span>${audio}${old}
+      <span class="meta">${d.count}枚${d.theme ? "・" + esc(themeLabel(d.theme)) : ""}${d.screen ? "・画面 " + (d.screen === "overlay" ? "B" : "A") : d.telopSafe ? "・テロップ空きあり" : ""}${d.pictures ? "・用意した絵" : d.still ? "・動きなし" : ""}　${src}</span>${audio}${old}
       <span class="acts">
         <button class="text-btn" data-act="open" data-path="${esc(d.path)}">フォルダ</button>
         <span class="menu"><button class="ghost small menu-btn">作り直す ▾</button><span class="menu-list" role="menu">
-          ${d.slidesMedia && d.slidesMedia.length && d.version >= 2 ? `<button class="menu-item" data-act="partial" data-path="${esc(d.path)}">画像を変えて作り直す</button>` : ""}
-          ${d.version >= 2 ? `<button class="menu-item" data-act="images" data-path="${esc(d.path)}">画像を差し替える…</button>` : ""}
+          ${d.slidesMedia && d.slidesMedia.length && d.version >= 2 && !d.pictures ? `<button class="menu-item" data-act="partial" data-path="${esc(d.path)}">画像を変えて作り直す</button>` : ""}
+          ${d.version >= 2 && !d.pictures ? `<button class="menu-item" data-act="images" data-path="${esc(d.path)}">画像を差し替える…</button>` : ""}
           <button class="menu-item" data-act="rebuild" data-path="${esc(d.slidesJson)}" data-theme="${esc(d.theme || "")}">HTML だけ作り直す（AI なし）</button>
           <button class="menu-item" data-act="retheme" data-path="${esc(d.slidesJson)}" data-theme="${esc(d.theme || "")}">テーマを変えて作り直す（AI なし）…</button>
         </span></span>
@@ -1512,8 +1513,44 @@ function renderProject() {
   const scriptOld = chNow && (chNow.structural || (chNow.changed || []).length);
   mark("m2", scriptOld ? "warn" : p.slideDirs.length ? "ok" : "", scriptOld ? "台本が変わった" : p.slideDirs.length ? "✓" : "");
   renderImagePick();
+  renderPictures();
   renderToolNotes();
 }
+// 用意した絵でスライドを作る：動画のフォルダにある画像のフォルダ・絵だけのパワポを選ぶ。枚数が台本と合うかを先に見せる
+function renderPictures() {
+  const p = PROJ, srcs = (p && p.pictureSources) || [];
+  const script = $("selScript").value;
+  $("picScript").textContent = script ? relName(script) : "まだありません（先に台本を作るか、完成台本を置いてください）";
+  const keep = $("selPictures").value;
+  opt($("selPictures"), srcs.map((s) => [s.path, `${s.kind === "pptx" ? "パワポ" : "画像のフォルダ"}：${s.name}（${s.count}枚）`]));
+  if (srcs.some((s) => s.path === keep)) $("selPictures").value = keep;
+  const s = srcs.find((x) => x.path === $("selPictures").value);
+  const need = ((((p && p.scriptSummaries) || {})[script] || {}).slides || []).length;
+  let msg = "", ok = false;
+  if (!srcs.length) msg = "絵が見つかりません。この動画のフォルダに、画像を入れたフォルダか、絵だけのパワポを置いてください。";
+  else if (!script) msg = "完成台本がありません。";
+  else if (s && need && s.count !== need) msg = `⚠ 絵が ${s.count}枚、台本のスライドが ${need}枚で、数が合いません。数をそろえてください。`;
+  else if (s) { msg = `✓ 絵 ${s.count}枚と、台本のスライド ${need || "?"}枚を合わせます。`; ok = true; }
+  $("picCount").textContent = msg;
+  $("picCount").className = "note " + (ok ? "okline" : msg ? "issue" : "");
+  $("btnPictures").disabled = !ok || !!JOB;
+}
+$("selPictures").onchange = renderPictures;
+$("btnPictures").onclick = async () => {
+  const o = { kind: "slidesPictures", script: $("selScript").value, pictures: $("selPictures").value,
+              theme: $("selTheme").value, screen: screenMode(), outName: $("outName").value.trim(),
+              titleCredit: $("chkCredit").checked, timeline: CARRY.timeline || null };
+  const norm = (p) => String(p || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  const base = o.script.replace(/[\\/][^\\/]*$/, "");
+  const stem = o.script.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "");
+  const outName = o.outName ? o.outName.replace(/[\\/:*?"<>|]/g, "_") : (stem.replace(/_?完成台本$/, "") || stem) + "_スライド";
+  const old = (PROJ.slideDirs || []).find((d) => norm(d.path) === norm(base + "\\" + outName));
+  if (old && !await ask({ title: "スライドがもうあります。作り直すと上書きされます",
+      rows: [["上書きされるフォルダ", old.name], ["いまのスライド", `${old.count}枚`]],
+      note: "用意した絵で作り直します。残しておきたいときは、下の「詳しい設定」の「出力フォルダ名」を変えると別のフォルダに作れます。",
+      ok: "上書きして作り直す", safeDefault: true })) return;
+  runJob(o, "用意した絵でスライドを作る");
+};
 // 4・5（ツールの上の帯とお知らせ）。ツールを読み込んだあとにも描き直す（もう読み込んであるかで、お知らせが変わる）
 function renderToolNotes() {
   const p = PROJ;
@@ -3551,11 +3588,11 @@ async function runJob(body, title) {
 const JOB_NOUN = { script: "台本を作っています", all: "台本とスライドを作っています", slides: "スライドを作っています",
   rebuild: "スライドを作り直しています", slidesPartial: "スライドを作り直しています", regenImage: "画像を作り直しています",
   addVideos: "動画を足しています", tts: "音声を作っています", ttsExport: "音声を動画用に書き出しています",
-  readCheck: "読みをチェックしています", telop: "テロップを作っています", finish: "動画を組み立てています",
+  readCheck: "読みをチェックしています", slidesPictures: "用意した絵でスライドを作っています", telop: "テロップを作っています", finish: "動画を組み立てています",
   telopBurn: "テロップ入りの動画を書き出しています", mergeScript: "台本をまとめています", reviseScript: "台本を直しています",
   tasteTest: "画像を試しに作っています" };
 const JOB_TAB = { script: "1", all: "1", mergeScript: "1", reviseScript: "1", tts: "v", ttsExport: "v", readCheck: "v",
-  slides: "2", rebuild: "2", slidesPartial: "2", regenImage: "2", addVideos: "2", telop: "5", finish: "5", telopBurn: "5" };
+  slides: "2", slidesPictures: "2", rebuild: "2", slidesPartial: "2", regenImage: "2", addVideos: "2", telop: "5", finish: "5", telopBurn: "5" };
 let JB_TIMER = null, JB_HIDE = null;
 function jobBanner(job, state, extra) {
   const b = $("jobBanner");
@@ -3626,6 +3663,7 @@ async function attachJobs() {
 }
 function setButtons(busy) {
   for (const id of ["btnScript", "btnAll", "btnSlides"]) $(id).disabled = busy || (id === "btnSlides" ? !PROJ?.scripts.length : !PROJ?.transcripts.length);
+  if (PROJ) renderPictures(); else $("btnPictures").disabled = true;
 }
 
 async function pollJob() {

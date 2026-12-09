@@ -17,6 +17,7 @@ import os
 import re
 import datetime
 import time
+import tempfile
 from pathlib import Path
 
 import blocks as B
@@ -1659,6 +1660,8 @@ def script_changes(slides_json):
     kind = lambda p: p["fixed"] or "content"
     if list(parsed) != list(slides) or any(kind(parsed[n]) != slides[n].get("type") for n in parsed):
         return {"changed": sorted(set(parsed) ^ set(slides)), "content": [], "structural": True}
+    if data.get("pictures"):      # 用意した絵のスライド：文字は絵の中なので、台本の文が変わっても作り直さなくてよい
+        return {"changed": [], "content": [], "structural": False}
     changed, content = [], []
     for n, p in parsed.items():
         sl = slides[n]
@@ -1676,3 +1679,145 @@ def script_changes(slides_json):
             if k == "content":
                 content.append(n)
     return {"changed": changed, "content": content, "structural": False}
+
+
+# ---- 用意した画像でスライドを作る（AI を使わない） -------------------------------------------
+# 部門では「AI で作った絵をパワポで加工して png/jpg に書き出す」ので、その絵をそのままスライドにする。
+# 画像のフォルダ（名前の番号順）か、絵だけのパワポ（スライドの順）を読む。台本の「スライドN」と1枚ずつ合わせる。
+PICTURE_EXTS = (".png", ".jpg", ".jpeg")
+PICTURE_WIDTH = 1920
+
+
+def _natural_key(name):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
+
+
+def picture_sources(folder):
+    """動画フォルダの中で、スライドの絵として使えそうなもの（画像の入ったフォルダ・パワポ）。
+    [{path, kind: "folder"|"pptx", count, name}]（スライドの出力フォルダ・作業フォルダは除く）"""
+    folder = Path(folder)
+    out = []
+    skip = ("_途中経過", OUT_SUFFIX, "動画素材", "完成", "納品", "video_export", "audio")
+    cands = [folder] + [p for p in sorted(folder.iterdir(), key=lambda p: _natural_key(p.name))
+                        if p.is_dir() and not p.name.startswith((".", "~")) and not p.name.endswith(skip)
+                        and p.name not in skip]
+    for d in cands:
+        n = sum(1 for f in d.iterdir() if f.is_file() and f.suffix.lower() in PICTURE_EXTS)
+        if n >= 2:
+            out.append({"path": str(d), "kind": "folder", "count": n,
+                        "name": ("（このフォルダ）" if d == folder else d.name)})
+        for f in sorted(d.glob("*.pptx"), key=lambda p: _natural_key(p.name)):
+            if f.name.startswith("~$"):
+                continue
+            try:
+                out.append({"path": str(f), "kind": "pptx", "count": len(_pptx_pictures(f, list_only=True)),
+                            "name": (f.name if d == folder else f"{d.name}\{f.name}")})
+            except Exception:
+                pass
+    return out
+
+
+def _pptx_pictures(pptx, list_only=False):
+    """絵だけのパワポから、スライドごとの絵（いちばん広くて、いちばん上に重なっている絵）を順に返す。
+    [(スライドの番号, メディアの名前, bytes or None)]。絵の無いスライドは メディアの名前 が None。"""
+    import zipfile
+    with zipfile.ZipFile(pptx) as z:
+        pres = z.read("ppt/presentation.xml").decode("utf-8")
+        prels = z.read("ppt/_rels/presentation.xml.rels").decode("utf-8")
+        target = dict(re.findall(r'Id="([^"]+)"[^>]*?Target="([^"]+)"', prels))
+        target.update({a: b for b, a in re.findall(r'Target="([^"]+)"[^>]*?Id="([^"]+)"', prels)})
+        order = [target[r] for r in re.findall(r'<p:sldId [^>]*?r:id="([^"]+)"', pres)]
+        out = []
+        for i, t in enumerate(order, 1):
+            name = "ppt/" + t.lstrip("/").replace("ppt/", "", 1) if not t.startswith("ppt/") else t
+            xml = z.read(name).decode("utf-8")
+            rels_name = name.replace("slides/", "slides/_rels/") + ".rels"
+            rels = z.read(rels_name).decode("utf-8") if rels_name in z.namelist() else ""
+            rmap = {}
+            for rel in re.findall(r"<Relationship [^>]*/>", rels):
+                rid = re.search(r'Id="([^"]+)"', rel)
+                tg = re.search(r'Target="([^"]+)"', rel)
+                if rid and tg:
+                    rmap[rid.group(1)] = tg.group(1)
+            best, area = None, -1
+            for pic in re.findall(r"<p:pic>.*?</p:pic>", xml, re.S):
+                emb = re.search(r'r:embed="([^"]+)"', pic)
+                ext = re.search(r'<a:ext cx="(\d+)" cy="(\d+)"', pic)
+                if not emb or emb.group(1) not in rmap:
+                    continue
+                a = int(ext.group(1)) * int(ext.group(2)) if ext else 0
+                if a >= area:                    # 同じ広さなら後のもの（上に重なっている絵）
+                    best, area = rmap[emb.group(1)], a
+            if best is None:
+                out.append((i, None, None))
+                continue
+            media = "ppt/" + best.replace("../", "")
+            out.append((i, media, None if list_only else z.read(media)))
+        return out
+
+
+def _picture_files(src):
+    """[(元の名前, bytes)] を順に返す。src は画像のフォルダかパワポ。"""
+    src = Path(src)
+    if src.is_dir():
+        files = sorted((f for f in src.iterdir() if f.is_file() and f.suffix.lower() in PICTURE_EXTS),
+                       key=lambda f: _natural_key(f.name))
+        return [(f.name, f.read_bytes()) for f in files]
+    if src.suffix.lower() == ".pptx":
+        pics = _pptx_pictures(src)
+        missing = [i for i, m, _ in pics if m is None]
+        if missing:
+            raise SlideError("パワポの次のスライドに、絵が入っていません：" + "・".join(map(str, missing))
+                             + "\n絵だけのパワポ（1枚に1つの絵）を使ってください。")
+        return [(f"スライド{i}（{Path(m).name}）", b) for i, m, b in pics]
+    raise SlideError(f"画像のフォルダかパワポ（.pptx）を選んでください：{src}")
+
+
+def from_pictures(script_path, src, log=print, out_dir=None, theme=None, screen=None, credit=None):
+    """用意した絵（画像のフォルダ／絵だけのパワポ）と完成台本から、スライド一式を作る（AI は使わない・費用なし）。
+    絵の枚数と台本の「スライドN」の数が同じでないと止める。出力フォルダを返す。"""
+    from pipeline import read_input
+    import images
+    script_path = Path(script_path)
+    logs = []
+
+    def L(msg):
+        logs.append(msg)
+        log(msg)
+
+    parsed = parse_script(read_input(script_path))
+    pics = _picture_files(src)
+    L(f"[用意した絵でスライドを作る] 台本 {len(parsed)}枚／絵 {len(pics)}枚（{Path(src).name}）")
+    if len(pics) != len(parsed):
+        raise SlideError(f"絵の枚数（{len(pics)}枚）と、台本のスライドの数（{len(parsed)}枚）が合いません。\n"
+                         "台本の「スライドN」の数と、絵の数をそろえてください（絵は名前の番号順に使います）。")
+    out = Path(out_dir) if out_dir else out_dir_for(script_path)
+    (out / "images").mkdir(parents=True, exist_ok=True)
+    theme_name = theme or llm.load_settings().get("theme") or render.DEFAULT_THEME
+    slides = []
+    for (name, raw), p in zip(pics, parsed):
+        dst = out / "images" / f"picture_{p['n']:03d}.jpg"
+        with tempfile.TemporaryDirectory() as d:
+            tmp_src = Path(d) / ("src.png" if raw[:4] == b"\x89PNG" else "src.jpg")
+            tmp_src.write_bytes(raw)
+            images._convert(tmp_src, dst, PICTURE_WIDTH, "jpeg", 90)
+        kind = p["fixed"] or "content"
+        sl = {"n": p["n"], "type": kind, "picture": f"images/{dst.name}", "pictureFrom": name,
+              "sentences": p["sentences"]}
+        if kind == "title":
+            sl.update(title=p.get("title") or "", subtitle=p.get("subtitle") or "")
+        elif kind == "chapter":
+            sl.update(title=p.get("chapterTitle") or "", chapterNo=p.get("chapterNo"))
+        elif kind == "dialogue":
+            sl["speakers"] = p.get("speakers") or []
+        slides.append(sl)
+        L(f"    スライド{p['n']} ← {name}")
+    data = {"version": SCHEMA_VERSION, "title": _video_title(parsed, script_path.stem), "source": str(script_path),
+            "pictures": True, "still": True, "slides": slides}
+    if screen:
+        data["screen"] = screen
+        data["telopSafe"] = screen == "overlay"
+    if credit:
+        data["credit"] = credit
+    _write_outputs(out, data, parsed, theme_name, logs, L)
+    return out
