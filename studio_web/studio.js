@@ -2298,6 +2298,7 @@ function renderTtsSettings() {
   $("ttsLead").value = t.videoLeadSec; $("ttsTail").value = t.videoTailSec; $("ttsFps").value = t.videoFps;
   $("ttsSilent").value = t.videoSilentSlideSec;
   $("ttsReadQuiet").checked = !!t.readQuietSlides;
+  $("ttsDropQuotes").checked = t.readQuotes === false;
   document.querySelectorAll('input[name="ttsEngine"]').forEach((r) => { r.checked = r.value === (t.engine || "minimax"); });
   $("vvSpeed").value = t.vvSpeed; $("vvPitch").value = t.vvPitch; $("vvIntonation").value = t.vvIntonation; $("vvVolume").value = t.vvVolume;
   showEngine();
@@ -2566,6 +2567,7 @@ function collectTtsSettings() {
     splitSentences: $("ttsSplit").checked, splitGapSec: num("ttsSplitGap"), dialogueGapSec: num("ttsDlgGap"),
     autoReadCheck: $("ttsAutoReadCheck").checked,
     videoLeadSec: num("ttsLead"), videoTailSec: num("ttsTail"), videoFps: num("ttsFps"), videoSilentSlideSec: num("ttsSilent"), readQuietSlides: $("ttsReadQuiet").checked,
+    readQuotes: !$("ttsDropQuotes").checked,
     engine: ttsEngine(),
     ...(VV && VV.speakers.length && $("vvVoice").value !== "" ? { vvVoice: Number($("vvVoice").value) } : {}),
     vvSpeed: num("vvSpeed") || 1, vvPitch: num("vvPitch") || 0, vvIntonation: isNaN(num("vvIntonation")) ? 1 : num("vvIntonation"),

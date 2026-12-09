@@ -227,6 +227,9 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
               <label>章扉</label><div class="row" style="margin:0">
                 <label class="chk" title="忠実・拡張モードで足した章のスライド（台本に「[読まない]」とあるもの）も、「第1章、○○」と読み上げます"><input type="checkbox" id="ttsReadQuiet"> 「読まない」の章扉も読み上げる</label>
                 <span class="note">オフのときは、画面に出すだけ（上の「無音のスライド」の秒数）</span></div>
+              <label>かぎかっこ</label><div class="row" style="margin:0">
+                <label class="chk" title="「」『』を外して声に渡します。かっこの前後で間が空いたり、言い方が変わったりして聞きにくいときに使います。中の言葉は読みます。画面とテロップの文字はそのままです"><input type="checkbox" id="ttsDropQuotes"> 「」『』を外して読む</label>
+                <span class="note">例：「報連相」が大事 → 報連相が大事 と続けて読みます。画面とテロップは「」のまま。変えると、「」のあるスライドが作り直しになります</span></div>
               <label>対話の話者</label><div id="ttsSpeakers"></div>
             </div>
             <div class="row" style="margin-top:10px"><button class="small" id="ttsSaveSet">設定を保存</button>

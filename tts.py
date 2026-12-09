@@ -87,7 +87,17 @@ DEFAULT_SETTINGS = {
     "videoLeadSec": 1.0, "videoTailSec": 2.0, "videoSilentSlideSec": 5.0, "videoFps": 30.0,
     # 「[読まない]」の章扉（忠実・拡張モードで足した章のスライド）も読み上げるか（全部の動画で共通）
     "readQuietSlides": False,
+    # 「」『』の扱い（要望書）：True＝そのまま声に渡す／False＝かっこを外して読む（かっこの前後で間が空く・言い方が
+    # 変わるのを防ぐ）。画面・テロップの文字はそのまま。全部の動画で共通
+    "readQuotes": True,
 }
+
+QUOTE_RE = re.compile(r"[「」『』]")
+
+
+def drop_quotes(t):
+    """読み上げる音から、かぎかっこ（「」『』）だけを外す（中の言葉は読む）。"""
+    return QUOTE_RE.sub("", t)
 
 TITLE_PAUSE = "<#0.5#>"
 TAG_RE = re.compile(r"\{/?emotion(?::[a-z]+)?\}|<#[\d.]+#>|\((?:breath|laughs|sighs|coughs|clear-throat|groans|pant|inhale|exhale|chuckle)\)")
@@ -387,9 +397,10 @@ def tts_text(item, readings, entries=None, pauses=None):
     """音声を作るときの文章と、その出どころ。(文章, "reading"|"dict"|"", 古い修正があるか)
     スライドごとの読み上げ用の文章があればそれ（人が直したものなので、間の辞書は足さない）。
     無ければ台本に、読み替え辞書 → 間の辞書 を当てる。対話は「話者：」の部分に間を入れない。"""
+    quotes = settings().get("readQuotes", True)
     r = readings.get(str(item["n"]))
     if r and r.get("base") == item["text"]:
-        return r["reading"], "reading", False
+        return (r["reading"] if quotes else drop_quotes(r["reading"])), "reading", False
     t = apply_dict(item["text"], entries)
     if item.get("kind") == "dialogue":
         lines = t.split("\n")
@@ -397,7 +408,8 @@ def tts_text(item, readings, entries=None, pauses=None):
                                      if "：" in l else l for l in lines[1:]])
     else:
         t = apply_pauses(t, pauses)
-    return t, ("dict" if t != item["text"] else ""), bool(r)
+    how = "dict" if t != item["text"] else ""
+    return (t if quotes else drop_quotes(t)), how, bool(r)
 
 
 # ---- MiniMax API ----
