@@ -416,6 +416,9 @@ def _voice(st, speaker=None):
             for sp in st.get("speakerMap") or []:
                 if sp.get("speaker") == speaker and sp.get("vvVoice") not in (None, ""):
                     return int(sp["vvVoice"]), float(sp.get("vvSpeed") or st["vvSpeed"])
+            byname = vv_voice_by_name(speaker)     # 声を決めていない話者が VOICEVOX のキャラクター名なら、その声で
+            if byname is not None:
+                return byname, float(st["vvSpeed"])
         return int(st["vvVoice"]), float(st["vvSpeed"])
     if speaker:
         for sp in st.get("speakerMap") or []:
@@ -671,6 +674,22 @@ def vv_name(style_id):
     return f"ID {style_id}"
 
 
+def vv_voice_by_name(speaker):
+    """話者名が VOICEVOX のキャラクター名（「めたん」→四国めたん など）なら、その声のスタイル ID
+    （ノーマルがあればノーマル、無ければ最初のスタイル）。一覧をまだ読んでいない・見つからなければ None。"""
+    name = (speaker or "").strip()
+    if not name:
+        return None
+    rl = _relay()
+    voices = (rl.speakers if rl and rl.speakers else None) or _VV_SPEAKERS or []
+    hits = [(int(i), str(l)) for i, l in voices if name == str(l).split("（")[0] or name in str(l).split("（")[0]]
+    if not hits:
+        return None
+    exact = [h for h in hits if h[1].split("（")[0] == name] or hits
+    normal = [h for h in exact if "（ノーマル）" in h[1]]
+    return (normal or exact)[0][0]
+
+
 def used_voicevox(timeline_path, log=print):
     """その動画の音声に使った VOICEVOX のキャラクター（クレジット用。使っていなければ []）。
     音声ごとの記録（voices）から集める。記録の無い古い音声は、今の設定の声で補う。"""
@@ -814,19 +833,89 @@ def _concat(files, dst):
 
 # ---- 1スライド分 ----
 
-def make_narration(text, dst, st, log=print):
-    """ナレーションのスライド。文ごとに作って長さを測り、間（splitGapSec）をはさんでつなぐ。
-    narration-timing.json を書く。戻り値：使った文字数"""
-    emotion = st.get("emotion") or None
-    parts = []          # [(読み上げ文字列, 感情, 文番号)]
-    n = 0
-    for emo, chunk in _emotion_chunks(text, emotion):
-        for s in (sentences(chunk) if st.get("splitSentences", True) else [chunk.strip()]):
-            plain = strip_tags(s).strip()
-            if not plain or not plain.strip("。 　"):
+# ---- ナレーションの中の「話者名：セリフ」（掛け合いの台本を「忠実に再現」で入れたとき） ----
+# 対話のスライド（[対話]）にせず、ナレーションのまま「ずんだもん：…」「めたん：…」と書いてある台本。
+# 名前は話者の指定として読まずに、その話者の声（声と間の設定の「対話の話者」）で読む。
+_LABEL_RE = re.compile(r"^\s*([^\s：:。、，,「」『』<>{}\[\]0-9０-９]{1,16}?)\s*[：:]\s*")
+_LABEL_MIN_SHARE = 0.5      # 名前の付いた行が、本文の行の半分以上（ふつうのナレーションの「例：」「ポイント：」と見分ける）
+
+
+def narration_labels(texts, st=None):
+    """ナレーションの文章（スライドごと）から、話者名として読まない名前の集まり。
+    声の設定にある話者名はいつでも。それ以外は、2人以上の名前がそれぞれ2回以上出て、
+    名前の付いた行が本文の行の半分以上あるとき（掛け合いの台本）だけ。"""
+    known = {sp.get("speaker") for sp in ((st or {}).get("speakerMap") or []) if sp.get("speaker")}
+    count, lines, labeled = {}, 0, 0
+    for t in texts:
+        for l in (t or "").split("\n"):
+            if not strip_tags(l).strip():
                 continue
-            n += 1 if not parts or strip_tags(parts[-1][0]).strip().endswith("。") else 0
-            parts.append((s, emo, max(n, 1)))
+            lines += 1
+            m = _LABEL_RE.match(l)
+            if m:
+                key = split_speaker(m.group(1))[0]
+                count[key] = count.get(key, 0) + 1
+                labeled += 1
+    found = {k for k in count if k in known}
+    many = [k for k, c in count.items() if c >= 2]
+    if len(many) >= 2 and lines and labeled / lines >= _LABEL_MIN_SHARE:
+        found |= set(many)
+    return found
+
+
+def _label_of(line, labels):
+    """行の頭の話者名：(話者名, 名前のあとの文章)。話者名でなければ (None, 行のまま)。"""
+    m = _LABEL_RE.match(line) if labels else None
+    if m and split_speaker(m.group(1))[0] in labels:
+        return split_speaker(m.group(1))[0], line[m.end():]
+    return None, line
+
+
+def strip_labels(text, labels):
+    """文章から、行の頭の話者名を外す（読みのチェックで、音声と比べる文章）。"""
+    return "\n".join(_label_of(l, labels)[1] for l in (text or "").split("\n")) if labels else text
+
+
+def _has_voice(st, speaker):
+    """その話者の声が決まっているか（声の設定にある・VOICEVOX のキャラクター名と同じ）。"""
+    if any(x.get("speaker") == speaker for x in st.get("speakerMap") or []):
+        return True
+    return engine(st) == "voicevox" and vv_voice_by_name(speaker) is not None
+
+
+def make_narration(text, dst, st, log=print, labels=None):
+    """ナレーションのスライド。文ごとに作って長さを測り、間（splitGapSec）をはさんでつなぐ。
+    narration-timing.json を書く。戻り値：使った文字数
+    labels：行の頭にあっても読まない話者名（narration_labels）。その行は話者の声で読む"""
+    emotion = st.get("emotion") or None
+    parts = []          # [(文字列, 感情, 文番号, 話者, 読み上げる文字列)]
+    n = 0
+
+    def add(s, emo, spk=None, say=None):
+        nonlocal n
+        plain = strip_tags(say if say is not None else s).strip()
+        if not plain or not plain.strip("。 　"):
+            return
+        n += 1 if not parts or strip_tags(parts[-1][0]).strip().endswith("。") else 0
+        parts.append((s, emo, max(n, 1), spk, s if say is None else say))
+
+    split = st.get("splitSentences", True)
+    if labels and any(_label_of(l, labels)[0] for l in text.split("\n")):
+        spk = None                         # 名前の無い行は、すぐ上の行の話者のまま
+        for line in text.split("\n"):
+            who, body = _label_of(line, labels)
+            if who:
+                spk = who
+            head = line[:len(line) - len(body)]          # 「めたん：」の部分（文の区切り・字幕の文には残す）
+            first = True
+            for emo, chunk in _emotion_chunks(body, emotion):
+                for s in (sentences(chunk) if split else [chunk.strip()]):
+                    add((head.strip() + s) if first and head else s, emo, spk, s)
+                    first = False
+    else:
+        for emo, chunk in _emotion_chunks(text, emotion):
+            for s in (sentences(chunk) if split else [chunk.strip()]):
+                add(s, emo)
     if not parts:
         return 0
     vid, speed = _voice(st)
@@ -837,8 +926,13 @@ def make_narration(text, dst, st, log=print):
         sil = Path(tmp) / "gap.mp3"
         if gap > 0:
             _silence_mp3(gap, sil)
-        for i, (s, emo, num) in enumerate(parts):
-            audio, c = synth(s, vid, speed, st, emo, log)
+        warned = set()
+        for i, (s, emo, num, spk, say) in enumerate(parts):
+            if spk and spk not in warned and not _has_voice(st, spk):
+                warned.add(spk)
+                log(f"    ⚠ 話者「{spk}」の声が決まっていないので、ナレーションの声で読みます（声と間の設定の「対話の話者」で選べます）")
+            v, sp = _voice(st, spk) if spk else (vid, speed)
+            audio, c = synth(say, v, sp, st, emo, log)
             chars += c
             f = Path(tmp) / f"p{i:03d}.mp3"
             f.write_bytes(audio)
@@ -906,8 +1000,7 @@ def make_dialogue(text, dst, st, log=print, display=None):
         if gap > 0:
             _silence_mp3(gap, sil)
         for i, (sp, line) in enumerate(lines):
-            known = any(x.get("speaker") == sp for x in st.get("speakerMap") or [])
-            if not known:
+            if not _has_voice(st, sp):
                 log(f"    ⚠ 話者「{sp}」の声が決まっていないので、ナレーションの声で読みます")
             vid, speed = _voice(st, sp)
             start = cursor
@@ -1045,6 +1138,9 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
         log(f"    動画のどこかに、クレジット「{vv_credits(st)}」を入れてください（VOICEVOX の決まり）")
     else:
         log(f"[音声] {name}：{len(src)}枚（{st['model']}・声 {_voice(st)[0]}・速さ {st['speed']}）")
+    labels = narration_labels([it["display"] for it in src if it["kind"] == "narration"], st)
+    if labels:
+        log(f"    行の頭の「{'：」「'.join(sorted(labels))}：」は話者の指定として読まず、その話者の声で読みます")
     for k, it in enumerate(src, 1):
         old = olds[k - 1] if k - 1 < len(olds) else {}
         f = audio / f"{name}_{k:03d}.mp3"
@@ -1066,7 +1162,7 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
                 if it["kind"] == "dialogue":
                     c = make_dialogue(it["text"], f, st, log, display=it["display"])
                 else:
-                    c = make_narration(it["text"], f, st, log)
+                    c = make_narration(it["text"], f, st, log, labels=labels)
             except Exception:
                 # どんな失敗でも、まだ作っていない後ろのスライドの記録（前に作った文・エンジン）を残す。
                 # 残さないと、次に作るとき「台本が変わった」と見なされ、作ってある音声まで作り直して費用がかかる

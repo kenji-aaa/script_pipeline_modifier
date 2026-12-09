@@ -2253,7 +2253,17 @@ async function loadVv(again) {
     $("vvState").textContent = "";
     const ok = await vvLocalReady();
     if (ok) { VV = { speakers: await vvLocalSpeakers().catch(() => []), local: true }; return fillVv(); }
-    if (ok === null) { VV = { speakers: [], local: true, error: "このPCの VOICEVOX につながっていません（上の案内を見てください）" }; return fillVv(); }
+    if (ok === null) {
+      // 自分で「このPCで」を選んだのに、つながらない（起動していない・呼び出しを断っている）。
+      // 声の一覧が空だと選べないので、サーバーの VOICEVOX の一覧を出しておく（同じ VOICEVOX なので声の番号は同じ）。
+      // 作るときは runTts がもう一度このPCを確かめる。local は付けない（このPCの一覧と取り違えないように）
+      $("vvState").textContent = "声の一覧を読んでいます …";
+      let sv = null;
+      try { sv = await api("/api/vvSpeakers"); } catch (e) {}
+      VV = { speakers: (sv && sv.speakers) || [], credits: sv && sv.credits, fallback: true,
+             error: "このPCの VOICEVOX にまだつながっていません（上の「声を作る場所」の案内を見てください）。声はいまのうちに選んでおけます" };
+      return fillVv();
+    }
     // 既定（自分で選んでいない）で、このPCに VOICEVOX が無い：サーバーの VOICEVOX の声の一覧へ
   }
   $("vvState").textContent = "VOICEVOX を準備しています …（初回は30秒ほど）";
@@ -2441,6 +2451,16 @@ $("vvTry").onclick = async () => {
   } catch (e) { toast(e.message); VV_AUDIO = null; b.textContent = "▶ 試聴"; }
   finally { b.disabled = false; }
 };
+// 話者名が VOICEVOX のキャラクター名（「めたん」→四国めたん）なら、その声（ノーマルを優先）。サーバーの tts.vv_voice_by_name と同じ
+function vvByName(name) {
+  const list = (VV && VV.speakers) || [];
+  const base = (l) => String(l).split("（")[0];
+  const hits = list.filter(([, l]) => base(l).includes(name));
+  if (!name || !hits.length) return null;
+  const exact = hits.filter(([, l]) => base(l) === name);
+  const pool = exact.length ? exact : hits;
+  return (pool.find(([, l]) => String(l).includes("（ノーマル）")) || pool[0])[0];
+}
 function renderTtsSpeakers() {
   const map = Object.fromEntries((ST.tts.speakerMap || []).map((x) => [x.speaker, x]));
   const names = [...new Set([...(TTS ? TTS.speakers : []), ...Object.keys(map)])];
@@ -2455,7 +2475,7 @@ function renderTtsSpeakers() {
     const sel = row.querySelector("[data-spk-voice]");
     const list = vv ? (VV ? VV.speakers : []) : ST.ttsVoices;
     sel.innerHTML = list.map(([id, l]) => `<option value="${esc(id)}">${esc(l)}</option>`).join("");
-    sel.value = vv ? String(m.vvVoice ?? ST.tts.vvVoice) : (m.voiceId || ST.tts.voicePresetId);
+    sel.value = vv ? String(m.vvVoice ?? vvByName(row.dataset.spk) ?? ST.tts.vvVoice) : (m.voiceId || ST.tts.voicePresetId);
   });
 }
 function collectTtsSettings() {

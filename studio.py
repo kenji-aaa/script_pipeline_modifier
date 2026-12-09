@@ -2008,7 +2008,8 @@ def tts_info(q):
     items = TT.status(d, name, script)
     st = TT.settings()
     speakers = sorted({split_speaker(l.split("：", 1)[0])[0] for it in items if it["kind"] == "dialogue"
-                       for l in it["text"].split("\n")[1:] if "：" in l})
+                       for l in it["text"].split("\n")[1:] if "：" in l}
+                      | TT.narration_labels([it["text"] for it in items if it["kind"] == "narration"], st))
     todo = [it for it in items if it["kind"] != "silent" and not it["done"]]
     chars = sum(it["chars"] for it in todo)
     mmxps = [str(m) for m in sorted(get_root().glob("**/*.mmxp"))][:40]
@@ -2075,6 +2076,7 @@ def run_read_check(job, body):
     if not items:
         raise ValueError("チェックできる音声がありません（先に音声を作ってください）。")
     data = RC.load(proj)
+    labels = TT.narration_labels([it["text"] for it in TT.status(d, name, script) if it["kind"] == "narration"], TT.settings())
     found = checked = failed = 0
     job.log(f"[読みのチェック] {len(items)}枚（Gemini に音声を聞かせます）")
     for it in items:
@@ -2083,6 +2085,8 @@ def run_read_check(job, body):
             if it["kind"] == "dialogue":
                 script_text = "\n".join(text for _, text in TT.display_lines(script_text))
                 say_text = "\n".join(TT.strip_tags(text) for _, text in TT.dialogue_lines(say_text))
+            elif labels:            # ナレーションの「めたん：」は読まない（音声と比べる文章からも外す）
+                script_text, say_text = TT.strip_labels(script_text, labels), TT.strip_labels(say_text, labels)
             issues = RC.check_audio(it["audio"], script_text, say_text, log=job.log, kind=it["kind"])
         except (RC.CheckError, llm.LLMError) as e:
             failed += 1
