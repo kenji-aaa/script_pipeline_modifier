@@ -467,12 +467,14 @@ def _map_display(spoken, starts, end, shown):
 
 def run_timeline(timeline_path: Path, out_path: Path, api_key: str, log=print, display=None) -> Path:
     """timeline.json がある場合: 文の開始/終了は確定値、文内の「、」位置だけ Whisper で決める。
+    api_key が None なら Whisper を使わない（費用なし）：文内の位置は文字数で按分し、音声の長い間(ま)に合わせる。
+    （whisper-1 は 2027-02-26 に提供が終わり、後継のモデルは単語ごとの時刻を返さない）
     display: {スライド番号: [台本の文, ...]}。渡すと、テロップには読み上げ用の文章(読み替え辞書などで
     ひらがなにしたもの)ではなく台本の文字を出す(時刻は読み上げた文章で合わせる)。"""
     tl = json.loads(timeline_path.read_text(encoding="utf-8-sig"))
     lead = float(tl.get("settings", {}).get("leadSec", 0.0))
     roots = [timeline_path.parent.parent, timeline_path.parent]
-    client = OpenAI(api_key=api_key)
+    client = OpenAI(api_key=api_key) if api_key else None
     entries = []
 
     for s in tl.get("slides", []):
@@ -503,8 +505,11 @@ def run_timeline(timeline_path: Path, out_path: Path, api_key: str, log=print, d
         if not pieces:
             continue
 
-        log(f"[whisper] スライド{no}: {audio.name}")
-        words, _ = get_word_timestamps(client, audio)
+        if client:
+            log(f"[whisper] スライド{no}: {audio.name}")
+            words, _ = get_word_timestamps(client, audio)
+        else:
+            words = []
         script_string = "".join(p for _, p in pieces)
         recognized, times = build_recognized_stream(words)
         anchors = build_anchors(script_string, recognized) if words else []
@@ -535,7 +540,7 @@ def run_timeline(timeline_path: Path, out_path: Path, api_key: str, log=print, d
             for (text, a), b in zip(timed, ends):
                 entries.append((text, base + a, base + max(b, a + MIN_BLOCK_DURATION)))
             idx += len(ps)
-        log(f"  -> {len(sents)}文 / {len(pieces)}断片 / 一致率 {ratio:.1%}")
+        log(f"  -> {len(sents)}文 / {len(pieces)}断片" + (f" / 一致率 {ratio:.1%}" if client else "（文の時刻と音声の間で合わせる）"))
 
     if not entries:
         sys.exit("テロップを生成できませんでした。timeline.json の内容を確認してください。")

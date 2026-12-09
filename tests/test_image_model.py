@@ -22,3 +22,9 @@ def test_image_cost_from_usage():
     assert usd == (5.00, 30.00)
     assert costs.image_estimate("gpt-image-2.6-flare") > 0.015
     assert costs.image_estimate("unknown-model") >= 0.05
+
+
+def test_text_model_retired_mapped(monkeypatch):
+    monkeypatch.setattr(llm, "_conn_settings", lambda name: {"model": "gpt-5-mini"})
+    assert llm.get_model("openai") == "gpt-6.1-terra"
+    assert "gpt-5-mini" not in llm.PRESETS["openai"]["models"]

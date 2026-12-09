@@ -25,6 +25,8 @@ LEDGER = Path(os.environ.get("COSTS_LEDGER") or BASE / "費用の記録.jsonl") 
 TEXT_PRICES = {
     "gpt-6-luna": (0.10, 0.50),
     "gpt-6.1-sol": (2.00, 10.00),
+    "gpt-6.2-sol": (2.00, 10.00),
+    "gpt-6.1-terra": (1.00, 5.00),
     "gpt-5-mini": (0.25, 2.00),
     "gemini-flash-latest": (0.30, 2.50),        # Gemini は無料枠の範囲なら実際は 0
     "gemini-2.5-flash": (0.30, 2.50),

@@ -1623,7 +1623,7 @@ function renderFinish() {
     : t.telop ? `<span class="okline">✓ ${esc(baseName(t.telop))}</span>`
     : `<span class="meta">まだありません</span>`;
   $("btnTelop").hidden = !t;
-  if (t) $("btnTelop").textContent = (t.telop ? "テロップを作り直す" : "テロップを作る") + C(`（${JPY(t.telopCost)}）`);
+  if (t) $("btnTelop").textContent = t.telop ? "テロップを作り直す" : "テロップを作る";     // 費用はかからない（12/9 から AI を使わない）
   const mats = [...PROJ.materials].sort((a, b) => b.mtime - a.mtime)       // 新しいものから
     .map((m) => [m.path, `${m.name}（${m.duration ? Math.round(m.duration) + "秒" : "長さ不明"}・${when(m.mtime)} 更新）`]);
   opt($("finSlides"), [["", "（選んでください）"], ...mats]);
@@ -1728,7 +1728,7 @@ function renderFinNow() {
     const t = ttsOf(CARRY.timeline);
     if (n.tab && n.tab !== "5") { text = n.text; btn = `${n.label} →`; act = () => showTab(n.tab); }
     else if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK))) {
-      text = t.telop ? "音声が変わったので、テロップを作り直します。" : "テロップを作ります（音声を聞き取って、台本どおりの文字にします）。";
+      text = t.telop ? "音声が変わったので、テロップを作り直します。" : "テロップを作ります（台本の文字を、声に合わせて出します。費用はかかりません）。";
       btn = $("btnTelop").textContent || "テロップを作る"; act = () => $("btnTelop").click();
     } else { text = `下の「素材のそろい具合」で ⚠・未の所をそろえてください（${notReady.join("・")}）。`; }
   } else if (!ds || !ds.clean || ds.warn.some((w) => w.includes("素材が変わっています"))) {
@@ -1858,9 +1858,8 @@ $("finDialogues").addEventListener("change", (e) => {
 $("btnTelop").onclick = async () => {
   const t = ttsOf(CARRY.timeline);
   if (!t) return;
-  if (!await ask({ service: "OpenAI Whisper", title: "テロップを作ります", usd: Number(t.telopCost) || 0,
-                   rows: [["音声", `${t.name}（${Math.round(t.totalSec)}秒）`]],
-                   note: t.telop ? "今のテロップは上書きされます。" : "", ok: "テロップを作る" })) return;
+  // AI を使わない（費用なし）ので、確かめるのは今のテロップを上書きするときだけ
+  if (t.telop && !confirm("今のテロップは上書きされます。作り直しますか？")) return;
   runJob({ kind: "telop", timeline: t.timeline, script: CARRY.script }, "テロップを作る");
 };
 // Premiere プロジェクトは Premiere 用（XML）を書き出すときだけ作れる

@@ -1827,8 +1827,8 @@ def run_rebuild(job, body):
 
 
 def run_telop(job, body):
-    """テロップ（SRT）を作る（transcribe_srt の align_srt。Whisper の費用がかかる）。"""
-    out = FN.make_telop(body["timeline"], llm.get_api_key("openai"), log=job.log, script_path=body.get("script"))
+    """テロップ（SRT）を作る（transcribe_srt の align_srt。AI は使わない・費用なし）。"""
+    out = FN.make_telop(body["timeline"], log=job.log, script_path=body.get("script"))
     return {"telop": str(out)}
 
 

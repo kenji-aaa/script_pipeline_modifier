@@ -70,7 +70,7 @@ PRESETS = {
         "label": "OpenAI",
         "base_url": "https://api.openai.com/v1",
         "default_model": "gpt-6-luna",
-        "models": ["gpt-6-luna", "gpt-6.1-sol", "gpt-5-mini"],
+        "models": ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"],   # 2026-12：gpt-5-mini は 12/11 に終わる
         "default_key": "openai_key.txt",
         "env": "OPENAI_API_KEY",
     },
@@ -97,6 +97,8 @@ IMAGE_MODELS = {
 RETIRED_IMAGE_MODELS = {"gpt-image-1-mini": "gpt-image-2.6-flare", "gpt-image-1": "gpt-image-2.6-flare",
                         "gpt-image-1.5": "gpt-image-2.6-flare", "gpt-image-2": "gpt-image-2.6-flare",
                         "dall-e-3": "gpt-image-2.6-flare", "dall-e-2": "gpt-image-2.6-flare"}
+# 提供が終わる文章のモデル → 代わりのモデル（OpenAI の案内どおり。gpt-5-mini・gpt-5-nano は 2026-12-11 に終わる）
+RETIRED_TEXT_MODELS = {"gpt-5-mini": "gpt-6.1-terra", "gpt-5-nano": "gpt-6-luna"}
 IMAGE_QUALITY = "medium"     # OpenAI の画質（low / medium / high）
 IMAGE_SIZES = {"wide": "1536x1024", "square": "1024x1024", "tall": "1024x1536"}   # OpenAI の大きさ
 
@@ -252,7 +254,8 @@ def get_model(name, role="text"):
         m = str(_conn_settings(name).get("image_model", "")).strip()
         m = RETIRED_IMAGE_MODELS.get(m, m)          # 提供が終わったモデルは、代わりのモデルにする
         return m or (IMAGE_MODELS[name][0] if IMAGE_MODELS[name] else "")
-    return str(_conn_settings(name).get("model", "")).strip() or PRESETS[name]["default_model"]
+    m = str(_conn_settings(name).get("model", "")).strip()
+    return RETIRED_TEXT_MODELS.get(m, m) or PRESETS[name]["default_model"]
 
 
 def _read_text_any(path):

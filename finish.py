@@ -243,8 +243,8 @@ def telop_path(timeline_path):
 
 
 def telop_cost(timeline_path):
-    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
-    return float(tl.get("totalSec") or 0) / 60 * WHISPER_USD_PER_MIN
+    """テロップの費用。12/9 から Whisper を使わないので 0（文の時刻と音声の間(ま)で合わせる）"""
+    return 0.0
 
 
 def _align_srt():
@@ -372,8 +372,13 @@ def lengthen_telop(entries, cuts=(), total=None):
     return [(g[0], g[1], g[2]) for g in groups]
 
 
-def make_telop(timeline_path, api_key, log=print, script_path=None):
-    """台本どおりのテロップ（SRT）を作る。transcribe_srt の align_srt を呼ぶ。"""
+def make_telop(timeline_path, api_key=None, log=print, script_path=None):
+    """台本どおりのテロップ（SRT）を作る。transcribe_srt の align_srt を呼ぶ。
+    12/9 から Whisper（AI の聞き取り）を使わない：文の出だし・終わりは音声を作ったときの記録（確定値）、
+    文の中の「、」の区切りは文字数で按分して、音声の間(ま)に合わせる。費用はかからない。
+    （whisper-1 は 2027-02-26 に提供が終わり、後継のモデルは単語ごとの時刻を返さない。
+    5本の見本で比べると、文の中の区切り 258 か所のうち 248 か所は Whisper と同じ時刻だった）
+    api_key は前との互換のために残している（使わない）。"""
     if not (TRANSCRIBE_DIR / "align_srt.py").exists():
         raise FinishError(f"テロップ作成のプログラムが見つかりません：{TRANSCRIBE_DIR}")
     try:
@@ -385,17 +390,11 @@ def make_telop(timeline_path, api_key, log=print, script_path=None):
         display = script_display(script_path, timeline_path) if script_path and Path(script_path).exists() else None
         if display:
             log("    テロップには台本の文字を使います（読み替え辞書などは音声だけ）")
-        align_srt.run_timeline(Path(timeline_path), out, api_key, log=log, display=display)
+        align_srt.run_timeline(Path(timeline_path), out, None, log=log, display=display)
         cuts, total = slide_cuts(timeline_path)
         entries = lengthen_telop(read_srt(out), cuts, total)
         write_srt([(a, b, align_srt.wrap_text(t)) for a, b, t in entries], out)
         log(f"    テロップは数語ずつまとめて、長めに出します（{len(entries)}枚）")
-        try:
-            import costs
-            tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
-            costs.whisper(float(tl.get("totalSec") or 0) / 60)
-        except Exception:
-            pass
     except SystemExit as e:           # align_srt は失敗すると sys.exit する
         raise FinishError(str(e))
     return out
