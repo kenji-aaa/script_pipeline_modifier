@@ -122,6 +122,11 @@ def generate(image_path, prompt, aspect, dst, log=print, use_cache=True, model=N
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
     cached = CACHE_DIR / f"{ck}.mp4"
+    if not (use_cache and cached.exists()):
+        # Veo 3.1 の Preview は Gemini API で 2026-10-22 に提供が終わった（後継は Gemini Omni Flash。まだつないでいない）。
+        # 作り置きに無い動画は作れないので、分かる言葉で止める（作り置きがあれば今までどおり使う）
+        raise VideoError("動画を作る AI（Google Veo）は、2026年10月22日で提供が終わったため、新しい動画は作れません。"
+                         "このスライドは画像のスライドにしてください（前に作った動画は、そのまま使えます）。")
     if use_cache and cached.exists():
         Path(dst).write_bytes(cached.read_bytes())
         return Path(dst), True

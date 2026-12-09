@@ -3268,7 +3268,7 @@ async function imagesDialog(sd) {
   const act = async (n, action, src) => {
     const s = slots.find((x) => String(x.n) === String(n));
     if ((action === "own" || action === "icon") && s.hasVideo && !await ask({ title: `スライド${n}は動画のスライドです`,
-        note: "画像を変えると、このスライドの動画は外れます（画像のスライドになります）。動画にしたいときは、あとで「動画を足す」で作り直せます。",
+        note: "画像を変えると、このスライドの動画は外れます（画像のスライドになります）。動画を作る AI（Google Veo）は提供が終わったので、外した動画は作り直せません。",
         ok: "変える" })) return;
     try { redraw((await api("/api/slideImage", { slidesJson: sd.slidesJson, n, action, src })).slot); }
     catch (e) { toast(e.message); }
