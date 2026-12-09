@@ -297,6 +297,68 @@ def script_display(script_path, timeline_path=None):
     return out
 
 
+# テロップを長めに出す（12/8 のチームの声：「、」ごとに短く変わり続けると、ずっと字幕を見ていないといけない）。
+# align_srt は「、」「。」ごとの短いテロップを作るので、それを数語ずつまとめ、文と文の間も消さずに出しておく。
+TELOP_GROUP_CHARS = 40       # 1枚にまとめる文字数の目安（2行に収まるくらい。1行 TELOP_WRAP 文字）
+TELOP_JOIN_GAP = 1.0         # 前のテロップとの間がこれ以下なら、同じ1枚にまとめてよい（文と文の間。スライドの変わり目は分ける）
+TELOP_FILL_GAP = 2.0         # 次のテロップまでの間がこれ以下なら、次が出るまで出しておく
+TELOP_HOLD = 0.8             # 間が長いとき（スライドの変わり目など）に、読み終わってから出しておく秒数
+_TELOP_SPEAKER = re.compile(r"^[^\s：:、。]{1,16}[：:]")     # 「めたん：」で始まる＝話す人が変わる
+
+
+def lengthen_telop(entries):
+    """[(出る, 消える, 文字)] → まとめて長めにしたもの。
+    文ごとに、2行に収まるくらいまでまとめる（長い文は同じくらいの長さに分ける）。短い文が続くときは、
+    話す人が同じで間が短ければ、文ごと1枚にまとめる。話す人が変わるところ・スライドの変わり目では分ける。"""
+    import math
+    # 1) 文に分ける：文の中の区切りは、前のテロップの終わり＝次の出だし（align_srt がそう作る）
+    sents = []
+    for a, b, t in entries:
+        t = t.replace("\n", "")
+        s = sents[-1] if sents else None
+        if s is None or a - s[-1][1] > 0.05 or _TELOP_SPEAKER.match(t):
+            sents.append([(a, b, t)])
+        else:
+            s.append((a, b, t))
+    # 2) 1つの文を、TELOP_GROUP_CHARS に収まるように、同じくらいの長さに分ける
+    chunks = []          # [出る, 消える, 文字, 文の全部か, 話す人が変わる]
+    for s in sents:
+        total = sum(len(t) for _, _, t in s) + len(s) - 1
+        k = max(1, math.ceil(total / TELOP_GROUP_CHARS))
+        target = total / k
+        start, cur = len(chunks), None
+        for a, b, t in s:
+            if cur is not None and (len(cur[2]) + 1 + len(t) > TELOP_GROUP_CHARS
+                                    or (len(cur[2]) >= target and len(chunks) - start < k - 1)):
+                chunks.append(cur)
+                cur = None
+            if cur is None:
+                cur = [a, b, t]
+            else:
+                cur[1], cur[2] = b, cur[2] + "　" + t
+        chunks.append(cur)
+        whole = len(chunks) - start == 1
+        for j, c in enumerate(chunks[start:]):
+            c += [whole, j == 0 and bool(_TELOP_SPEAKER.match(s[0][2]))]
+    # 3) 文1つで1枚の短いものが続くときは、まとめる
+    groups = []
+    for c in chunks:
+        g = groups[-1] if groups else None
+        if (g is not None and g[3] and c[3] and not c[4] and c[0] - g[1] <= TELOP_JOIN_GAP
+                and len(g[2]) + 1 + len(c[2]) <= TELOP_GROUP_CHARS):
+            g[1], g[2] = c[1], g[2] + "　" + c[2]
+        else:
+            groups.append(list(c))
+    # 4) 次のテロップまで出しておく（間が長いところは、読み終わってから少しだけ）
+    for i, g in enumerate(groups):
+        nxt = groups[i + 1][0] if i + 1 < len(groups) else None
+        if nxt is not None and nxt - g[1] <= TELOP_FILL_GAP:
+            g[1] = max(g[1], nxt)
+        else:
+            g[1] = g[1] + TELOP_HOLD if nxt is None else min(g[1] + TELOP_HOLD, nxt)
+    return [(g[0], g[1], g[2]) for g in groups]
+
+
 def make_telop(timeline_path, api_key, log=print, script_path=None):
     """台本どおりのテロップ（SRT）を作る。transcribe_srt の align_srt を呼ぶ。"""
     if not (TRANSCRIBE_DIR / "align_srt.py").exists():
@@ -311,6 +373,9 @@ def make_telop(timeline_path, api_key, log=print, script_path=None):
         if display:
             log("    テロップには台本の文字を使います（読み替え辞書などは音声だけ）")
         align_srt.run_timeline(Path(timeline_path), out, api_key, log=log, display=display)
+        entries = lengthen_telop(read_srt(out))
+        write_srt([(a, b, align_srt.wrap_text(t)) for a, b, t in entries], out)
+        log(f"    テロップは数語ずつまとめて、長めに出します（{len(entries)}枚）")
         try:
             import costs
             tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
