@@ -1713,7 +1713,7 @@ def baked_transition(video):
         return "baked"
 
 
-def slide_cuts(timeline_path):
+def transition_cuts(timeline_path):
     """スライドの区切りの時刻（素材の時間）。2枚目以降のスライドの始まり。"""
     tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
     return [float(s["start"]) for s in (tl.get("slides") or [])[1:] if s.get("start") is not None]
@@ -2025,7 +2025,7 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
             log("    スライドの切り替え：スライドの動画に、html2video の切り替えが入っているので、仕上げでは足しません"
                 "（「4 html2video」で書き出し直すと、仕上げで選んだ切り替えになります）")
     elif tr != "none":
-        plan["transition"] = {"type": tr, "sec": SLIDE_TRANSITION_SEC, "cuts": slide_cuts(timeline_path)}
+        plan["transition"] = {"type": tr, "sec": SLIDE_TRANSITION_SEC, "cuts": transition_cuts(timeline_path)}
         log(f"    スライドの切り替え：{SLIDE_TRANSITIONS[tr][0]}（{SLIDE_TRANSITION_SEC:g}秒）")
     plan["narrationGain"] = NARRATION_GAIN_DB if narration_gain is None else float(narration_gain)
     if plan["narrationGain"]:
