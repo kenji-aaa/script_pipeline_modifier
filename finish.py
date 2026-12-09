@@ -301,15 +301,24 @@ def script_display(script_path, timeline_path=None):
 # align_srt は「、」「。」ごとの短いテロップを作るので、それを数語ずつまとめ、文と文の間も消さずに出しておく。
 TELOP_GROUP_CHARS = 40       # 1枚にまとめる文字数の目安（2行に収まるくらい。1行 TELOP_WRAP 文字）
 TELOP_JOIN_GAP = 1.0         # 前のテロップとの間がこれ以下なら、同じ1枚にまとめてよい（文と文の間。スライドの変わり目は分ける）
-TELOP_FILL_GAP = 2.0         # 次のテロップまでの間がこれ以下なら、次が出るまで出しておく
-TELOP_HOLD = 0.8             # 間が長いとき（スライドの変わり目など）に、読み終わってから出しておく秒数
+TELOP_CUT_BEFORE = 1.0       # スライドが切り替わる（カット）この秒数前に消す（話し終わるのがもっと遅ければ、話し終わるまで）
 _TELOP_SPEAKER = re.compile(r"^[^\s：:、。]{1,16}[：:]")     # 「めたん：」で始まる＝話す人が変わる
 
 
-def lengthen_telop(entries):
+def slide_cuts(timeline_path):
+    """スライドの切り替わり（カット）の時刻と、動画の終わり：([時刻, ...], 終わり)。テロップと同じ時間軸（対話を抜いた時間軸）。"""
+    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
+    starts = sorted(float(s["start"]) for s in tl.get("slides", []) if s.get("start") is not None)
+    return starts[1:], float(tl.get("totalSec") or 0) or None
+
+
+def lengthen_telop(entries, cuts=(), total=None):
     """[(出る, 消える, 文字)] → まとめて長めにしたもの。
     文ごとに、2行に収まるくらいまでまとめる（長い文は同じくらいの長さに分ける）。短い文が続くときは、
-    話す人が同じで間が短ければ、文ごと1枚にまとめる。話す人が変わるところ・スライドの変わり目では分ける。"""
+    話す人が同じで間が短ければ、文ごと1枚にまとめる。話す人が変わるところ・スライドの変わり目では分ける。
+    次のテロップが出るまで出しておく。次がスライドの切り替わり（cuts）のあとなら、切り替わりの1秒前に消す。"""
+    cuts = sorted(cuts)
+    cut_after = lambda t: next((c for c in cuts if c > t + 1e-6), total)     # t のあとの最初の切り替わり（無ければ動画の終わり）
     import math
     # 1) 文に分ける：文の中の区切りは、前のテロップの終わり＝次の出だし（align_srt がそう作る）
     sents = []
@@ -323,9 +332,9 @@ def lengthen_telop(entries):
     # 2) 1つの文を、TELOP_GROUP_CHARS に収まるように、同じくらいの長さに分ける
     chunks = []          # [出る, 消える, 文字, 文の全部か, 話す人が変わる]
     for s in sents:
-        total = sum(len(t) for _, _, t in s) + len(s) - 1
-        k = max(1, math.ceil(total / TELOP_GROUP_CHARS))
-        target = total / k
+        n_chars = sum(len(t) for _, _, t in s) + len(s) - 1
+        k = max(1, math.ceil(n_chars / TELOP_GROUP_CHARS))
+        target = n_chars / k
         start, cur = len(chunks), None
         for a, b, t in s:
             if cur is not None and (len(cur[2]) + 1 + len(t) > TELOP_GROUP_CHARS
@@ -345,17 +354,21 @@ def lengthen_telop(entries):
     for c in chunks:
         g = groups[-1] if groups else None
         if (g is not None and g[3] and c[3] and not c[4] and c[0] - g[1] <= TELOP_JOIN_GAP
-                and len(g[2]) + 1 + len(c[2]) <= TELOP_GROUP_CHARS):
+                and len(g[2]) + 1 + len(c[2]) <= TELOP_GROUP_CHARS
+                and cut_after(g[0]) == cut_after(c[0])):            # スライドをまたいでまとめない
             g[1], g[2] = c[1], g[2] + "　" + c[2]
         else:
             groups.append(list(c))
-    # 4) 次のテロップまで出しておく（間が長いところは、読み終わってから少しだけ）
+    # 4) 次のテロップが出るまで出しておく。次がスライドの切り替わりのあとなら、切り替わりの1秒前まで
     for i, g in enumerate(groups):
         nxt = groups[i + 1][0] if i + 1 < len(groups) else None
-        if nxt is not None and nxt - g[1] <= TELOP_FILL_GAP:
-            g[1] = max(g[1], nxt)
-        else:
-            g[1] = g[1] + TELOP_HOLD if nxt is None else min(g[1] + TELOP_HOLD, nxt)
+        cut = cut_after(g[0])
+        if nxt is not None and (cut is None or nxt <= cut + 1e-6):
+            g[1] = max(g[1], nxt)                         # 同じスライドの中：次のテロップまで
+        elif cut is not None:
+            g[1] = min(max(g[1], cut - TELOP_CUT_BEFORE), cut)   # 切り替わりの1秒前（話し終わるのが遅ければ話し終わりまで。切り替わりは越えない）
+            if nxt is not None:
+                g[1] = min(g[1], nxt)
     return [(g[0], g[1], g[2]) for g in groups]
 
 
@@ -373,7 +386,8 @@ def make_telop(timeline_path, api_key, log=print, script_path=None):
         if display:
             log("    テロップには台本の文字を使います（読み替え辞書などは音声だけ）")
         align_srt.run_timeline(Path(timeline_path), out, api_key, log=log, display=display)
-        entries = lengthen_telop(read_srt(out))
+        cuts, total = slide_cuts(timeline_path)
+        entries = lengthen_telop(read_srt(out), cuts, total)
         write_srt([(a, b, align_srt.wrap_text(t)) for a, b, t in entries], out)
         log(f"    テロップは数語ずつまとめて、長めに出します（{len(entries)}枚）")
         try:

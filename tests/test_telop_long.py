@@ -23,11 +23,17 @@ class TelopLongTests(unittest.TestCase):
             "ずんだもん：今日はケーキ屋さんなのだ",
             "めたん：そうね　まずは仕事を見てみましょう"])
 
-    def test_stays_until_next(self):
-        out = F.lengthen_telop(SRT)
-        self.assertEqual(out[0][1], 3.7)                    # 文と文の間も消さずに、次が出るまで
-        self.assertAlmostEqual(out[1][1], 6.0 + F.TELOP_HOLD)   # スライドの変わり目（間が長い）は少しだけ
-        self.assertAlmostEqual(out[-1][1], 17.0 + F.TELOP_HOLD)
+    def test_stays_until_next_and_ends_1s_before_cut(self):
+        cuts, total = [8.0, 11.0], 19.0                     # スライド2は 8秒、スライド3は 11秒から。動画は 19秒
+        out = F.lengthen_telop(SRT, cuts, total)
+        self.assertEqual(out[0][1], 3.7)                    # 同じスライドの中：文と文の間も消さずに、次が出るまで
+        self.assertAlmostEqual(out[1][1], 7.0)              # 次はスライドが切り替わったあと：切り替わりの1秒前に消す
+        self.assertAlmostEqual(out[2][1], 10.0)
+        self.assertAlmostEqual(out[-1][1], 18.0)            # 最後は動画の終わりの1秒前
+
+    def test_speech_running_late_is_not_cut_off(self):
+        out = F.lengthen_telop([(0.0, 7.6, "話し終わるのが切り替わりの近く")], [8.0], 10.0)
+        self.assertAlmostEqual(out[0][1], 7.6)              # 話し終わるまでは出す（切り替わりは越えない）
 
     def test_long_sentence_is_split_evenly(self):
         pieces = [(i * 1.0, i * 1.0 + 1.0, "あ" * 12) for i in range(6)]    # 1文で 12×6＋5 = 77文字
