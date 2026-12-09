@@ -2813,6 +2813,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/ttsReading":              # スライド1枚の読み上げ用の文章（空なら取り消し）
                 if not self._ok_path(q, body.get("dir", "")):
                     return self._send(403, {"error": "forbidden"})
+                if body.get("toScript"):               # 台本にも同じ直しを入れる（スライド・テロップの文字も変わる）
+                    if not self._ok_path(q, body.get("script", "")):
+                        return self._send(403, {"error": "forbidden"})
+                    busy = busy_writer(Path(body["script"]).parent, SCRIPT_WRITERS)
+                    if busy:
+                        return self._send(409, {"error": busy})
+                    return self._send(200, {"ok": True, **TT.reading_to_script(body["script"], body["dir"], body["name"],
+                                                                                 body["n"], body["base"], body.get("reading") or "",
+                                                                                 start=body.get("start"))})
                 TT.save_reading(body["dir"], body["name"], body["n"], body["base"], body.get("reading"))
                 return self._send(200, {"ok": True})
             if path == "/api/slideImage":              # 画像の差し替え：自分の画像を入れる・AI の画像に戻す・アイコンにする

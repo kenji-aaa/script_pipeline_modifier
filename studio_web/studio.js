@@ -2631,7 +2631,8 @@ async function loadTts() {
       <b class="sn">スライド${x.n}</b><span class="pk">${KIND_TTS[x.kind] || x.kind}</span>
       <span class="txt" title="${esc(x.say)}">${esc(x.text.replace(/<#[\d.]+#>/g, "").replace(/\n/g, " "))}
         ${x.readingFrom === "reading" ? `<span class="rd">読みを修正</span>` : x.readingFrom === "dict" ? `<span class="rd">辞書で読み替え・間</span>` : ""}
-        ${x.staleReading ? `<span class="rd warn">台本が変わったので読みの修正を確認</span>` : ""}</span>
+        ${x.staleReading ? `<span class="rd warn">台本が変わったので読みの修正を確認</span>` : ""}
+        ${x.readingFrom && sayPlain(x.say) !== sayPlain(x.text) ? `<span class="say"><b>🔊 読み上げる音</b>${esc(sayPlain(x.say))}</span>` : ""}</span>
       <span class="tags">${x.engineChanged ? `<span class="tag" title="今の設定とは違う音声エンジンで作った音声です（作り直さなくても使えます。声をそろえたいときは作り直してください）">${x.engine === "voicevox" ? "VOICEVOX" : "MiniMax"} の声</span>` : ""}${x.done ? "" : x.changed ? `<span class="tag warn" title="台本の文か、読み（辞書・読みの修正）が、音声を作ったときと違います">台本・読みが変わった</span>` : `<span class="tag">まだ</span>`}${rcTag(x)}</span>
       ${x.kind === "silent" ? `<span></span>` : `<button class="ghost small" data-tts-read="${x.n}">読み</button>`}
       ${x.audio ? `<button class="play-btn" data-play-src="${fileUrl(x.audio, x.done ? 1 : Date.now())}">▶ ${x.seconds ? x.seconds + "秒" : "再生"}</button>` : `<span></span>`}
@@ -2639,7 +2640,62 @@ async function loadTts() {
     </div>`).join("");
   renderRcNext(TTS_JUST_MADE);
   TTS_JUST_MADE = false;
+  renderTtsAll();
 }
+// 読み上げる音を、印（間・感情・サウンド）を外した文字にする（一覧で、表示する文字と並べて見せる）
+function sayPlain(t) {
+  return String(t || "").replace(/<#[\d.]+#>|\{\/?emotion(?::[a-z]+)?\}|\((?:breath|laughs|sighs|coughs|clear-throat|groans|pant|inhale|exhale|chuckle)\)/g, "").replace(/\n/g, " ").trim();
+}
+// 全部を通して再生：スライドの音声を順に鳴らす。スライドの間は、動画と同じ（終わりの無音＋次の頭の無音）
+const ttsGap = () => {
+  const s = (ST && ST.tts) || {};
+  return { lead: Number(s.videoLeadSec) || 0, tail: Number(s.videoTailSec) || 0, silent: Number(s.videoSilentSlideSec) || 3 };
+};
+function renderTtsAll() {
+  const g = ttsGap(), has = TTS && TTS.items.some((x) => x.audio);
+  $("btnTtsAll").disabled = !has;
+  $("ttsAllNote").textContent = has
+    ? `スライドの間は ${+(g.tail + g.lead).toFixed(2)}秒（終わりの無音 ${g.tail}秒＋頭の無音 ${g.lead}秒）。動画と同じ間で、続けて聞けます。`
+    : "音声ができたら、全部を続けて聞けます。";
+}
+let TTS_ALL = null;     // 通しで再生している間 {stop}
+function stopTtsAll() { if (TTS_ALL) TTS_ALL.stop(); }
+$("btnTtsAll").onclick = async () => {
+  if (TTS_ALL) return stopTtsAll();
+  if (PLAYER) PLAYER.pause();
+  const g = ttsGap();
+  let stopped = false, cur = null, timer = null, wake = null;
+  const wait = (sec) => new Promise((r) => { wake = r; timer = setTimeout(r, sec * 1000); });
+  TTS_ALL = { stop: () => { stopped = true; if (cur) cur.pause(); clearTimeout(timer); if (wake) wake(); } };
+  $("btnTtsAll").textContent = "■ 止める";
+  const rows = () => [...document.querySelectorAll("#ttsItems .tts-item")];
+  const mark = (i) => rows().forEach((r, k) => r.classList.toggle("playing", k === i));
+  try {
+    const items = TTS.items;
+    for (let i = 0; i < items.length && !stopped; i++) {
+      const x = items[i];
+      mark(i);
+      rows()[i]?.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (x.kind === "silent" || !x.audio) { await wait(x.kind === "silent" ? g.silent : 0.8); continue; }
+      if (i > 0) await wait(g.lead);
+      if (stopped) break;
+      cur = new Audio(fileUrl(x.audio, x.done ? 1 : Date.now()));
+      await new Promise((r) => { cur.onended = cur.onpause = cur.onerror = r; cur.play().catch(r); });
+      if (!stopped && i < items.length - 1) await wait(g.tail);
+    }
+  } finally {
+    mark(-1);
+    TTS_ALL = null;
+    $("btnTtsAll").textContent = "▶ 全部を通して再生";
+  }
+};
+$("btnTtsGap").onclick = () => {
+  if (SIMPLE) document.querySelector("#smTts")?.setAttribute("open", "");
+  $("ttsSetBox").open = true;
+  $("ttsLead").scrollIntoView({ block: "center" });
+  $("ttsLead").focus();
+  toast("「動画用（秒）」の「頭の無音」と「終わりの無音」を足した長さが、スライドの間になります。変えたら「設定を保存」を押してください。");
+};
 $("ttsScript").addEventListener("change", () => { CARRY.script = $("ttsScript").value; saveCarry(); loadTts(); });
 // 読み替え辞書
 let DICT = null, DICT_BASE = null;
@@ -2740,7 +2796,7 @@ document.addEventListener("click", (e) => {
   const mm = ttsEngine() !== "voicevox";           // 感情・サウンドは MiniMax だけ（VOICEVOX は読まずに捨てる）
   // 文の数（tts.count_sentences と同じ数え方：印を外し、改行を消して「。」で区切った、空でないもの）
   const kuten = (t) => String(t).replace(RD_TOKEN_RE, (m) => m.length > 1 ? "" : m).replace(/\n/g, "").split("。").filter((p) => p.trim()).length;
-  modal(`スライド${x.n}の読み上げ用の文章`, `
+  modal(`スライド${x.n}の読み上げる音`, `
     <style>
       .rd-box{padding:10px 12px;border-radius:8px;font:14px/1.9 'Yu Gothic UI',sans-serif;white-space:normal;word-break:break-all}
       .rd-del{background:#fde2e1;color:#b42318;text-decoration:line-through;border-radius:3px}
@@ -2749,13 +2805,23 @@ document.addEventListener("click", (e) => {
       .rd-del .rd-tag{background:#fbd0cd;color:#b42318}
       .rd-add .rd-tag{background:#ffe08a;color:#7a4d00}
       .rd-legend span{padding:0 6px;border-radius:3px;margin-right:6px}
+      .rd-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+      .rd-pair>div{border:2px solid #e3e7ec;border-radius:10px;padding:8px 12px;background:#fff}
+      .rd-pair>div:last-child{border-color:#9fd6c8;background:#eef8f5}
+      .rd-pair p{margin:4px 0 0;font:15px/1.8 'Yu Gothic UI',sans-serif;word-break:break-all}
+      .rd-script{display:flex;gap:8px;align-items:flex-start;margin-top:10px;padding:8px 12px;border:2px dashed #f0c36d;border-radius:10px;background:#fffaf0;color:var(--ink)}
     </style>
-    <p class="note" style="margin:0 0 10px">音声を作るときだけ、下の文章で読みます。台本やスライドの文字は変わりません。読み方をひらがなにする・間を入れる、などに使います。</p>
-    <div class="row" style="justify-content:space-between;align-items:baseline;margin:0"><b style="font-size:13px">台本と、読ませ方の違い</b>
-      <span class="note rd-legend"><span class="rd-del">台本から消した</span><span class="rd-add">読み上げで変えた・足した</span></span></div>
+    <div class="rd-pair">
+      <div><b>📄 表示する文字</b><span class="note">（台本・スライド・テロップ）</span><p id="rdShown"></p></div>
+      <div><b>🔊 読み上げる音</b><span class="note">（音声だけ）</span><p id="rdHeard"></p></div>
+    </div>
+    <p class="note" style="margin:8px 0 10px">下の「読み上げる音」を直すと、<b>音声だけ</b>がその読み方になります。表示する文字はそのままです。
+      <br>例：表示する文字「重要度」→ 読み上げる音「じゅうようど」。画面とテロップには「重要度」と出て、声は「じゅうようど」と読みます。</p>
+    <div class="row" style="justify-content:space-between;align-items:baseline;margin:0"><b style="font-size:13px">表示する文字と、読み上げる音の違い</b>
+      <span class="note rd-legend"><span class="rd-del">表示する文字から消した</span><span class="rd-add">読み上げる音で変えた・足した</span></span></div>
     <div class="rd-box" id="rdDiffView" style="background:#f6f8fa;border:1px solid #e3e7ec;margin-top:6px"></div>
     <div class="note" id="rdDiffNote" style="margin:4px 0 12px"></div>
-    <b style="font-size:13px">読み上げ用の文章（ここを直します）</b>${x.readingFrom === "dict" ? `<span class="note">　いまは辞書で読み替えた文章です</span>` : ""}
+    <b style="font-size:13px">読み上げる音（ここを直します）</b>${x.readingFrom === "dict" ? `<span class="note">　いまは辞書で読み替えた文章です</span>` : ""}
     <div class="row" style="margin:6px 0"><span class="note" style="min-width:150px">間を入れる（カーソルの位置）：</span>
       ${[0.3, 0.5, 1].map((v) => `<button class="ghost small" data-rd-pause="${v}">${v}秒</button>`).join("")}</div>
     ${mm ? `<div class="row" style="margin:6px 0"><span class="note" style="min-width:150px">感情（選んだ範囲。無ければ全体）：</span>
@@ -2765,11 +2831,16 @@ document.addEventListener("click", (e) => {
       ${ST.ttsSounds.map(([k, v]) => `<button class="ghost small" data-rd-sound="${k}">${esc(v)}</button>`).join("")}</div>` : ""}
     <textarea id="rdText" rows="${Math.max(4, x.say.split("\n").length + 2)}" style="font:14px/1.75 'Yu Gothic UI',sans-serif">${esc(x.say)}</textarea>
     <div class="note" id="rdWarn" style="margin-top:4px"></div>
+    ${(x.kind === "narration" || x.kind === "dialogue") && !/<#/.test(x.text) ? `<label class="chk rd-script" title="語尾を変えた・言葉を足したなど、言い方そのものを直したときに使います。台本を書き換えるので、スライド・テロップの文字も同じになります（前の台本は「台本の履歴」に残ります）">
+      <input type="checkbox" id="rdToScript"> <span><b>台本にも同じ直しを入れる</b>（スライド・テロップの文字も変わります）
+      <br><span class="note">語尾を変えた・言葉を足したときはチェック。読み方だけ（ひらがな・間）のときは、チェックしません。</span></span></label>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:10px">
       <button class="ghost" id="rdClear">修正を取り消す（台本と辞書で読む）</button><button id="rdSave">保存</button></div>`);
   // 違いを見せ直す（打つたびに）
   const refresh = () => {
     const say = $("rdText").value;
+    $("rdShown").innerHTML = esc(sayPlain(x.text));
+    $("rdHeard").innerHTML = esc(sayPlain(say)) || `<span class="note">（空）</span>`;
     const d = rdDiff(x.text, say);
     $("rdDiffView").innerHTML = d.map(([k, t]) => k === "same" ? rdShow(t) : `<span class="rd-${k}">${rdShow(t)}</span>`).join("");
     const n = d.filter(([k]) => k !== "same").reduce((c, [k], i, arr) => c + (k === "add" && i > 0 && arr[i - 1][0] === "del" ? 0 : 1), 0);
@@ -2783,10 +2854,24 @@ document.addEventListener("click", (e) => {
   $("rdText").addEventListener("input", refresh);
   refresh();
   const save = async (reading) => {
+    const toScript = !!reading && !!$("rdToScript")?.checked;
+    if (toScript && sayPlain(reading) === sayPlain(x.text)) return toast("表示する文字と同じなので、台本は変わりません。読み方だけの直しは、チェックを外して保存してください。");
+    if (toScript && !confirm(`スライド${x.n}の台本を、次の文に書き換えます。スライド・テロップの文字も変わります。
+
+${sayPlain(reading)}
+
+（前の台本は「台本の履歴」に残ります）`)) return;
     try {
-      await api("/api/ttsReading", { dir: PROJ.dir, name: $("ttsName").value.trim(), n: x.n, base: x.text, reading });
-      closeModal(); await loadTts();
-      toast(reading ? "保存しました。このスライドは「作り直しが必要」になりました（「音声を作る」で作り直せます）。" : "取り消しました。");
+      const r = await api("/api/ttsReading", { dir: PROJ.dir, name: $("ttsName").value.trim(), n: x.n, base: x.text, reading,
+                                                toScript, script: toScript ? $("ttsScript").value : undefined,
+                                                start: toScript ? x.say : undefined });
+      closeModal();
+      if (toScript) await openProject(PROJ.dir);
+      await loadTts();
+      toast(!reading ? "取り消しました。"
+        : toScript ? "台本にも入れました。音声を作り直してください。スライドを作ったあとなら、スライドの「台本の変更を反映」も押してください。"
+          + (r.keptReading ? "（間などの印は、読み上げる音に残しています）" : "")
+        : "保存しました。このスライドは「作り直しが必要」になりました（「音声を作る」で作り直せます）。");
     } catch (err) { toast(err.message); }
   };
   const put = (ta, a, z, tag, selectAll) => {
@@ -2885,6 +2970,7 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   if (PLAYING === b) { PLAYER.pause(); return; }
   if (PLAYER) PLAYER.pause();
+  stopTtsAll();
   PLAYER = new Audio(b.dataset.playSrc);
   const label = b.textContent;
   const a = PLAYER;
@@ -2908,7 +2994,8 @@ document.addEventListener("click", (e) => {
   a.ontimeupdate = a.onloadedmetadata = show;
   rng.oninput = () => { drag = true; show(); };
   rng.onchange = () => { if (a.duration) a.currentTime = rng.value / 1000 * a.duration; drag = false; show(); };
-  const done = () => { b.classList.remove("on"); b.textContent = label; bar.remove(); if (PLAYING === b) PLAYING = null; };
+  row.classList.add("playing");
+  const done = () => { b.classList.remove("on"); row.classList.remove("playing"); b.textContent = label; bar.remove(); if (PLAYING === b) PLAYING = null; };
   a.onended = a.onpause = done;
   a.play().catch(done);
 });

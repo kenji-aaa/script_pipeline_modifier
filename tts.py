@@ -1330,3 +1330,71 @@ def export_video(project_dir, name, script_path, st=None, log=print):
     shutil.rmtree(tmp, ignore_errors=True)
     log(f"✅ 動画用に書き出しました：{out}（{timeline['totalSec']:.1f}秒）")
     return out
+
+
+_TOKEN_RE = re.compile(TAG_RE.pattern + r"|[\s\S]")
+
+
+def merge_edit(base, start, edited):
+    """人が直したところだけを台本に入れる。base＝台本、start＝直す前の読み上げる音（辞書の読み替え・前の読みの修正入り）、
+    edited＝直したあと。start→edited で変えたところを base に当てる（辞書や読みの修正で変わっていたところは、
+    人が触っていなければ台本の文字のまま）。印は外す。"""
+    import difflib
+    B, D, E = (_TOKEN_RE.findall(x or "") for x in (base, start, edited))
+    kept = [False] * len(D)
+    ins = [[] for _ in range(len(D) + 1)]           # D[d] の前に入った文字
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, D, E, autojunk=False).get_opcodes():
+        if op == "equal":
+            for k in range(i2 - i1):
+                kept[i1 + k] = True
+        else:
+            ins[i1] += E[j1:j2]
+    out = []
+    for op, b1, b2, d1, d2 in difflib.SequenceMatcher(None, B, D, autojunk=False).get_opcodes():
+        if op == "equal":
+            for k in range(b2 - b1):
+                out += ins[d1 + k]
+                if kept[d1 + k]:
+                    out.append(B[b1 + k])
+            continue
+        # 台本と読み上げる音が違うところ（辞書の読み替えなど）：人が触っていなければ台本の文字のまま、触っていれば直したほう
+        out += ins[d1]
+        touched = any(not kept[d] for d in range(d1, d2)) or any(ins[d] for d in range(d1 + 1, d2))
+        if touched:
+            for d in range(d1, d2):
+                if d > d1:
+                    out += ins[d]
+                if kept[d]:
+                    out.append(D[d])
+        else:
+            out += B[b1:b2]
+    out += ins[len(D)]
+    return strip_tags("".join(out))
+
+
+def reading_to_script(script_path, project_dir, name, n, base, reading, start=None):
+    """読み上げる音の直し（語尾を変えた・言葉を足した）を、台本にも入れる（スライド・テロップの文字も変わる）。
+    印（間・感情・サウンド）は台本には入れない。印があれば、読み上げる音の直しとして残す。戻り値：{saved, keptReading}"""
+    import script_edit as SE
+    item = next((it for it in items_from_script(script_path) if it["n"] == int(n)), None)
+    if not item or item["text"] != base:
+        raise TTSError("台本が、この画面を開いたあとに変わっています。画面を読み直してから、もう一度直してください。")
+    if item["kind"] not in ("narration", "dialogue"):
+        raise TTSError("タイトル・章扉のスライドは、台本に入れられません（台本の画面で直してください）。")
+    text = P.read_input(script_path)
+    order, blocks = P.split_slides(text)
+    body = [l.strip() for l in blocks[int(n)].split("\n")[1:] if l.strip()]
+    if "\n".join(body) != base:          # 読まない行（（…））などが混ざっている：形が崩れないよう、ここでは直さない
+        raise TTSError("このスライドの台本には、読み上げない行が入っているので、ここからは直せません（台本の画面で直してください）。")
+    merged = merge_edit(base, start if start is not None else base, reading)
+    new = "\n".join(l.strip() for l in merged.split("\n") if l.strip())
+    if count_sentences(new) != count_sentences(base):
+        raise TTSError("「。」の数が台本と違うので、台本に入れられません（文の数を変えないでください）。")
+    loaded = SE.load(script_path)["slides"]
+    for s in loaded:
+        if s["n"] == int(n):
+            s["text"] = new
+    r = SE.save(script_path, [{"n": s["n"], "text": s["text"]} for s in loaded])
+    kept = reading.strip() != new          # 間などの印がある：新しい台本に対する読み上げの直しとして残す
+    save_reading(project_dir, name, n, new, reading if kept else None)
+    return {"saved": r["saved"], "keptReading": kept}
