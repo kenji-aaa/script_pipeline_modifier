@@ -38,7 +38,12 @@ with sync_playwright() as p:
     page.wait_for_timeout(1500)
     # メンバー（料金を見せない人）の表示にする：画面の表示だけ。設定・メンバー登録は変えない
     page.evaluate("() => { ST.serverMode = true; ST.role = 'member'; ST.user = 'メンバー'; document.getElementById('btnBulk').hidden = true; renderServer(); }")
+    # 画面の表示だけ：読み替え辞書を変えたあとの「音声を作り直して」の知らせを出さない（デモの動画の音声が古くなっていても、絵には関係ないため）。
+    # 担当でない人の書き出し止め（札・薄いボタン）も出さない（見ている人を、工程の担当者として表示する）
+    page.evaluate("() => { window.staleAudio = () => null; window.audioOf = () => null; }")
     page.evaluate("p => openProject(p)", PROJ)
+    page.wait_for_timeout(1500)
+    page.evaluate("() => { const o = ((PROJ && PROJ.parts || {}).h2v || {}).owner; if (o) ST.user = o; }")
     page.wait_for_timeout(2000)
     page.add_script_tag(content=MARK_JS)
 

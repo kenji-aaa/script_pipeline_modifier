@@ -67,7 +67,12 @@ with sync_playwright() as p:
     marks(page, [("#sidebar", "1", 0), ("#main", "2", -6)])
     shot(page, "g00_start")
 
+    # 画面の表示だけ：読み替え辞書を変えたあとの「音声を作り直して」の知らせを出さない（デモの動画の音声が古くなっていても、絵には関係ないため）。
+    # 担当でない人の書き出し止め（札・薄いボタン）も出さない（見ている人を、工程の担当者として表示する）
+    page.evaluate("() => { window.staleAudio = () => null; window.audioOf = () => null; }")
     page.evaluate("p => openProject(p)", PROJ)
+    page.wait_for_timeout(1500)
+    page.evaluate("() => { const o = ((PROJ && PROJ.parts || {}).h2v || {}).owner; if (o) ST.user = o; }")
     page.wait_for_timeout(2000)
     page.add_script_tag(content=MARK_JS)
     page.evaluate(HIDE_OTHERS)
@@ -121,6 +126,8 @@ with sync_playwright() as p:
     # 8. 仕上げ（素材のそろい具合）
     tab(page, "5")
     page.wait_for_timeout(1500)
+    # スライドの動画は、切り替えなしで書き出したもの（仕上げで切り替えを選べる、ふつうの形）として見せる（画面の表示だけ）
+    page.evaluate("() => { PROJ.materials.forEach((m) => { if (m.baked) m.baked = 'none'; }); renderFinTrans(); }")
     marks(page, [("#finTimeline", "1", 4), ("#finTelop", "2", 4), ("#finSlides", "3", 2), ("#finDialogues", "4", 2)])
     shot(page, "g08_ready", "article.card.ready", 14)
 
