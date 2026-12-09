@@ -386,7 +386,12 @@ _KAKEAI_MODE = {
     "rewrite": "・元の台本の内容（説明・例・数字・話の順番）は全部残す。消したり、新しい主張を足したりしない\n"
                "・会話らしい言い方に直してよい。{B} の短い問いかけ・あいづち（「どういうこと？」「なるほど」など）は"
                "足してよい（1スライドに1〜3回まで）\n"
-               "・話し言葉にするが、研修としての丁寧さは保つ",
+               "・話し言葉にするが、研修としての丁寧さは保つ（ただし、下の口調の決まりがある人は、その口調にする）",
+}
+# キャラクターの口調（会話らしく直すときだけ使う。忠実は言葉を変えないので使わない）
+KAKEAI_CHARA_STYLE = {
+    "ずんだもん": "語尾は「〜のだ」「〜なのだ」にする（例：「そうなのだ！」「それってどういうことなのだ？」「なるほどなのだ」）。"
+                  "「〜です」「〜ですね」「〜んですね」は使わない。一人称は「ボク」",
 }
 
 
@@ -406,7 +411,10 @@ def kakeai_speakers(speakers):
 def kakeai_prompt(speakers, faithful):
     a, b = kakeai_speakers(speakers)
     mode = _KAKEAI_MODE["faithful" if faithful else "rewrite"]
-    return load_prompt(KAKEAI_PROMPT).replace("{MODE}", mode).replace("{A}", a).replace("{B}", b)
+    style = "" if faithful else "\n".join(f"・{n} の口調：{KAKEAI_CHARA_STYLE[n]}"
+                                          for n in (a, b) if n in KAKEAI_CHARA_STYLE)
+    return (load_prompt(KAKEAI_PROMPT).replace("{MODE}", mode).replace("{STYLE}", style)
+            .replace("{A}", a).replace("{B}", b))
 
 
 def strip_speaker_labels(script, speakers):

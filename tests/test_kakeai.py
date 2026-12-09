@@ -50,3 +50,9 @@ def test_slides_hide_names():
     s = slides.parse_script("スライド1\nタイトル\n\nスライド2\nめたん：こんにちは。今日は話すわ。\nずんだもん：よろしくなのだ。\n\n"
                             "スライド3\nめたん：はい。\nずんだもん：うん。")
     assert s[1]["sentences"] == ["こんにちは。", "今日は話すわ。", "よろしくなのだ。"]
+
+
+def test_zundamon_noda_only_when_rewriting():
+    assert "のだ" in P.kakeai_prompt(SP, False)
+    assert "の口調" not in P.kakeai_prompt(SP, True)            # 忠実は言葉を変えない
+    assert "{STYLE}" not in P.kakeai_prompt(["Aさん", "Bさん"], False)
