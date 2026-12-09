@@ -1682,6 +1682,67 @@ def _put_in_place(tmp_out, out):
                       "そのソフトを閉じてから、もう一度書き出してください。")
 
 
+# ---- スライドの切り替え（12/9）：素材（html2video）には入れず、仕上げでかける ------------------------
+# 素材に焼き込むと、1枚だけ作り直したり Premiere で並べ替えたりしたとき、切り替えに前の絵が残る。
+# 仕上げでは、スライドの区切りの時刻（timeline.json）で、前のスライドの最後の「長さ」ぶんに、
+# 次のスライドの最初の絵を重ねて切り替える（動画の長さ・声との合い方は変えない。html2video と同じ考え方）
+SLIDE_TRANSITIONS = {"push": ("プッシュ", "slideleft"), "fade": ("フェード", "fade"),
+                     "wipe": ("ワイプ", "wipeleft"), "none": ("なし（カット）", None)}
+DEFAULT_SLIDE_TRANSITION = "push"
+SLIDE_TRANSITION_SEC = 1.0
+
+
+def baked_note_path(video):
+    v = Path(video)
+    return v.with_name("." + v.name + ".切り替え.json")
+
+
+def save_baked_transition(video, baked):
+    """html2video で書き出したスライドの動画に、切り替えが入っているか（"none"＝入っていない／"baked"＝入っている）。"""
+    try:
+        write_text_atomic(baked_note_path(video), json.dumps({"baked": "none" if baked == "none" else "baked"}))
+    except OSError:
+        pass
+
+
+def baked_transition(video):
+    """スライドの動画の切り替え："none"（入っていない）／"baked"（入っている。印が無い前の動画も、入っているとみなす）。"""
+    try:
+        return json.loads(baked_note_path(video).read_text(encoding="utf-8")).get("baked") or "baked"
+    except (OSError, ValueError, AttributeError):
+        return "baked"
+
+
+def slide_cuts(timeline_path):
+    """スライドの区切りの時刻（素材の時間）。2枚目以降のスライドの始まり。"""
+    tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig"))
+    return [float(s["start"]) for s in (tl.get("slides") or [])[1:] if s.get("start") is not None]
+
+
+def slides_chain(src_label, a, b, cuts, tr, norm_v, tag):
+    """素材の [a, b] を、中の区切りで切り替えながらつなぐ filter の行。戻り値：(行のリスト, 出口のラベル)。"""
+    xf, sec = SLIDE_TRANSITIONS[tr["type"]][1], float(tr["sec"])
+    inner = [t for t in cuts if a + 0.05 < t < b - 0.05]
+    if not xf or not inner:
+        return [f"{src_label}trim=start={a:.4f}:end={b:.4f},setpts=PTS-STARTPTS,{norm_v}[{tag}]"], tag
+    edges = [a] + inner + [b]
+    n = len(edges) - 1
+    lines = [f"{src_label}split={n}" + "".join(f"[{tag}s{i}]" for i in range(n))]
+    for i in range(n):
+        lines.append(f"[{tag}s{i}]trim=start={edges[i]:.4f}:end={edges[i + 1]:.4f},setpts=PTS-STARTPTS,{norm_v}[{tag}p{i}]")
+    cur, length = f"{tag}p0", edges[1] - edges[0]
+    for i in range(1, n):
+        d = min(sec, (edges[i] - edges[i - 1]) / 2, (edges[i + 1] - edges[i]) / 2)
+        if d < 0.1:                                 # 短すぎるスライド：切り替えずにつなぐ
+            lines.append(f"[{cur}][{tag}p{i}]concat=n=2:v=1:a=0[{tag}x{i}]")
+        else:                                       # 次のスライドの最初の絵を d 秒のばして重ねる（長さは変わらない）
+            lines.append(f"[{tag}p{i}]tpad=start_duration={d:.4f}:start_mode=clone[{tag}q{i}]")
+            lines.append(f"[{cur}][{tag}q{i}]xfade=transition={xf}:duration={d:.4f}:offset={length - d:.4f}[{tag}x{i}]")
+        cur, length = f"{tag}x{i}", length + edges[i + 1] - edges[i]
+    lines.append(f"[{cur}]null[{tag}]")
+    return lines, tag
+
+
 DIALOGUE_DIP_SEC = 1.0      # 対話パートの前後のつなぎ：暗転の長さ（暗くなる半分＋明るくなる半分）。0 で切り替えなし
 DIALOGUE_DIP_AUDIO = 0.2    # 暗転のところの声のフェード（片側の秒数。プツッという音を防ぐ。声を食わないよう短く）
 
@@ -1741,7 +1802,12 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
     for k, c in enumerate(plan["clips"]):
         dur = c["src_out"] - c["src_in"]
         if c["kind"] == "slides":
-            graph.append(f"[0:v]trim=start={c['src_in']:.4f}:end={c['src_out']:.4f},setpts=PTS-STARTPTS,{norm_v}[v{k}]")
+            if plan.get("transition"):            # スライドの区切りで切り替える（素材に切り替えが入っていないとき）
+                lines, _ = slides_chain("[0:v]", c["src_in"], c["src_out"], plan["transition"]["cuts"],
+                                        plan["transition"], norm_v, f"v{k}")
+                graph.extend(lines)
+            else:
+                graph.append(f"[0:v]trim=start={c['src_in']:.4f}:end={c['src_out']:.4f},setpts=PTS-STARTPTS,{norm_v}[v{k}]")
             ng = plan.get("narrationGain") or 0
             boost = f",volume={ng:.2f}dB,alimiter=limit=0.95:level=disabled" if ng else ""
             graph.append(f"[1:a]atrim=start={c['src_in']:.4f}:end={c['src_out']:.4f},asetpts=PTS-STARTPTS,{norm_a}{boost}[a{k}]")
@@ -1940,18 +2006,27 @@ def add_title(plan, title, credits, material_dir, thumb, name, log=print):
 
 def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_srt=None,
            premiere=True, mp4=False, burn=False, log=print, slides_json=None, bgm=None, narration_gain=None,
-           premiere_project=False, title=None, credits=None, insert_title=False):
+           premiere_project=False, title=None, credits=None, insert_title=False, slide_transition=None):
     """仕上げの書き出し。戻り値：書き出したファイルの一覧。
     title：冒頭のタイトルの画面に出す題（None なら足さない）。credits：その下に出す文（["VOICEVOX:ずんだもん", …]）。
     タイトルの絵は「完成」に <名前>_サムネイル.png としても書く。
     insert_title：冒頭に3秒のタイトルの画面を入れるか（既定は入れない。表紙のスライドに題とクレジットがあるため。サムネイルは作る）"""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    baked = baked_transition(slides_video) if slides_video else "baked"     # 差し替える前の動画で見る
     if premiere:      # Premiere が拡大してしまう書き方の動画は、直したコピーに差し替える
         mat = out_dir.parent / "動画素材"
         slides_video = premiere_safe(slides_video, mat, log) if slides_video else slides_video
         dialogue_videos = {k: (premiere_safe(v, mat, log) if v else v) for k, v in dialogue_videos.items()}
     plan = build_plan(timeline_path, slides_video, dialogue_videos)
+    tr = slide_transition if slide_transition in SLIDE_TRANSITIONS else DEFAULT_SLIDE_TRANSITION
+    if baked != "none":
+        if tr != "none":
+            log("    スライドの切り替え：スライドの動画に、html2video の切り替えが入っているので、仕上げでは足しません"
+                "（「4 html2video」で書き出し直すと、仕上げで選んだ切り替えになります）")
+    elif tr != "none":
+        plan["transition"] = {"type": tr, "sec": SLIDE_TRANSITION_SEC, "cuts": slide_cuts(timeline_path)}
+        log(f"    スライドの切り替え：{SLIDE_TRANSITIONS[tr][0]}（{SLIDE_TRANSITION_SEC:g}秒）")
     plan["narrationGain"] = NARRATION_GAIN_DB if narration_gain is None else float(narration_gain)
     if plan["narrationGain"]:
         log(f"    声の音量（ナレーション・対話）：{plan['narrationGain']:+.1f}dB")

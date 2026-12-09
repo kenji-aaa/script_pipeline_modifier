@@ -1337,7 +1337,9 @@ def project(d):
     materials = []
     for f in sorted(set(list((d / MATERIAL_DIR).glob("*.mp4")) + [Path(v) for v in videos])):
         materials.append({"path": str(f), "name": str(f.relative_to(d)), "duration": video_duration(f),
-                          "mtime": f.stat().st_mtime})
+                          "mtime": f.stat().st_mtime,
+                          # スライドの動画に html2video の切り替えが入っているか（入っていなければ、仕上げでかける）
+                          "baked": FN.baked_transition(f) if f.name.startswith("スライド_") else None})
     finished = sorted(str(f) for f in (d / FINISH_DIR).glob("*")
                       if f.is_file() and not f.name.startswith(".")) if (d / FINISH_DIR).is_dir() else []
     return {"materials": materials, "materialDir": str(d / MATERIAL_DIR), "finishDir": str(d / FINISH_DIR),
@@ -2596,6 +2598,9 @@ class Handler(BaseHTTPRequestHandler):
             dest = alt
         if dest.parent.name == MATERIAL_DIR and dest.name.startswith(("スライド_", "対話_")):
             auto_take_part(dest.parent.parent, "h2v" if dest.name.startswith("スライド_") else "skit", self._user(q))
+        if dest.parent.name == MATERIAL_DIR and dest.name.startswith("スライド_") and dest.suffix.lower() == ".mp4":
+            # html2video で切り替えを入れずに書き出したか（入れていなければ、仕上げで切り替えをかける）
+            FN.save_baked_transition(dest, q.get("trans", ["baked"])[0])
         if dest.suffix.lower() == ".mp4" and dest.parent.name == MATERIAL_DIR:
             try:          # Premiere で拡大されないよう、ピクセル比の書き方を標準に直す（finish.premiere_safe と同じ理由）
                 if FN.needs_sar_fix(dest):

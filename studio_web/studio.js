@@ -1671,9 +1671,26 @@ function renderFinish() {
   if (!$("finBgmTrans").value) $("finBgmTrans").value = ST.bgmTransition;
   if (!$("finBgmFade").value) $("finBgmFade").value = ST.bgmFade;
   if (!$("finBgmFadeIn").value) $("finBgmFadeIn").value = ST.bgmFadeIn;
+  renderFinTrans();
   if (TAB === "5") loadBgmPlan();
 }
-$("finSlides").onchange = () => { (CARRY.finish ||= {}).slides = $("finSlides").value; saveCarry(); renderFinSlidesNote(); if ($("finBgm").checked) loadBgmPlan(); };
+$("finSlides").onchange = () => { (CARRY.finish ||= {}).slides = $("finSlides").value; saveCarry(); renderFinSlidesNote(); renderFinTrans(); if ($("finBgm").checked) loadBgmPlan(); };
+// スライドの切り替え（仕上げでかける）。選んだものはこのパソコンに覚える
+try { $("finTrans").value = localStorage.getItem("studio.finTrans") || "push"; } catch (e) { /* 覚えられなくても動く */ }
+if (!$("finTrans").value) $("finTrans").value = "push";
+$("finTrans").onchange = () => {
+  try { localStorage.setItem("studio.finTrans", $("finTrans").value); } catch (e) { /* 覚えられなくても動く */ }
+  renderFinTrans();
+};
+function renderFinTrans() {
+  const v = PROJ && PROJ.materials.find((m) => m.path === $("finSlides").value);
+  const baked = v && v.baked === "baked";
+  $("finTrans").disabled = !!baked;
+  $("finTransNote").innerHTML = baked
+    ? `<b class="warn">この動画には html2video の切り替えが入っています（前に書き出したもの）。仕上げでは足しません。</b>
+       「4 html2video」で書き出し直すと、ここで選んだ切り替えになります`
+    : "スライドとスライドのつなぎ目にかけます（1秒）。動画の長さと声の合い方は変わりません";
+}
 // 素材のそろい具合：行ごとに ✓（緑）・要作り直し（黄）・まだ（灰）の印
 function renderReady() {
   const t = ttsOf(CARRY.timeline);
@@ -1861,7 +1878,7 @@ function finishBody() {
               premiere: $("finPremiere").checked, mp4: true, burn: !!t.telop, titleCard: false,
               premiereProject: $("finPremiere").checked && $("finPrproj").checked,
               narrationGain: Number.isFinite(parseFloat($("finNarGain").value)) ? parseFloat($("finNarGain").value) : ST.narrationGain,
-              slidesJson: (slideOf(CARRY.slideDir) || {}).slidesJson || null };
+              slidesJson: (slideOf(CARRY.slideDir) || {}).slidesJson || null, slideTransition: $("finTrans").value };
   if ($("finBgm").checked) {
     if (!o.slidesJson) return "BGM を付けるには、3 スライド作成でスライドを選んでください（章の区切りに使います）。";
     const tracks = {};
@@ -3981,7 +3998,8 @@ function loadTool(frame, status, name, key, slot, force, onload) {
 }
 // ファイルをサーバーに送る。トンネル（Cloudflare）は1回100MBまでなので、50MBずつに分けて送る
 const CHUNK = 50 * 1024 * 1024;
-async function uploadFile(blob, dest, onProgress) {
+async function uploadFile(blob, dest, onProgress, extra) {
+  const more = Object.entries(extra || {}).map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("");
   const parts = Math.max(1, Math.ceil(blob.size / CHUNK));
   const uid = Math.random().toString(36).slice(2, 12);
   // 1つの部分は、通信の失敗・サーバー側の失敗（5xx。トンネルの 524 など）なら3回まで送り直す。
@@ -3992,7 +4010,7 @@ async function uploadFile(blob, dest, onProgress) {
     for (let tryNo = 0; tryNo < 3; tryNo++) {
       err = null;
       try {
-        r = await fetch(`/api/upload?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(dest)}&part=${i}&parts=${parts}&uid=${uid}&offset=${i * CHUNK}`,
+        r = await fetch(`/api/upload?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(dest)}&part=${i}&parts=${parts}&uid=${uid}&offset=${i * CHUNK}${more}`,
                         { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob.slice(i * CHUNK, (i + 1) * CHUNK) });
         j = await r.json().catch(() => ({}));
         if (r.ok || r.status < 500) break;
@@ -4010,12 +4028,12 @@ async function uploadFile(blob, dest, onProgress) {
   }
 }
 // 書き出した MP4 を 動画素材\ に保存する
-async function saveMaterial(blob, name, status) {
+async function saveMaterial(blob, name, status, extra) {
   const dir = PROJ.dir;
   const dest = `${PROJ.dir}\\動画素材\\${name.replace(/[\\/:*?"<>|]/g, "_")}`;
   $(status).textContent = "書き出した動画を「動画素材」に保存中…";
   try {
-    const res = await uploadFile(blob, dest, (i, n) => { if (n > 1) $(status).textContent = `書き出した動画を「動画素材」に保存中…（${i}/${n}）`; });
+    const res = await uploadFile(blob, dest, (i, n) => { if (n > 1) $(status).textContent = `書き出した動画を「動画素材」に保存中…（${i}/${n}）`; }, extra);
     $(status).textContent = res && res.note ? `⚠ ${res.note}（6 仕上げで使えます）`
       : `「動画素材\\${baseName(dest)}」に保存しました（6 仕上げで使えます）`;
     if (res && res.note) toast(res.note);
@@ -4036,7 +4054,7 @@ function hookH2VExport(win, doc, sd) {
     if (!href.startsWith("blob:") || href === last) return;
     last = href;
     const blob = await (await win.fetch(href)).blob();
-    await saveMaterial(blob, `スライド_${sd.name.replace(/[\\/]/g, "_")}.mp4`, "h2vStatus");
+    await saveMaterial(blob, `スライド_${sd.name.replace(/[\\/]/g, "_")}.mp4`, "h2vStatus", { trans: h2vBakedTransition(win, doc) });
     const still = win.__h2vStillSlides || [];
     if (still.length) {        // アニメが写っていないスライドがある（書き出し中に窓が隠れていたときなど）
       const msg = `⚠ スライド${still.join("・")}でアニメーションが写っていない可能性があります。窓を前に出したまま、もう一度書き出してください。`;
@@ -4094,16 +4112,46 @@ function loadH2V(force) {
     if (!live()) return;                // 待つ間に、別のスライドの読み込みが始まった
     if (typeof win.setupFromHtml !== "function") throw new Error("html2video の読み込み口が見つかりません");
     await win.setupFromHtml(await f.text(), f.name);
-    // 切り替えの既定：プッシュ・← 左へ・1秒（html2video は前回の設定を自動で戻すので、毎回ここで揃える）
-    for (const [id, v] of [["transitionType", "push"], ["transitionDir", "left"], ["transitionSec", "1"]]) {
+    // スライドの切り替えは、素材には入れない（なし＝カット）。切り替えは「6 仕上げ」でかける（12/9）。
+    // 素材に焼き込むと、あとで1枚だけ差し替えたり並べ替えたりしたとき、切り替えに前の絵が残ってしまうため。
+    // html2video は前回の設定・スライドごとの設定を自動で戻すので、毎回ここで「なし」に揃え、設定の欄は隠す
+    for (const [id, v] of [["transitionType", "none"], ["transitionDir", "left"], ["transitionSec", "1"]]) {
       const el = doc.getElementById(id);
       if (el) { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
     }
+    try { win.eval("if (state) state.slideTransitions = []"); } catch (e) { /* 古い html2video */ }
+    hideH2VTransitions(doc);
     const tlFile = tl ? await fetchFile(tl, "application/json") : null;
     if (!live()) return;
     if (tlFile) putFile(doc, "timelineInput", tlFile);
     hookH2VExport(win, doc, sd);
   });
+}
+// html2video の切り替えの設定（全体・スライドごと）を隠し、「仕上げでかける」と書いておく
+function hideH2VTransitions(doc) {
+  const sel = doc.getElementById("transitionType"), row = sel && sel.closest(".row");
+  if (!row || row.dataset.studioHidden) return;
+  row.dataset.studioHidden = "1";
+  row.style.display = "none";       // hidden は道具の CSS（.row の display）に負けるので style で消す
+  const hint = row.nextElementSibling;
+  if (hint && hint.matches("p.hint") && /切り替え/.test(hint.textContent)) hint.style.display = "none";
+  const nav = doc.getElementById("transitionNav");
+  if (nav) nav.style.display = "none";
+  const note = doc.createElement("p");
+  note.className = "hint";
+  note.textContent = "スライドの切り替え（プッシュ・フェードなど）は、ここでは付けません（なし＝カット）。「6 仕上げ」で付けます。"
+    + "あとで1枚だけ作り直したり、Premiere で並べ替えたりしても、つなぎ目に前の絵が残りません。";
+  row.after(note);
+}
+// 書き出した動画に、切り替えが入っているか：none（入っていない）／baked（入っている）
+function h2vBakedTransition(win, doc) {
+  try {
+    const type = doc.getElementById("transitionType").value;
+    const own = JSON.parse(win.eval("JSON.stringify((state && state.slideTransitions || []).filter(Boolean))") || "[]");
+    return type === "none" && own.every((o) => !o.type || o.type === "inherit" || o.type === "none") ? "none" : "baked";
+  } catch (e) {
+    return "baked";
+  }
 }
 function loadSkit(force) {
   const d = dialoguesFor(CARRY.timeline).find((x) => x.timing === CARRY.dialogue);

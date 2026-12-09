@@ -383,6 +383,10 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
           <div class="row"><label>テロップ</label><span id="finTelop"></span>
             <button class="ghost small" id="btnTelop"></button></div>
           <div class="row"><label>スライドの動画</label><select id="finSlides"></select></div>
+          <div class="row"><label>スライドの切り替え</label><select id="finTrans">
+              <option value="push">プッシュ（左へ押し出す）</option><option value="fade">フェード</option>
+              <option value="wipe">ワイプ</option><option value="none">なし（カット）</option></select>
+            <span class="note" id="finTransNote">スライドとスライドのつなぎ目にかけます（1秒）</span></div>
           <div id="finSlidesNote"></div>
           <div id="finDialogues"></div>
           <p class="note">html2video・SkitScope で書き出した MP4 は、自動で「動画素材」に保存され、ここで選べます。</p>
