@@ -53,6 +53,6 @@ def test_slides_hide_names():
 
 
 def test_zundamon_noda_only_when_rewriting():
-    assert "のだ" in P.kakeai_prompt(SP, False)
+    assert "のだ" in P.kakeai_prompt(SP, False) and "わね" in P.kakeai_prompt(SP, False)
     assert "の口調" not in P.kakeai_prompt(SP, True)            # 忠実は言葉を変えない
     assert "{STYLE}" not in P.kakeai_prompt(["Aさん", "Bさん"], False)
