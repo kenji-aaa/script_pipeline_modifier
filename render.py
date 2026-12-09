@@ -337,8 +337,9 @@ POP_CSS = """
 .pop .title-mark,.pop .accent-bar{display:none}
 .pop .title-page:not(.has-image) .frame{align-items:center;text-align:center}
 .pop .title-page:not(.has-image) .kicker,.pop .title-page:not(.has-image) .subtitle{align-self:center}
-.pop .title-page:not(.has-image) .frame::before{content:"";position:absolute;left:50%;top:50%;width:1520px;height:640px;
-  transform:translate(-50%,-50%) rotate(-3deg);border:6px solid #fff;border-radius:50%;pointer-events:none}
+.pop .title-page:not(.has-image) .frame::before{content:"";position:absolute;left:50%;top:50%;width:1360px;height:600px;
+  transform:translate(-50%,-50%) rotate(-2deg);border:6px solid #fff;border-radius:56px;pointer-events:none}
+/* ↑ 前は border-radius:50% の平たい楕円で、丸を横に引き伸ばしたように見えた（12/9）。角の丸い枠にする */
 /* 章扉：青の全面、番号はオレンジのギザギザ */
 .pop .section-page{background:var(--accent2)}
 .pop .section-page h2{color:#fff;font-size:84px}
