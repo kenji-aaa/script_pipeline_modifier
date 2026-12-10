@@ -1959,6 +1959,9 @@ function imgMode() { return CARRY.imgMode === "pick" ? "pick" : "auto"; }
 function pickedFor(script) { return ((CARRY.imagePick || {})[script] || []).slice().sort((a, b) => a - b); }
 function videoFor(script) { return ((CARRY.videoPick || {})[script] || []).slice().sort((a, b) => a - b); }
 function diagramFor(script) { return ((CARRY.diagramPick || {})[script] || []).slice().sort((a, b) => a - b); }
+// 自分の画像（スライドを作る前に選ぶ）：使うスライド（CARRY.ownPick）と、用意した画像（台本の要約の prepared）
+function ownFor(script) { return ((CARRY.ownPick || {})[script] || []).slice().sort((a, b) => a - b); }
+function preparedFor(script) { return ((PROJ && PROJ.scriptSummaries[script]) || {}).prepared || {}; }
 // 見せ方の判定（AI）：台本ごとに保存済みのものを1回だけ読みに行く（理由の表示用。選択は上書きしない）
 const VPLAN = {};
 function visualPlanFor(script) {
@@ -2019,38 +2022,73 @@ function renderImagePick() {
   const script = $("selScript").value;
   const sm = (PROJ && PROJ.scriptSummaries[script]) || {};
   const chosen = new Set(pickedFor(script)), vids = new Set(videoFor(script)), dgs = new Set(diagramFor(script));
+  const owns = new Set(ownFor(script)), prep = preparedFor(script);
   const kinds = { title: "タイトル", chapter: "章扉", dialogue: "対話", content: "本文" };
   const vp = visualPlanFor(script);
   const ai = new Map(((vp && vp.slides) || []).map((x) => [x.n, x]));
   const MODE_JA = { image: "画像", diagram: "図解", text: "文字" };
   $("imgPick").innerHTML = (sm.slides || []).map((x) => {
-    const can = (x.kind === "title" && !none) || x.kind === "content";
+    const can = x.kind === "title" || x.kind === "content";     // 自分の画像は、画像なしのテイストでも入れられる
     const canImg = !none, canVideo = vids.has(x.n) && x.kind === "content";   // 動画（Veo）は使わない。前に動画にしたスライドだけ残す
     const canDiagram = x.kind === "content";
-    const mode = dgs.has(x.n) && canDiagram ? "diagram" : vids.has(x.n) && canVideo ? "video"
+    const mode = owns.has(x.n) && can ? "own" : dgs.has(x.n) && canDiagram ? "diagram" : vids.has(x.n) && canVideo ? "video"
       : chosen.has(x.n) && can && canImg ? "image" : "none";
-    const sel = can ? `<select data-media="${x.n}">
+    const pr = prep[x.n];
+    const own = mode === "own" ? `<span class="own-pick">${pr
+        ? `<img src="${fileUrl(pr.path, Math.round(pr.mtime || 0))}" alt="スライド${x.n}の用意した画像"><button type="button" class="ghost small" data-own-file="${x.n}">替える</button>`
+        : `<button type="button" class="small" data-own-file="${x.n}">画像を選ぶ…</button><b class="warn">まだ選んでいません</b>`}</span>` : "";
+    const sel = can ? `<select data-media="${x.n}" aria-label="スライド${x.n}に入れるもの">
         <option value="none" ${mode === "none" ? "selected" : ""}>なし</option>
         ${canImg ? `<option value="image" ${mode === "image" ? "selected" : ""}>画像</option>` : ""}
+        <option value="own" ${mode === "own" ? "selected" : ""}>自分の画像</option>
         ${canVideo ? `<option value="video" ${mode === "video" ? "selected" : ""}>動画</option>` : ""}
         ${canDiagram ? `<option value="diagram" ${mode === "diagram" ? "selected" : ""}>図解</option>` : ""}</select>` : `<span class="pm"></span>`;
     // 画像の置き方（このスライドだけ）：画像のスライドだけ選べる
     const lays = { "": "置き方：全体の設定", ...(ST.imageLayouts || {}) };
     delete lays.theme;
     const curLay = ((CARRY.layoutPick || {})[script] || {})[x.n] || "";
-    const laySel = mode === "image" ? `<select class="play" data-lay="${x.n}" title="このスライドの画像の置き方">${
+    const laySel = mode === "image" || mode === "own" ? `<select class="play" data-lay="${x.n}" title="このスライドの画像の置き方">${
       Object.entries(lays).map(([k, v]) => `<option value="${k}" ${k === curLay ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>` : "";
     const a = ai.get(x.n);
     const why = a ? `<span class="pai" title="${esc(a.reason)}">AI：${MODE_JA[a.mode]}${a.reason ? `（${esc(a.reason)}）` : ""}</span>` : "";
-    return `<label class="${can ? (mode === "video" ? "on vid" : mode === "diagram" ? "on dg" : mode === "image" ? "on" : "") : "off"}">${sel}
-      <span class="pn">スライド${x.n}</span><span class="pk">${kinds[x.kind] || x.kind}</span>${laySel}${why}<span>${esc(x.label || "")}</span></label>`;
+    return `<label class="${can ? (mode === "video" ? "on vid" : mode === "diagram" ? "on dg" : mode === "own" ? "on own" : mode === "image" ? "on" : "") : "off"}">${sel}
+      <span class="pn">スライド${x.n}</span><span class="pk">${kinds[x.kind] || x.kind}</span>${own}${laySel}${why}<span>${esc(x.label || "")}</span></label>`;
   }).join("") || `<p class="note" style="padding:8px 12px">台本のスライド構成を読めませんでした。</p>`;
-  const nImg = none ? 0 : [...chosen].filter((n) => !vids.has(n)).length, nVid = none ? 0 : vids.size, nDg = dgs.size;
+  const nImg = none ? 0 : [...chosen].filter((n) => !vids.has(n) && !owns.has(n)).length, nVid = none ? 0 : vids.size, nDg = dgs.size;
   const usd = nImg * ST.imageCost + nVid * (ST.imageCost + ST.videoCost);
-  $("imgCount").textContent = `画像 ${nImg}枚・動画 ${nVid}本・図解 ${nDg}枚` + C(`（${JPY(usd)}${nVid ? `／動画は1本 ${JPY(ST.videoCost)}` : ""}）`)
+  $("imgCount").textContent = `画像 ${nImg}枚・${owns.size ? `自分の画像 ${owns.size}枚・` : ""}動画 ${nVid}本・図解 ${nDg}枚` + C(`（${JPY(usd)}${nVid ? `／動画は1本 ${JPY(ST.videoCost)}` : ""}）`)
     + (vp && vp.stale ? "　※AIの判定のあとで台本が変わりました" : "");
 }
-$("numMax").addEventListener("input", () => renderImagePick());     // 推奨と違うときだけ「推奨にする」を出す
+$("numMax").addEventListener("input", () => renderImagePick());
+// 自分の画像を選ぶ：動画フォルダ\用意した画像\台本の名前\ に置いておき、スライドを作るときに AI の画像の代わりに使う
+function pickOwnImage(script, n) {
+  const inp = $("ownFile");
+  inp.value = "";
+  inp.onchange = async () => {
+    const file = inp.files[0];
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return toast("png・jpg（webp）の画像を選んでください。");
+    if (file.size > 40 * 1024 * 1024) return toast("画像が大きすぎます（40MB まで）。");
+    const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+    const dir = script.replace(/[\\/][^\\/]+$/, ""), stem = script.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "");
+    try {
+      toast(`スライド${n}の画像を送っています …`);
+      const up = await uploadFile(file, `${dir}\\用意した画像\\${stem}\\_upload_${n}.${ext}`);
+      const r = await api("/api/preparedImage", { script, n, src: up.path });
+      const sm = PROJ.scriptSummaries[script];
+      if (sm) sm.prepared = { ...(sm.prepared || {}), [n]: { path: r.path, mtime: r.mtime } };
+      toast(`スライド${n}に使う画像を選びました。スライドを作ると、AI の画像の代わりにこの画像が入ります（費用はかかりません）。`);
+    } catch (e) { toast("画像を入れられませんでした：" + e.message); }
+    renderImagePick();
+  };
+  inp.click();
+}
+$("imgPick").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-own-file]");
+  if (!b) return;
+  e.preventDefault();
+  pickOwnImage($("selScript").value, Number(b.dataset.ownFile));
+});     // 推奨と違うときだけ「推奨にする」を出す
 $("imgPick").addEventListener("change", (e) => {
   const ly = e.target.closest("select[data-lay]");
   if (ly) {             // このスライドの画像の置き方（空なら全体の設定）
@@ -2063,9 +2101,12 @@ $("imgPick").addEventListener("change", (e) => {
   const sel = e.target.closest("select[data-media]");
   if (!sel) return;
   const script = $("selScript").value, n = Number(sel.dataset.media);
-  const img = new Set(pickedFor(script)), vid = new Set(videoFor(script)), dg = new Set(diagramFor(script));
-  img.delete(n); vid.delete(n); dg.delete(n);
+  const img = new Set(pickedFor(script)), vid = new Set(videoFor(script)), dg = new Set(diagramFor(script)), own = new Set(ownFor(script));
+  img.delete(n); vid.delete(n); dg.delete(n); own.delete(n);
   if (sel.value === "image") img.add(n);
+  if (sel.value === "own") own.add(n);
+  CARRY.ownPick = { ...(CARRY.ownPick || {}), [script]: [...own] };
+  if (sel.value === "own" && !preparedFor(script)[n]) setTimeout(() => pickOwnImage(script, n), 0);   // まだ無ければ、すぐ選んでもらう
   if (sel.value === "video") { img.add(n); vid.add(n); }
   if (sel.value === "diagram") dg.add(n);          // 図解は横幅いっぱいに描くので、画像とは一緒にしない
   CARRY.imagePick = { ...(CARRY.imagePick || {}), [script]: [...img] };
@@ -3669,11 +3710,17 @@ $("btnSlides").onclick = async () => {
         + "一部だけ直したいときは、下の「できたスライド」の「作り直す ▾」を使ってください。残しておきたいときは、「詳しい設定」の「出力フォルダ名」を変えると別のフォルダに作れます。",
       ok: "上書きして作り直す", safeDefault: true })) return;
   if (imgMode() === "pick") o.diagramSlides = diagramFor(o.script);
-  if (imgMode() === "pick" && $("selTaste").value !== "none") {
-    o.imageSlides = pickedFor(o.script);
+  if (imgMode() === "pick") {          // 自分の画像は、画像なしのテイストでも使う
+    const prep = preparedFor(o.script);
+    o.ownSlides = ownFor(o.script).filter((n) => prep[n]);
+    const noPic = ownFor(o.script).filter((n) => !prep[n]);
+    if (noPic.length && !confirm(`スライド${noPic.join("・")}は「自分の画像」ですが、画像がまだ選ばれていません。このまま作りますか？（そのスライドは画像なしになります）`)) return;
     o.slideLayouts = (CARRY.layoutPick || {})[o.script] || {};
+  }
+  if (imgMode() === "pick" && $("selTaste").value !== "none") {
+    o.imageSlides = pickedFor(o.script).filter((n) => !ownFor(o.script).includes(n));
     o.videoSlides = videoFor(o.script);
-    if (!o.imageSlides.length && !confirm("画像を入れるスライドが選ばれていません。画像なしで作りますか？")) return;
+    if (!o.imageSlides.length && !o.ownSlides.length && !confirm("画像を入れるスライドが選ばれていません。画像なしで作りますか？")) return;
     if (o.videoSlides.length && !await ask({ service: "Google Veo", title: `動画を ${o.videoSlides.length}本 作ります`,
         usd: ST.videoCost * o.videoSlides.length,
         rows: [["スライド", o.videoSlides.join("・")], ["1本あたり", `約${Math.round(ST.videoCost * YEN_PER_USD)}円`]],
@@ -4426,5 +4473,6 @@ document.querySelectorAll("details.can-edit").forEach((d) => {
 });
 
 // スライドと声を合わせて見る（slide_timeline.js）
-$("btnSlideTl").onclick = () => { stopTtsAll(); openSlideTimeline(); };
-$("btnSlideTl2").onclick = () => openSlideTimeline();
+// （古い画面が残っていてボタンが無いときも、ほかの処理を止めない）
+if ($("btnSlideTl")) $("btnSlideTl").onclick = () => { stopTtsAll(); openSlideTimeline(); };
+if ($("btnSlideTl2")) $("btnSlideTl2").onclick = () => openSlideTimeline();

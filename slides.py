@@ -929,8 +929,10 @@ def telop_setting():
 def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=None,
              max_images=None, review=None, telop=None, out_dir=None, image_slides=None, video_slides=None,
              base=None, targets=None, diagram_slides=None, layout=None, slide_layouts=None, credit=None,
-             screen=None, still=False):
+             screen=None, still=False, own_images=None):
     """完成台本からスライド一式を作る。出力フォルダのパスを返す。
+    own_images：{スライド番号: 画像のパス}。そのスライドは画像の枠を取り、AI では作らずにこの画像を入れる
+    （画像なしのテイストでも、用意した画像のスライドだけ画像を入れる。費用はかからない）。
     screen：画面の形（"band"＝A スライド＋字幕の帯／"overlay"＝B 全画面に帯を重ねる。None なら記録しない）。
     still：スライドの中の動き（文字・枠が順に出てくる）をなくし、最初から全部出しておく。
     B は下に字幕の帯が重なるので、テロップ用に下を空けて作る。
@@ -958,12 +960,20 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
 
     theme_name = theme or llm.load_settings().get("theme") or render.DEFAULT_THEME
     taste, max_images = image_settings(theme_name, taste, max_images)
+    own_images = {int(n): Path(p) for n, p in (own_images or {}).items() if Path(p).is_file()}
+    if own_images:
+        image_slides = sorted(set(int(n) for n in (image_slides or [])) | set(own_images))
+        if taste == images.NO_IMAGE:          # 画像なしでも、用意した画像のスライドには入れる（AI の画像は作らない）
+            taste = image_settings(theme_name, "theme")[0]
+            if taste not in images.TASTES or taste == images.NO_IMAGE:
+                taste = "illustration"
     video_slides = sorted({int(n) for n in video_slides}) if video_slides else []
     if image_slides is not None or video_slides:
         image_slides = sorted({int(n) for n in (image_slides or [])} | set(video_slides))
         max_images = len(image_slides)
     use_images = taste != images.NO_IMAGE and max_images > 0
-    if use_images and image_conn is None:
+    need_ai = image_slides is None or any(n not in own_images for n in image_slides)
+    if use_images and image_conn is None and need_ai:
         image_conn = llm.Connection(llm.current_connection_name("image"), role="image")
 
     base_data = None
@@ -1002,7 +1012,9 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
     if use_images:
         which = (f"スライド{'・'.join(map(str, image_slides))}" if image_slides is not None
                  else f"最大{max_images}枚")
-        L(f"    画像: {images.TASTES[taste]['label']}（{which}）／{image_conn.describe()}")
+        L(f"    画像: {images.TASTES[taste]['label']}（{which}）／{image_conn.describe() if image_conn else 'AI は使いません'}")
+        if own_images:
+            L(f"    用意した画像：スライド{'・'.join(map(str, sorted(own_images)))}（AI では作りません）")
         if video_slides:
             vm, vr = videos.settings()
             L(f"    動画: スライド{'・'.join(map(str, video_slides))}（{videos.MODELS[vm]['label']} {vr}・"
@@ -1175,10 +1187,14 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
             L(f"    登場人物: {data['cast']}")
         palette = _palette(theme_name)
         for sl in targets:
+            if sl["n"] in own_images:
+                use_prepared_image(out, sl, own_images[sl["n"]])
+                L(f"    画像 スライド{sl['n']}：用意した画像を使います")
+                continue
             if sl["n"] in video_slides:
                 sl["image"]["forVideo"] = True       # 動画のファーストフレーム（確認画面に表示する）
             make_image(out, data, sl, image_conn, taste, palette, L)
-        if review:
+        if review and any(sl["n"] not in own_images for sl in targets):
             review(out, data, lambda sl: make_image(out, data, sl, image_conn, taste, palette, L,
                                                     use_cache=False))
         n_img = sum(1 for sl in targets if sl["image"].get("mode") == "image")
@@ -1473,6 +1489,70 @@ def preview_html(slides_json):
 # ---- 画像の差し替え（自分で用意した画像・別の AI で作った画像を入れる。AI は呼ばない） ----
 
 OWN_IMAGE_MAX = 2048          # 長い辺をこの大きさまでに縮める（スライドの HTML に埋め込むので重くしない）
+PREPARED_DIR = "用意した画像"   # スライドを作る前に、スライドごとに選んでおく自分の画像（動画フォルダ\用意した画像\台本の名前\）
+
+
+def _save_jpeg(src, dst):
+    """自分の画像（png・jpg・webp）を、スライド用の JPEG にする（透明は白に・向きを直す・大きすぎれば縮める）。(幅, 高さ)"""
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(src) as im:
+            im = ImageOps.exif_transpose(im)
+            if im.mode in ("RGBA", "LA", "P"):
+                im = im.convert("RGBA")
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                bg.paste(im, mask=im.split()[-1])
+                im = bg
+            else:
+                im = im.convert("RGB")
+            im.thumbnail((OWN_IMAGE_MAX, OWN_IMAGE_MAX))
+            Path(dst).parent.mkdir(parents=True, exist_ok=True)
+            im.save(dst, "JPEG", quality=90)
+            return im.size
+    except (OSError, ValueError) as e:
+        raise SlideError(f"画像を読めませんでした（png・jpg の画像を選んでください）：{e}")
+
+
+def prepared_dir(script_path):
+    return Path(script_path).parent / PREPARED_DIR / Path(script_path).stem
+
+
+def prepared_images(script_path):
+    """スライドを作る前に選んでおいた自分の画像：{スライド番号: パス}"""
+    d = prepared_dir(script_path)
+    out = {}
+    for f in d.glob("slide*.jpg") if d.is_dir() else []:
+        m = re.fullmatch(r"slide(\d+)\.jpg", f.name)
+        if m:
+            out[int(m.group(1))] = f
+    return out
+
+
+def set_prepared_image(script_path, n, src=None):
+    """スライド n に使う自分の画像を決める（src が無ければ取り消す）。送ってきた一時のファイルは消す。"""
+    n = int(n)
+    dst = prepared_dir(script_path) / f"slide{n:02d}.jpg"
+    if not src:
+        dst.unlink(missing_ok=True)
+        return None
+    if not Path(src).is_file():
+        raise SlideError("画像のファイルが見つかりません。")
+    try:
+        _save_jpeg(src, dst)
+    finally:
+        if Path(src).parent == dst.parent and Path(src).name.startswith("_upload_"):
+            Path(src).unlink(missing_ok=True)
+    return dst
+
+
+def use_prepared_image(out, sl, src):
+    """スライドを作るとき：AI に頼まず、用意した画像をこのスライドの画像にする（あとで AI の画像にも替えられる）。"""
+    img = sl["image"]
+    dst = Path(out) / "images" / f"slide{int(sl['n']):02d}_own_{time.strftime('%m%d%H%M%S')}.jpg"
+    _save_jpeg(src, dst)
+    img.update({"file": f"images/{dst.name}", "mode": "image", "source": "own"})
+    for k in ("aiFile", "forVideo"):
+        img.pop(k, None)
 
 
 def _slide_heading(sl):
@@ -1567,23 +1647,8 @@ def set_slide_image(slides_json, n, action, src=None):
             blocks = len(sl.get("blocks") or [])
             if sl.get("type") == "content" and blocks > B.MAX_BLOCKS_WITH_IMAGE:
                 raise SlideError(f"スライド{n}は部品が{blocks}つあり、画像を入れると収まりません（{B.MAX_BLOCKS_WITH_IMAGE}つまで）。")
-        try:
-            with Image.open(src) as im:
-                im = ImageOps.exif_transpose(im)
-                if im.mode in ("RGBA", "LA", "P"):
-                    im = im.convert("RGBA")
-                    bg = Image.new("RGB", im.size, (255, 255, 255))
-                    bg.paste(im, mask=im.split()[-1])
-                    im = bg
-                else:
-                    im = im.convert("RGB")
-                im.thumbnail((OWN_IMAGE_MAX, OWN_IMAGE_MAX))
-                w, h = im.size
-                dst = out / "images" / f"slide{int(n):02d}_own_{time.strftime('%m%d%H%M%S')}.jpg"
-                dst.parent.mkdir(exist_ok=True)
-                im.save(dst, "JPEG", quality=90)
-        except (OSError, ValueError) as e:
-            raise SlideError(f"画像を読めませんでした（png・jpg の画像を選んでください）：{e}")
+        dst = out / "images" / f"slide{int(n):02d}_own_{time.strftime('%m%d%H%M%S')}.jpg"
+        w, h = _save_jpeg(src, dst)
         if img is None:
             img = sl["image"] = {"scene": "", "aspect": "wide" if sl.get("type") == "title" else _aspect_of(w, h),
                                  "icon": None, "line": None, "motion": None}

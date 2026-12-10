@@ -528,6 +528,8 @@ def member_upload_ok(dest):
         return True
     if re.fullmatch(r"v\d+", dest.parent.name) and dest.parent.parent.name == DELIVER_DIR:
         return True
+    if dest.parent.parent.name == SL.PREPARED_DIR and dest.name.startswith("_upload_"):
+        return True             # スライドを作る前に選ぶ自分の画像（動画フォルダ\用意した画像\台本の名前\）
     return dest.parent.name == "images" and dest.parent.parent.name.endswith("_スライド") and dest.name.startswith("_upload_")
 
 
@@ -1240,7 +1242,9 @@ def script_summary(path):
             return "対話シーン"
         t = re.sub(r"<[^>]+>", "", p["sentences"][0]) if p["sentences"] else ""
         return t[:46] + ("…" if len(t) > 46 else "")
+    prep = SL.prepared_images(path)       # スライドを作る前に選んでおいた自分の画像
     return {"title": title,
+            "prepared": {str(n): {"path": str(f), "mtime": f.stat().st_mtime} for n, f in prep.items()},
             "slides": [{"n": p["n"], "kind": p["fixed"] or "content", "sentences": len(p["sentences"]),
                         "label": label(p)} for p in parsed]}
 
@@ -1761,8 +1765,18 @@ def run_slides(job, body):
                       diagram_slides=_ints(body.get("diagramSlides")),
                       layout=body.get("imageLayout", st["imageLayout"]),
                       slide_layouts=body.get("slideLayouts"), credit=slide_credit(body, st, job.log) or None,
-                      still=bool(body.get("still", st["slideStill"])))
+                      still=bool(body.get("still", st["slideStill"])), own_images=own_images_for(body, job.log))
     return {"outDir": str(out), "html": str(out / "training_animated.html")}
+
+
+def own_images_for(body, log):
+    """スライドを作る前に「自分の画像」を選んだスライド：{番号: 用意した画像}（見つからないものは知らせる）"""
+    want = _ints(body.get("ownSlides")) or []
+    have = SL.prepared_images(body["script"])
+    for n in want:
+        if n not in have:
+            log(f"    ⚠ スライド{n}：用意した画像が見つかりません（AI の画像か、画像なしで作ります）")
+    return {n: have[n] for n in want if n in have}
 
 
 def picture_sources_safe(d):
@@ -2853,6 +2867,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": str(e)})
                 auto_take_part(Path(p).parent.parent, "slides", self._user(q))
                 return self._send(200, {"slot": slot})
+            if path == "/api/preparedImage":           # スライドを作る前に、スライドごとに自分の画像を決める（src が無ければ取り消す）
+                script, src = body.get("script", ""), body.get("src")
+                if not self._ok_path(q, script) or not Path(script).is_file() or (src and (
+                        not self._ok_path(q, src) or Path(src).resolve().parent != SL.prepared_dir(script).resolve())):
+                    return self._send(403, {"error": "forbidden"})
+                try:
+                    f = SL.set_prepared_image(script, int(body.get("n")), src)
+                except (SL.SlideError, TypeError, ValueError) as e:
+                    return self._send(400, {"error": str(e)})
+                return self._send(200, {"ok": True, "path": str(f) if f else None,
+                                        "mtime": f.stat().st_mtime if f else None})
             if path == "/api/slidePreview":            # 画像の差し替え：今の内容のスライドの下書き（drop なら消す）
                 p = body.get("slidesJson", "")
                 if not self._ok_path(q, p) or not Path(p).is_file():
