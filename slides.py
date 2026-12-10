@@ -699,9 +699,11 @@ def browser_available():
         return False
 
 
-def apply_style_aspects(data, theme_name, slide_layouts=None):
+def apply_style_aspects(data, theme_name, slide_layouts=None, own_shapes=None):
     """画像を画面に敷く置き方のとき、画像の形を合わせる。
-    画面の端まで（ダイナミック）：本文は縦長、タイトルは横長。画面全体：どれも横長。"""
+    画面の端まで（ダイナミック）：本文は縦長、タイトルは横長。画面全体：どれも横長。
+    own_shapes：{スライド番号: 用意した画像の形（wide／square／tall）}。そのスライドは、画像が切れないように
+    枠を画像の形に合わせる（敷く置き方の枠と形が違えば「文字の横に置く」にする）。"""
     deck = render.image_layout(data, render.load_theme(theme_name))
     for sl in data["slides"]:
         img = sl.get("image") if isinstance(sl.get("image"), dict) else None
@@ -709,8 +711,58 @@ def apply_style_aspects(data, theme_name, slide_layouts=None):
         if img and want in render.IMAGE_LAYOUTS:
             img["layout"] = want
         lay = render.slide_layout(sl, deck)
-        if img and not img.get("file") and lay in ("bleed", "full"):
+        shape = (own_shapes or {}).get(sl.get("n"))
+        if img and shape:
+            fit_own_shape(sl, lay, shape, chosen=want in render.IMAGE_LAYOUTS)
+        elif img and not img.get("file") and lay in ("bleed", "full"):
             img["aspect"] = "wide" if lay == "full" or sl.get("type") == "title" else "tall"
+
+
+def own_layout_for(sl_type, lay, shape):
+    """用意した画像（形 shape）を、置き方 lay のスライドに切れずに入れるための (置き方, 枠の形)。"""
+    title = sl_type == "title"
+    if lay in ("bleed", "full"):
+        fits = shape == "wide" if (title or lay == "full") else shape == "tall"   # 敷く枠：表紙・画面全体は横長、端までは縦長
+        if fits:
+            return lay, shape
+        lay = "side"
+    return lay, ("square" if title and shape == "tall" else shape)   # 表紙の横の枠は横長・正方形だけ
+
+
+def fit_own_shape(sl, lay, shape, chosen=False):
+    """用意した画像のスライド：枠を画像の形に合わせる。chosen（人がこのスライドの置き方を選んだ）なら置き方は変えない。"""
+    img = sl["image"]
+    if chosen and lay != "side":          # 人が敷く置き方を選んだ：枠はその置き方の形（画像は切れることがある）
+        img["aspect"] = "wide" if lay == "full" or sl.get("type") == "title" else "tall"
+        return
+    new_lay, aspect = own_layout_for(sl.get("type"), lay, shape)
+    if new_lay != lay:
+        img.setdefault("ownFit", {"layout": img.get("layout"), "aspect": img.get("aspect")})
+        img["layout"] = new_lay
+    img["aspect"] = aspect
+
+
+def undo_own_fit(img):
+    """用意した画像に合わせて変えた置き方を、元（AI の画像の置き方）に戻す。"""
+    fit = img.pop("ownFit", None)
+    img.pop("ratio", None)
+    if fit:
+        for k in ("layout", "aspect"):
+            if fit.get(k):
+                img[k] = fit[k]
+            else:
+                img.pop(k, None)
+
+
+def image_shape(path):
+    """画像の形（wide／square／tall）。読めなければ None。"""
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(path) as im:
+            w, h = ImageOps.exif_transpose(im).size
+        return _aspect_of(w, h)
+    except Exception:
+        return None
 
 
 def measure_layout(data, rep, as_error=True, theme=None):
@@ -961,6 +1013,7 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
     theme_name = theme or llm.load_settings().get("theme") or render.DEFAULT_THEME
     taste, max_images = image_settings(theme_name, taste, max_images)
     own_images = {int(n): Path(p) for n, p in (own_images or {}).items() if Path(p).is_file()}
+    own_shapes = {n: sh for n, p in own_images.items() if (sh := image_shape(p))}
     if own_images:
         image_slides = sorted(set(int(n) for n in (image_slides or [])) | set(own_images))
         if taste == images.NO_IMAGE:          # 画像なしでも、用意した画像のスライドには入れる（AI の画像は作らない）
@@ -1077,7 +1130,7 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
             data = normalize(data, parsed, icons, rep, use_images, max_images, estimate_errors=not measured,
                              image_slides=image_slides, diagram_slides=diagram_slides)
             if measured and not rep.errors:
-                apply_style_aspects(data, theme_name, slide_layouts)
+                apply_style_aspects(data, theme_name, slide_layouts, own_shapes)
                 measure_layout(data, rep, theme=theme_name)
             if not rep.errors:
                 break
@@ -1119,7 +1172,7 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
                              image_slides=image_slides, diagram_slides=diagram_slides,
                              quality_targets=(targets if base_data is not None else {p['n'] for p in parsed}))
             if measured and not rep.errors:
-                apply_style_aspects(data, theme_name, slide_layouts)
+                apply_style_aspects(data, theme_name, slide_layouts, own_shapes)
                 measure_layout(data, rep, theme=theme_name)
         if not rep.errors:
             break
@@ -1174,7 +1227,7 @@ def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=No
     for sl, p in zip(data["slides"], parsed):
         sl["sentences"] = p["sentences"]
 
-    apply_style_aspects(data, theme_name, slide_layouts)
+    apply_style_aspects(data, theme_name, slide_layouts, own_shapes)
     # 4. 画像の生成 → 5. 確認（人）
     out = Path(out_dir) if out_dir else out_dir_for(script_path)
     retarget = set(targets or []) if base_data is not None else None
@@ -1549,8 +1602,8 @@ def use_prepared_image(out, sl, src):
     """スライドを作るとき：AI に頼まず、用意した画像をこのスライドの画像にする（あとで AI の画像にも替えられる）。"""
     img = sl["image"]
     dst = Path(out) / "images" / f"slide{int(sl['n']):02d}_own_{time.strftime('%m%d%H%M%S')}.jpg"
-    _save_jpeg(src, dst)
-    img.update({"file": f"images/{dst.name}", "mode": "image", "source": "own"})
+    w, h = _save_jpeg(src, dst)
+    img.update({"file": f"images/{dst.name}", "mode": "image", "source": "own", "ratio": round(w / max(h, 1), 3)})
     for k in ("aiFile", "forVideo"):
         img.pop(k, None)
 
@@ -1614,6 +1667,8 @@ def regen_image(slides_json, n, scene=None, log=print):
     conn = llm.Connection(llm.current_connection_name("image"), role="image")
     out = slides_json.parent
     old_own = out / img["file"] if img.get("source") == "own" and img.get("file") else None
+    if old_own:
+        undo_own_fit(img)                  # AI の画像は、もとの置き方の形で作る
     log(f"[画像] スライド{n}の画像を作り直します（{images.TASTES[taste]['label']}）：{img['scene']}")
     make_image(out, data, sl, conn, taste, _palette(theme), log, use_cache=False)
     if img.get("mode") != "image":
@@ -1655,7 +1710,12 @@ def set_slide_image(slides_json, n, action, src=None):
         elif img.get("source") != "own" and img.get("file"):
             img["aiFile"] = img["file"]                    # AI の画像に戻せるように
         old = out / img["file"] if img.get("source") == "own" and img.get("file") else None
-        img.update({"file": f"images/{dst.name}", "mode": "image", "source": "own"})
+        img.update({"file": f"images/{dst.name}", "mode": "image", "source": "own", "ratio": round(w / max(h, 1), 3)})
+        if sl.get("type") in ("title", "content"):      # 敷く枠と形が違えば、文字の横に画像の形の枠で置く
+            deck = render.image_layout(data, render.load_theme(data.get("theme") or render.DEFAULT_THEME))
+            lay = render.slide_layout(sl, deck)
+            if lay in ("bleed", "full"):
+                fit_own_shape(sl, lay, _aspect_of(w, h))
         if old and old.exists() and old != dst:
             old.unlink()
         sl.pop("video", None)                              # 動画のスライド：最初の画像が変わるので、動画は外す
@@ -1669,6 +1729,7 @@ def set_slide_image(slides_json, n, action, src=None):
         old = out / img["file"] if img.get("source") == "own" and img.get("file") else None
         img.update({"file": img.pop("aiFile"), "mode": "image"})
         img.pop("source", None)
+        undo_own_fit(img)
         if old and old.exists():
             old.unlink()
     elif action == "icon":

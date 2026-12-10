@@ -873,6 +873,23 @@ def plan_slide(sl):
     return P
 
 
+# 文字の横の画像の枠（幅, 高さ）。CSS の .content / .title-page .slide-img と同じ
+SIDE_BOX = {("content", "wide"): (600, 338), ("content", "square"): (480, 480), ("content", "tall"): (400, 600),
+            ("title", "wide"): (780, 439), ("title", "square"): (600, 600)}
+
+
+def own_box_style(sl, extra=""):
+    """用意した画像を文字の横に置くとき：枠をその画像の縦横の比率にする（いつもの枠の中に収まる大きさ。画像は切れない）。"""
+    img = _img(sl)
+    r = img.get("ratio")
+    box = SIDE_BOX.get((sl.get("type"), img.get("aspect")))
+    if img.get("source") != "own" or not isinstance(r, (int, float)) or r <= 0 or not box or "bleed" in extra:
+        return ""
+    w, h = box
+    w, h = (w, w / r) if w / r <= h else (h * r, h)
+    return f' style="width:{round(w)}px;height:{round(h)}px"'
+
+
 def image_html(sl, icons, attrs, base_dir, extra=""):
     """画像（data URI）か、画像が無い・アイコンに切り替えたときは大きなアイコン。
     画像はアニメーションさせず、スライドの表示と同時に出す（data-anim を付けない）。"""
@@ -891,7 +908,7 @@ def image_html(sl, icons, attrs, base_dir, extra=""):
                     f'<img src="{images.data_uri(f)}" alt="">'
                     f'<video data-slide-video muted playsinline preload="auto"{loop} '
                     f'src="data:video/mp4;base64,{base64.b64encode(vf.read_bytes()).decode("ascii")}"></video></div>')
-        return (f'<div class="slide-img {aspect}{extra}"{attrs}>'
+        return (f'<div class="slide-img {aspect}{extra}"{attrs}{own_box_style(sl, extra)}>'
                 f'<img src="{images.data_uri(f)}" alt=""></div>')
     ic = icon_svg(icons, img.get("icon") or "users")
     return f'<div class="slide-img {aspect} fallback{extra}"{attrs}>{ic}</div>'

@@ -78,5 +78,60 @@ class PreparedImageTest(unittest.TestCase):
             self.assertEqual(prompts[0][5], [1])
 
 
+
+class OwnShapeTest(unittest.TestCase):
+    """用意した画像は、枠を画像の形に合わせる（横長の画像が縦長の枠で切れないように）。"""
+
+    def test_layout_for_shape(self):
+        f = slides.own_layout_for
+        self.assertEqual(f("content", "bleed", "tall"), ("bleed", "tall"))     # 端までの枠は縦長：そのまま
+        self.assertEqual(f("content", "bleed", "wide"), ("side", "wide"))      # 横長は文字の横に横長の枠で
+        self.assertEqual(f("content", "bleed", "square"), ("side", "square"))
+        self.assertEqual(f("content", "full", "wide"), ("full", "wide"))
+        self.assertEqual(f("content", "full", "tall"), ("side", "tall"))
+        self.assertEqual(f("content", "side", "tall"), ("side", "tall"))
+        self.assertEqual(f("title", "bleed", "wide"), ("bleed", "wide"))       # 表紙は画面いっぱい（横長）
+        self.assertEqual(f("title", "bleed", "tall"), ("side", "square"))      # 表紙の横の枠に縦長は無い
+
+    def test_apply_style_aspects(self):
+        data = {"imageLayout": "bleed", "slides": [
+            {"n": 1, "type": "content", "image": {"aspect": "wide"}},
+            {"n": 2, "type": "content", "image": {"aspect": "wide"}},
+            {"n": 3, "type": "content", "image": {"aspect": "wide"}}]}
+        slides.apply_style_aspects(data, None, {"3": "bleed"}, {1: "wide", 3: "wide"})
+        s1, s2, s3 = (x["image"] for x in data["slides"])
+        self.assertEqual((s1.get("layout"), s1["aspect"]), ("side", "wide"))
+        self.assertEqual((s2.get("layout"), s2["aspect"]), (None, "tall"))      # AI の画像：これまでどおり
+        self.assertEqual((s3.get("layout"), s3["aspect"]), ("bleed", "tall"))   # 人が選んだ置き方は変えない
+
+    def test_image_shape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(slides.image_shape(_png(Path(tmp) / "a.png", (800, 400))), "wide")
+            self.assertEqual(slides.image_shape(_png(Path(tmp) / "b.png", (400, 400))), "square")
+            self.assertEqual(slides.image_shape(_png(Path(tmp) / "c.png", (300, 600))), "tall")
+            self.assertIsNone(slides.image_shape(Path(tmp) / "none.png"))
+
+
+
+
+class OwnBoxTest(unittest.TestCase):
+    def test_box_keeps_ratio_inside_frame(self):
+        import render
+        sl = {"type": "content", "image": {"aspect": "wide", "source": "own", "ratio": 1.5}}
+        self.assertEqual(render.own_box_style(sl), ' style="width:507px;height:338px"')
+        sl["image"].update(aspect="tall", ratio=0.5)
+        self.assertEqual(render.own_box_style(sl), ' style="width:300px;height:600px"')
+        self.assertEqual(render.own_box_style(sl, " bleed right"), "")       # 敷く置き方は枠のまま
+        sl["image"].pop("source")
+        self.assertEqual(render.own_box_style(sl), "")                       # AI の画像はこれまでどおり
+
+    def test_undo_own_fit(self):
+        sl = {"n": 2, "type": "content", "image": {"aspect": "tall"}}
+        slides.fit_own_shape(sl, "bleed", "wide")
+        self.assertEqual((sl["image"]["layout"], sl["image"]["aspect"]), ("side", "wide"))
+        slides.undo_own_fit(sl["image"])
+        self.assertEqual(sl["image"], {"aspect": "tall"})
+
+
 if __name__ == "__main__":
     unittest.main()
