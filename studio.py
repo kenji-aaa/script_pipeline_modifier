@@ -2489,6 +2489,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._file(f)
                 finally:
                     f.unlink(missing_ok=True)
+            if path == "/api/slideTiming":             # スライドと音声のプレビュー：声の長さ・文の出だし・スライドごとの間
+                d, script, name = q.get("dir", [""])[0], q.get("script", [""])[0], q.get("name", [""])[0]
+                if not self._ok_path(q, d) or not self._ok_path(q, script) or _BAD_NAME.search(name):
+                    return self._send(403, {"error": "forbidden"})
+                name = name or tts_name_for(d, script)
+                return self._send(200, {**TT.timeline_preview(d, name, script), "name": name})
             if path == "/api/tts":                     # 音声：スライドごとの状態・話者・費用の目安
                 if (not self._ok_path(q, q.get("dir", [""])[0]) or _BAD_NAME.search(q.get("name", [""])[0])
                         or (q.get("script", [""])[0] and not self._ok_path(q, q.get("script", [""])[0]))):
@@ -2811,6 +2817,10 @@ class Handler(BaseHTTPRequestHandler):
                     new = merge_entries(TT.load_pauses(), body.get("base"), body.get("pauses") or [],
                                         lambda x: (str(x.get("word", "")).strip(), "before" if x.get("where") == "before" else "after"))
                     return self._send(200, {"pauses": TT.save_pauses(new)})
+            if path == "/api/slideTiming":             # スライドごとの間を保存（このあと「動画用に書き出す」で timeline に入る）
+                if not self._ok_path(q, body.get("dir", "")) or _BAD_NAME.search(body.get("name", "")) or not body.get("name"):
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, {"ok": True, "gaps": TT.save_gaps(body["dir"], body["name"], body.get("gaps"))})
             if path == "/api/ttsReading":              # スライド1枚の読み上げ用の文章（空なら取り消し）
                 if not self._ok_path(q, body.get("dir", "")):
                     return self._send(403, {"error": "forbidden"})

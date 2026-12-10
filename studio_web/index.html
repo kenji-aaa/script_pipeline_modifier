@@ -182,7 +182,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <!-- 2 音声（MiniMax TTS） -->
       <div class="pane" data-pane="v" hidden>
         <details class="can-edit" data-ce="v" open><summary>✏️ この工程で直せること</summary>
-          <ul><li><b class="ce-k">読み方（音声だけ）</b><span>スライドの <b>読み</b> で直します。全部の動画で同じ読み方にするなら <b>読み替え辞書</b>。画面とテロップの文字は変わりません。</span></li><li><b class="ce-k">言い方（語尾・言葉を足す）</b><span><b>読み</b> で直して <b>台本にも同じ直しを入れる</b> にチェック。台本・スライド・テロップも同じになります。</span></li><li><b class="ce-k">声・速さ・間</b><span><b>声と間の設定</b>（声・速さ・文と文の間・スライドの間・かぎかっこ）と <b>間の登録</b>。</span></li><li><b class="ce-k">流れの確認</b><span><b>▶ 全部を通して再生</b> で、動画と同じ間で続けて聞けます。</span></li></ul>
+          <ul><li><b class="ce-k">読み方（音声だけ）</b><span>スライドの <b>読み</b> で直します。全部の動画で同じ読み方にするなら <b>読み替え辞書</b>。画面とテロップの文字は変わりません。</span></li><li><b class="ce-k">言い方（語尾・言葉を足す）</b><span><b>読み</b> で直して <b>台本にも同じ直しを入れる</b> にチェック。台本・スライド・テロップも同じになります。</span></li><li><b class="ce-k">声・速さ・間</b><span><b>声と間の設定</b>（声・速さ・文と文の間・スライドの間・かぎかっこ）と <b>間の登録</b>。</span></li><li><b class="ce-k">流れの確認</b><span><b>▶ 全部を通して再生</b> で、動画と同じ間で続けて聞けます。<b>🎞 スライドと合わせて見る</b> で、スライドと一緒に見ながら、スライドごとの間を直せます。</span></li></ul>
           <a class="ce-more" href="/static/manual/index.html#t2" target="_blank" rel="noopener">？ くわしい使い方</a></details>
         <article class="card">
           <div class="row"><label>完成台本</label><select id="ttsScript"></select></div>
@@ -271,6 +271,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
           <button class="ghost" id="btnTtsAll">▶ 全部を通して再生</button>
           <span class="note" id="ttsAllNote"></span>
           <button class="text-btn" id="btnTtsGap" type="button">スライドの間を変える</button>
+          <button class="ghost" id="btnSlideTl" type="button">🎞 スライドと合わせて見る・間を直す</button>
         </div>
         <div class="list" id="ttsItems"></div>
       </div>
@@ -278,7 +279,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <!-- 3 スライド作成 -->
       <div class="pane" data-pane="2" hidden>
         <details class="can-edit" data-ce="2" open><summary>✏️ この工程で直せること</summary>
-          <ul><li><b class="ce-k">見た目</b><span><b>スライドの見た目を選ぶ</b>（テーマと絵）、<b>動画の画面の形</b>（A・B）、<b>詳しい設定</b>（画像の置き方・動きをなくす など）。</span></li><li><b class="ce-k">画像</b><span>できたスライドの <b>作り直す ▾</b> → <b>画像を差し替える…</b> で、自分の画像に替える・AI で作り直す・置き方を変える。</span></li><li><b class="ce-k">用意した絵</b><span>いちばん上の <b>用意した絵でスライドを作る</b> で、絵をそのままスライドにします。</span></li><li><b class="ce-k">台本を直したあと</b><span>一覧に出る <b>台本の変更を反映</b> を押すと、変わったスライドだけ作り直します。</span></li></ul>
+          <ul><li><b class="ce-k">見た目</b><span><b>スライドの見た目を選ぶ</b>（テーマと絵）、<b>動画の画面の形</b>（A・B）、<b>詳しい設定</b>（画像の置き方・動きをなくす など）。</span></li><li><b class="ce-k">画像</b><span>できたスライドの <b>作り直す ▾</b> → <b>画像を差し替える…</b> で、自分の画像に替える・AI で作り直す・置き方を変える。</span></li><li><b class="ce-k">用意した絵</b><span>いちばん上の <b>用意した絵でスライドを作る</b> で、絵をそのままスライドにします。</span></li><li><b class="ce-k">出るタイミング</b><span><b>🎞 声と合わせて見る</b> で、声と一緒にスライドを再生し、スライドごとの声の前後の間（スライドが変わるタイミング）を直せます。</span></li><li><b class="ce-k">台本を直したあと</b><span>一覧に出る <b>台本の変更を反映</b> を押すと、変わったスライドだけ作り直します。</span></li></ul>
           <a class="ce-more" href="/static/manual/index.html#t3" target="_blank" rel="noopener">？ くわしい使い方</a></details>
         <!-- 用意した絵（画像のフォルダ／絵だけのパワポ）と完成台本でスライドを作る。AI は使わない -->
         <article class="card pic-card" id="picCard">
@@ -365,6 +366,10 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
           <details class="more simple-more" id="smSlides" hidden><summary class="note">詳しい設定（画像・出力フォルダ名など）<span class="sm-sum"></span></summary><div class="sm-body"></div></details>
         </article>
         <div class="next" id="next2" hidden></div>
+        <div class="tts-all stl-open">
+          <button class="ghost" id="btnSlideTl2" type="button">🎞 声と合わせて見る（スライドの出るタイミングを直す）</button>
+          <span class="note">声と一緒にスライドを再生し、スライドごとに、声の前後の間を直せます。</span>
+        </div>
         <h4 class="list-head out-head">できたスライド</h4>
         <div class="list out-list" id="slideList"></div>
         <div class="list" id="ttsList" hidden></div>
@@ -500,6 +505,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
 <script src="/static/walker.js"></script>
 <script src="/static/studio.js"></script>
 <script src="/static/telop_edit.js"></script>
+<script src="/static/slide_timeline.js"></script>
 <script src="/static/help.js"></script>
 </body>
 </html>

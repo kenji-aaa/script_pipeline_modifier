@@ -247,6 +247,7 @@ def _emotion_chunks(text, default_emotion):
 # ---- 読み方の直し（音声を作るときの文章だけを変える。台本・スライドの文字は変えない） ----
 
 DICT_FILE = BASE / "読み替え辞書.json"
+GAP_FILE = "スライドの間.json"               # スライドごとの頭・終わりの無音（タイムラインのプレビューで直す）
 READING_FILE = "読み上げの修正.json"         # TTS のプロジェクトのフォルダに置く（スライドごとの読み上げ用の文章）
 
 
@@ -344,6 +345,81 @@ def apply_pauses(text, rules=None):
         return f"<#{max(secs):g}#>"
     out = re.sub(r"<#[\d.]+#>(?:\s*<#[\d.]+#>)+", longest, out)
     return out
+
+
+GAP_MAX = 10.0
+
+
+def load_gaps(project_dir, name):
+    """{スライド番号(str): {"lead": 頭の無音, "tail": 終わりの無音, "sec": 読まないスライドの長さ}}（変えたものだけ）"""
+    d, _, _ = project_paths(project_dir, name)
+    try:
+        g = json.loads((d / GAP_FILE).read_text(encoding="utf-8"))
+        return g if isinstance(g, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_gaps(project_dir, name, gaps):
+    """スライドごとの間を保存する。秒は 0〜10。空ならファイルを消す（全部、設定の間に戻す）。"""
+    out = {}
+    for n, v in (gaps or {}).items():
+        if not str(n).isdigit() or not isinstance(v, dict):
+            continue
+        rec = {}
+        for k in ("lead", "tail", "sec"):
+            try:
+                x = float(v[k])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if math.isfinite(x):
+                rec[k] = round(min(GAP_MAX, max(0.0, x)), 2)
+        if rec:
+            out[str(int(n))] = rec
+    d, _, _ = project_paths(project_dir, name)
+    f = d / GAP_FILE
+    if not out:
+        f.unlink(missing_ok=True)
+        return {}
+    d.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    return out
+
+
+def slide_gap(gaps, n, st):
+    """スライド n の (頭の無音, 終わりの無音, 読まないスライドの長さ)。変えていなければ設定の値。"""
+    g = gaps.get(str(n)) or {}
+    return (float(g.get("lead", st["videoLeadSec"])), float(g.get("tail", st["videoTailSec"])),
+            float(g.get("sec", st["videoSilentSlideSec"])))
+
+
+def timeline_preview(project_dir, name, script_path, st=None):
+    """スライドと音声のプレビュー用：スライドごとの声の長さ・文の出だし（声の頭から）・今の間。"""
+    st = st or settings()
+    _, _, audio = project_paths(project_dir, name)
+    readings, entries = load_readings(project_dir, name), load_dict()
+    items = []
+    for k, it in enumerate(items_from_script(script_path), 1):
+        rec = {"n": it["n"], "index": k, "kind": it["kind"], "text": strip_tags(it["text"])[:200]}
+        f = audio / f"{name}_{k:03d}.mp3"
+        if it["kind"] == "narration" and f.exists():
+            rec["audio"], rec["mtime"] = str(f), f.stat().st_mtime
+            try:
+                rec["voiceSec"] = round(duration(f), 3)
+            except TTSError:
+                rec["voiceSec"] = None
+            say = tts_text(it, readings, entries)[0]
+            tf = f.with_name(f.stem + ".narration-timing.json")
+            try:
+                t = json.loads(tf.read_text(encoding="utf-8"))
+                if t.get("text") == say and len(t.get("sentences", [])) == count_sentences(say):
+                    rec["lines"] = [{"n": s["n"], "at": round(float(s["start"]), 3)} for s in t["sentences"]]
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        items.append(rec)
+    return {"items": items, "gaps": load_gaps(project_dir, name),
+            "defaults": {"lead": float(st["videoLeadSec"]), "tail": float(st["videoTailSec"]),
+                         "silent": float(st["videoSilentSlideSec"])}}
 
 
 def load_readings(project_dir, name):
@@ -1265,6 +1341,7 @@ def export_video(project_dir, name, script_path, st=None, log=print):
     lead, tail = float(st["videoLeadSec"]), float(st["videoTailSec"])
     silent_sec, fps = float(st["videoSilentSlideSec"]), float(st["videoFps"]) or 24.0
     readings, entries = load_readings(project_dir, name), load_dict()
+    gaps = load_gaps(project_dir, name)        # スライドごとに直した間（タイムラインのプレビューで）
     src = [dict(it, text=tts_text(it, readings, entries)[0]) for it in items_from_script(script_path)]
     slides, pcm_parts, total = [], [], 0
     zero = lambda sec: b"\x00\x00" * int(round(sec * sr))
@@ -1273,8 +1350,9 @@ def export_video(project_dir, name, script_path, st=None, log=print):
             slides.append({"slide": k, "kind": "dialogue", "title": f"スライド{it['n']}", "start": None, "end": None})
             continue
         start = total
+        lead, tail, sec = slide_gap(gaps, it["n"], st)
         if it["kind"] == "silent":
-            pcm = zero(silent_sec)
+            pcm = zero(sec)
             pcm_parts.append(pcm)
             total += len(pcm) // 2
             slides.append({"slide": k, "kind": "silent", "title": f"スライド{it['n']}",
@@ -1326,7 +1404,8 @@ def export_video(project_dir, name, script_path, st=None, log=print):
                     "-ar", str(sr), "-ac", "1", str(nmp3)], check=True)
     timeline = {"version": 2, "audio": nmp3.name, "audioWav": nwav.name, "sampleRate": sr, "fps": fps,
                 "totalSec": round6(total / sr),
-                "settings": {"leadSec": lead, "tailSec": tail, "silentSlideSec": silent_sec},
+                "settings": {"leadSec": float(st["videoLeadSec"]), "tailSec": float(st["videoTailSec"]),
+                             "silentSlideSec": silent_sec, **({"slideGaps": gaps} if gaps else {})},
                 "slides": slides, "segments": segs}
     durations = [0.0 if s["start"] is None else (round(s["end"] * fps) - round(s["start"] * fps)) / fps for s in slides]
     (tmp / "timeline.json").write_text(json.dumps(timeline, ensure_ascii=False, indent=2), encoding="utf-8")

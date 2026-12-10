@@ -4424,3 +4424,7 @@ document.querySelectorAll("details.can-edit").forEach((d) => {
   try { if (localStorage.getItem("studio.canEdit." + d.dataset.ce) === "0") d.open = false; } catch (e) { /* 覚えられなくても動く */ }
   d.addEventListener("toggle", () => { try { localStorage.setItem("studio.canEdit." + d.dataset.ce, d.open ? "1" : "0"); } catch (e) { /* 同上 */ } });
 });
+
+// スライドと声を合わせて見る（slide_timeline.js）
+$("btnSlideTl").onclick = () => { stopTtsAll(); openSlideTimeline(); };
+$("btnSlideTl2").onclick = () => openSlideTimeline();
