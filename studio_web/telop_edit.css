@@ -40,6 +40,8 @@
 .te-stage video{position:absolute;inset:0;width:100%;height:100%;display:block}
 .te-stage .te-novideo{position:absolute;inset:0;display:grid;place-items:center;color:#ddd;padding:30px;text-align:center;line-height:1.8}
 .te-cap{position:absolute;left:0;right:0;text-align:center;pointer-events:none;white-space:pre}
+.te-bar{position:absolute;pointer-events:none}
+.te-names{margin:8px 0 4px}
 .te-cap.sample > span{outline:2px dashed rgba(255,255,255,.9);outline-offset:8px}
 .te-sample{position:absolute;top:10px;left:10px;background:rgba(20,30,40,.82);color:#fff;font-size:13px;font-weight:600;padding:5px 10px;border-radius:6px;pointer-events:none}
 .te-sample[hidden]{display:none}

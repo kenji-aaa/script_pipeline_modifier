@@ -1927,6 +1927,7 @@ def telop_info(d):
                       "burned": str(burned) if burned.exists() else None,
                       "burnedMtime": burned.stat().st_mtime if burned.exists() else None,
                       "srtMtime": srt.stat().st_mtime, "edited": bool(rec.get("savedAt")),
+                      "speakers": FN.load_speakers(srt),      # 行ごとの話す人（帯の字幕の名前・柱の色。時間で合わせる）
                       # 4つ目：そのテロップだけの見た目（変えたところだけ。無ければ None）
                       "entries": [[round(a, 3), round(b, 3), t, ov]
                                   for a, b, t, ov in FN.with_block_styles(srt, FN.read_srt(srt))]})
@@ -2918,6 +2919,13 @@ class Handler(BaseHTTPRequestHandler):
                     style = FN.save_video_style(fd, None if scope == "dropVideo" else (body.get("style") or {}))
                     return self._send(200, {"style": style, "videoStyle": scope == "video", "globalStyle": FN.telop_style()})
                 return self._send(200, {"style": FN.save_telop_style(body.get("style") or {}), "videoStyle": False})
+            if path == "/api/telopNames":              # 字幕調整：帯の字幕に話す人の名前を出すか（この動画だけ）
+                if not self._ok_path(q, body.get("dir", "")):
+                    return self._send(403, {"error": "forbidden"})
+                fd = Path(body["dir"]) / FINISH_DIR
+                if not FN.set_screen_names(fd, bool(body.get("names"))):
+                    return self._send(400, {"error": "字幕の帯の無い動画です"})
+                return self._send(200, {"screen": FN.screen_of(fd)})
             if path == "/api/bgmPlan":
                 return self._send(200, bgm_plan(body))
             if path == "/api/run":

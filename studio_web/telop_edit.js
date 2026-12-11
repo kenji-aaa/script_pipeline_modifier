@@ -29,6 +29,7 @@
          <div class="te-stagecol">
           <div class="te-stage" id="teStage">
             <video id="teVideo" preload="auto" playsinline></video>
+            <div class="te-bar" id="teBar" hidden></div>
             <div class="te-cap" id="teCap"></div>
             <div class="te-sample" id="teSample" hidden>見本：この時間にはテロップは出ません（見た目を確かめるための表示です）</div>
             <div class="te-novideo" id="teNoVideo" hidden></div>
@@ -63,6 +64,10 @@
             </div>
             <p class="note" id="teScopeNote"></p>
             <p class="note">変えるとすぐ左の動画に映ります。止めている時間にテロップが無いときは、点線の枠で見本を出します（書き出した動画には出ません）。</p>
+            <div class="te-names" id="teNamesRow" hidden>
+              <label class="ck"><input type="checkbox" id="teNames"> 話す人の名前を出す（字幕の上に小さく）</label>
+              <p class="note">この動画だけの設定です。左の色の柱は、名前を出さないときも出ます。書き出した動画に入れるには「テロップ入りで書き出す」を押してください。</p>
+            </div>
             <h5 class="te-sec">文字</h5>
             <label>フォント <select data-st="font"></select></label>
             <label>大きさ <input type="range" data-st="size" min="30" max="100" step="1"><span data-show="size"></span></label>
@@ -386,14 +391,27 @@
     // 本物のテロップと間違えないよう、点線の枠と「見本」の札を付ける。再生中は出さない
     const sample = !now && TE.tab === "style" && video.paused;
     if (sample) now = TE.entries[TE.sel] || TE.entries.find((e) => e.a >= t) || TE.entries[0] || { t: "テロップの見本です" };
-    const sc = TE.data.screen;          // 画面の形（字幕の帯）：字幕は帯の真ん中・後ろの四角なし（焼き込みと同じ）
-    const s = sc ? { ...styleOf(now), box: false } : styleOf(now), k = q("teStage").clientWidth / TE.data.width;
+    const sc = TE.data.screen;          // 画面の形（字幕の帯）：字幕は帯の中に左寄せ・後ろの四角なし（焼き込みと同じ）
+    const band = !!(sc && sc.band);
+    const who = band && now ? speakerOf(now) : null;
+    let s = sc ? { ...styleOf(now), box: false } : styleOf(now);
+    const k = q("teStage").clientWidth / TE.data.width;
+    // 前の作り（字を話す人の色にしていた行）は、帯では濃い字に戻す（焼き込みと同じ）
+    if (band && who && now.s && String(now.s.color || "").toUpperCase() === who[1].toUpperCase()) s = { ...s, color: TE.style.color };
+    q("teNamesRow").hidden = !band;
+    q("teNames").checked = band && sc.names !== false;
+    const bar = q("teBar");
+    bar.hidden = !(band && now);
+    if (band) Object.assign(bar.style, { left: `${BAND.barX * k}px`, top: `${(sc.band[0] + BAND.pad) * k}px`, width: `${BAND.barW * k}px`,
+                                         height: `${(sc.band[1] - 2 * BAND.pad) * k}px`, background: who ? who[1] : (sc.barColor || "#2747A6") });
     const w = (TE.data.weights || []).find((x) => x[0] === s.weight) || ["bold", true, 0];
     const bold = w[1] && !(TE.data.noBold || []).includes(s.font), fat = w[2];
     const lh = s.size * k, fs = lh / (TE.ratio[s.font] || 1.3);
-    cap.style.bottom = sc ? `${(TE.data.height - sc.textY) * k}px` : `${s.marginV * k}px`;
+    const midY = band ? sc.band[0] + sc.band[1] / 2 : sc ? sc.textY : 0;
+    cap.style.bottom = sc ? `${(TE.data.height - midY) * k}px` : `${s.marginV * k}px`;
     cap.style.transform = sc ? "translateY(50%)" : "";
-    cap.style.padding = `0 ${80 * k}px`;
+    cap.style.padding = band ? `0 0 0 ${BAND.textX * k}px` : `0 ${80 * k}px`;
+    cap.style.textAlign = band ? "left" : "center";
     cap.style.fontFamily = `"${s.font}", sans-serif`;
     cap.style.fontSize = `${fs}px`;
     cap.style.lineHeight = `${lh}px`;
@@ -447,8 +465,40 @@
                                  webkitTextStroke: `${fat * 2 * k}px ${s.color}` });
       wrap.appendChild(top);
     }
-    cap.replaceChildren(wrap);
+    if (band && who && sc.names !== false) {      // 名前は字幕の上に小さく、話す人の色で
+      const nm = document.createElement("div");
+      nm.textContent = who[0];
+      const nl = s.size * BAND.nameRatio * k;
+      Object.assign(nm.style, { color: who[1], fontSize: `${nl / (TE.ratio[s.font] || 1.3)}px`, lineHeight: `${nl}px` });
+      cap.replaceChildren(nm, wrap);
+    } else cap.replaceChildren(wrap);
   }
+  // 帯の字幕の並び（finish.py の BAND_* と同じ値）
+  const BAND = { barX: 96, barW: 14, pad: 26, textX: 140, nameRatio: 0.6 };
+  // その行の話す人 [名前, 色]：仕上げで残した元の行のうち、いちばん長く重なる行の人（重ならなければ前の行の人）
+  function speakerOf(e) {
+    const rows = (TE.item && TE.item.speakers) || [];
+    if (!rows.length) return null;
+    let cur = null;
+    for (const x of TE.entries) {
+      let best = null, over = 0;
+      for (const r of rows) {
+        const o = Math.min(x.b, r.b) - Math.max(x.a, r.a);
+        if (o > over) { best = r; over = o; }
+      }
+      if (best) cur = [best.w, best.c || "#1F2430"];
+      if (x === e) return cur;
+    }
+    return cur;
+  }
+  q("teNames").addEventListener("change", async (ev) => {
+    try {
+      const x = await api("/api/telopNames", { dir: PROJ.dir, names: ev.target.checked });
+      TE.data.screen = x.screen;
+      renderCap();
+      q("teJob").textContent = ev.target.checked ? "話す人の名前を出します（この動画だけ）" : "話す人の名前を出さないようにしました（この動画だけ）";
+    } catch (e) { ev.target.checked = !ev.target.checked; toast(e.message); }
+  });
 
   // ---- 一覧 ----
   function issues(i) {

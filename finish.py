@@ -561,15 +561,20 @@ def effective_style(finish_dir=None):
 # ---- 画面の形（12/9） -------------------------------------------------------------
 # band：A　スライドを縮めて上に置き、下に字幕の帯（背景・帯の色はテーマから）
 # overlay：B　スライドは全画面（下を空けて作る）、下に字幕の帯を重ねる
-# どちらも字幕は帯の真ん中に出す。形は slides.json の "screen" に持ち、書き出した動画の形は
+# 字幕は帯の中に左寄せで出す（12/11：ニュース風。左に話す人の色の柱、名前を上に小さく。名前は動画ごとにオン・オフ）。
+# 形は slides.json の "screen" に持ち、書き出した動画の形は
 # 完成フォルダの SCREEN_FILE に残す（字幕調整の画面での焼き込みも、同じ位置・見た目にするため）
 SCREENS = {
     "band": {"label": "スライド＋字幕の帯", "slide": (224, 24, 1472, 828), "frame": 4,
-             "band": (876, 184), "line": 6, "opacity": 1.0},
-    "overlay": {"label": "スライドを全画面・字幕の帯を重ねる", "band": (872, 208), "line": 6, "opacity": 0.95},
+             "band": (872, 208), "line": 0, "opacity": 1.0},
+    "overlay": {"label": "スライドを全画面・字幕の帯を重ねる", "band": (872, 208), "line": 3, "opacity": 0.94},
 }
 DEFAULT_SCREEN = "band"
 SCREEN_FILE = ".画面の形.json"
+# 帯の中の字幕の並び（1920×1080 のピクセル）：左の色の柱と、字幕の書き出しの位置
+BAND_BAR_X, BAND_BAR_W, BAND_BAR_PAD = 96, 14, 26
+BAND_TEXT_X = 140
+BAND_NAME_RATIO = 0.6        # 名前の字の大きさ（字幕の字に対する割合）
 
 
 def _mix(hexcolor, other, k):
@@ -592,11 +597,22 @@ def screen_layout(screen, theme=None):
     base = _hex(c.get("accent2"), "#2747A6")
     lay = {"screen": screen, **SCREENS[screen],
            "bg": _mix(base, "#FFFFFF", 0.93), "frameColor": _mix(base, "#FFFFFF", 0.78),
-           "bandColor": _mix(base, "#FFFFFF", 0.84), "lineColor": _mix(base, "#FFFFFF", 0.5),
-           "ink": _hex(c.get("ink"), "#1F2430")}
+           "bandColor": "#FFFFFF", "lineColor": _mix(base, "#FFFFFF", 0.6),
+           "barColor": base, "ink": "#262626", "names": telop_names_default()}
     y, h = lay["band"]
     lay["textY"] = y + h // 2
     return lay
+
+
+def telop_names_default():
+    """帯の字幕に話す人の名前を出すか（はじめの値。動画ごとに字幕調整の画面で変えられる）"""
+    try:
+        sys.path.insert(0, str(BASE))
+        import llm
+        v = llm.load_settings().get("telop_names")
+        return True if v is None else bool(v)
+    except Exception:
+        return True
 
 
 def screen_of(finish_dir):
@@ -608,19 +624,33 @@ def screen_of(finish_dir):
         return None
 
 
-def save_screen(finish_dir, lay):
+def save_screen(finish_dir, lay, keep_names=True):
+    """keep_names：前に書き出したときの「名前を出す・出さない」を引き継ぐ（字幕調整の画面で変えたもの）"""
     f = Path(finish_dir) / SCREEN_FILE
     if not lay:
         f.unlink(missing_ok=True)
         return
+    prev = screen_of(finish_dir) if keep_names else None
+    if prev and "names" in prev:
+        lay = {**lay, "names": bool(prev["names"])}
     f.parent.mkdir(parents=True, exist_ok=True)
     write_text_atomic(f, json.dumps(lay, ensure_ascii=False, indent=1))
 
 
+def set_screen_names(finish_dir, on):
+    """帯の字幕に話す人の名前を出すか（この動画だけ）。帯の無い動画なら False を返す"""
+    lay = screen_of(finish_dir)
+    if not lay:
+        return False
+    lay["names"] = bool(on)
+    write_text_atomic(Path(finish_dir) / SCREEN_FILE, json.dumps(lay, ensure_ascii=False, indent=1))
+    return True
+
+
 def band_style(lay):
-    """帯の上の字幕のはじめの見た目：全体の設定の字・大きさ・太さのまま、色は濃い字にして縁・影・後ろの四角をなくす。"""
+    """帯の上の字幕のはじめの見た目：全体の設定の字・太さのまま、色は濃い字にして縁・影・後ろの四角をなくす。"""
     s = dict(telop_style())
-    s.update({"size": max(s["size"], 56), "color": lay.get("ink", "#1F2430"), "outline": 0, "outline2": 0, "outline3": 0,
+    s.update({"size": 66, "color": lay.get("ink", "#262626"), "outline": 0, "outline2": 0, "outline3": 0,
               "shadow": False, "box": False})
     return clean_style(s)
 
@@ -654,6 +684,50 @@ def clean_block_style(ov):
     full = clean_style(ov)
     keep = {k: full[k] for k in ov if k in TELOP_STYLE_DEFAULT}
     return keep or None
+
+
+def speakers_path(srt):
+    srt = Path(srt)
+    return srt.with_name("." + srt.name[: -len(".srt")] + "の話す人.json")
+
+
+def save_speakers(srt, entries, who, colors):
+    """掛け合いのテロップの、行ごとの話す人（帯の字幕の名前と柱の色に使う）。話す人がいなければ消す。"""
+    f = speakers_path(srt)
+    rows = [{"a": round(e[0], 3), "b": round(e[1], 3), "w": w, "c": colors.get(w)}
+            for e, w in zip(entries, who) if w]
+    if not rows:
+        f.unlink(missing_ok=True)
+        return
+    write_text_atomic(f, json.dumps(rows, ensure_ascii=False, indent=1))
+
+
+def load_speakers(srt):
+    try:
+        rows = json.loads(speakers_path(srt).read_text(encoding="utf-8"))
+        return [r for r in rows if isinstance(r, dict) and r.get("w")]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def speakers_for(srt, entries):
+    """テロップの行ごとの話す人 [(名前, 色) or None]。字幕調整の画面で文字や時間を直しても、
+    いちばん長く重なる元の行の人にする（重ならない行は、前の行の人のまま）。"""
+    rows = load_speakers(srt)
+    if not rows:
+        return [None] * len(entries)
+    out, cur = [], None
+    for e in entries:
+        a, b = e[0], e[1]
+        best, over = None, 0.0
+        for r in rows:
+            o = min(b, r["b"]) - max(a, r["a"])
+            if o > over:
+                best, over = r, o
+        if best:
+            cur = (best["w"], _hex(best.get("c"), "#1F2430"))
+        out.append(cur)
+    return out
 
 
 def save_block_styles(srt, entries):
@@ -1625,15 +1699,36 @@ def _ass_layers(s, suf=""):
     return styles, events
 
 
-def write_ass(entries, path, style=None, screen=None):
+def _band_extra(screen, who, eff):
+    """帯の字幕の1行の、左の色の柱（ASS の図形）と、頭に付ける名前。who：(名前, 色) or None"""
+    y, h = screen["band"]
+    col = who[1] if who else screen.get("barColor") or "#2747A6"
+    bar_h = h - 2 * BAND_BAR_PAD
+    c = "&H" + _ass_color(col)[4:]          # 色だけ（&HBBGGRR）
+    bar = ("{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c%s&\\p1}m 0 0 l %d 0 l %d %d l 0 %d{\\p0}"
+           % (BAND_BAR_X, y + BAND_BAR_PAD, c, BAND_BAR_W, BAND_BAR_W, bar_h, bar_h))
+    head = ""
+    if who and screen.get("names", True):
+        head = ("{\\fs%d\\1c%s&\\3c%s&}%s\\N{\\r}"
+                % (max(18, round(eff["size"] * BAND_NAME_RATIO)), c, c, who[0]))
+    return bar, head
+
+
+def write_ass(entries, path, style=None, screen=None, who=None):
     """焼き込み用の字幕（画面のピクセルで大きさを決めるため ASS にする）。見た目は telop_style。
     entries の4つ目に、そのテロップだけの見た目（変えたところだけ）があれば、それを重ねて使う。
-    screen：画面の形（screen_layout）。帯があれば、字幕は帯の真ん中に出し、後ろの四角は付けない。"""
+    screen：画面の形（screen_layout）。帯があれば、字幕は帯の中に左寄せで出し、後ろの四角は付けない。
+    左に話す人の色の柱、名前を出す設定なら上に小さく名前（who：行ごとの (名前, 色) or None）。"""
     s = clean_style(style) if style is not None else telop_style()
     pos = ""
-    if screen and screen.get("textY"):
+    band = bool(screen and screen.get("band"))
+    if band:
+        s["box"] = False
+        pos = "{\\an4\\pos(%d,%d)}" % (BAND_TEXT_X, screen["band"][0] + screen["band"][1] // 2)
+    elif screen and screen.get("textY"):
         s["box"] = False
         pos = "{\\an5\\pos(%d,%d)}" % (WIDTH // 2, screen["textY"])
+    who = list(who or [])
     kinds = {}                         # 見た目ごとに Style をまとめる（同じ見た目のテロップは同じ Style）
 
     def kind(ov):
@@ -1646,10 +1741,20 @@ def write_ass(entries, path, style=None, screen=None):
         return kinds[key]
     kind(None)
     ev = []
-    for e in entries:
+    for i, e in enumerate(entries):
         a, z, t = e[0], e[1], e[2]
-        _, events = kind(e[3] if len(e) > 3 else None)
-        ev += events(_ass_time(a), _ass_time(z), pos + t.replace(chr(10), chr(92) + "N"))
+        ov = e[3] if len(e) > 3 else None
+        w = who[i] if i < len(who) else None
+        if band and ov and w and str(ov.get("color", "")).upper() == w[1].upper():
+            ov = {k: v for k, v in ov.items() if k != "color"} or None    # 前の作り（字を話す人の色に）は、帯では濃い字に戻す
+        _, events = kind(ov)
+        text = t.replace(chr(10), chr(92) + "N")
+        if band:
+            bar, head = _band_extra(screen, w, clean_style({**s, **ov}) if ov else s)
+            ev.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(z)},Telop,,0,0,0,,{bar}")
+            ev += events(_ass_time(a), _ass_time(z), pos + head + text)
+        else:
+            ev += events(_ass_time(a), _ass_time(z), pos + text)
     head = (
         "[Script Info]\nScriptType: v4.00+\n"
         f"PlayResX: {WIDTH}\nPlayResY: {HEIGHT}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
@@ -1682,7 +1787,8 @@ def burn_telop(src, entries, out, log=print, style=None):
     dur = probe(src)["duration"] or 0
     tmp_out = out.with_name("." + out.stem + ".書き出し中.mp4")     # 「.」始まり：完成フォルダの一覧に出さない
     with tempfile.TemporaryDirectory() as tmp:
-        write_ass(entries, Path(tmp) / "telop.ass", style, screen_of(src.parent))
+        write_ass(entries, Path(tmp) / "telop.ass", style, screen_of(src.parent),
+                  speakers_for(src.with_name(src.stem + "_テロップ.srt"), entries))
         for hw in (True, False):
             used_hw = bool(hw and hw_encoder())
             cmd = [_tool("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
@@ -2151,7 +2257,8 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
         names = [n for n in dict.fromkeys(who) if n]
         if names:
             cols = speaker_colors(names)
-            log("    テロップ：掛け合いなので、話す人の名前を外し、人ごとに色を変えます（"
+            log("    テロップ：掛け合いなので、話す人の名前を外し、"
+                + ("帯の左の柱の色と名前で分けます（" if plan.get("screen") else "人ごとに色を変えます（")
                 + "・".join(f"{n}＝{dict(SPEAKER_COLORS).get(cols[n], cols[n])}" for n in names) + "）")
     else:
         entries = None
@@ -2160,6 +2267,8 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
     made = []
     if entries:
         srt = out_dir / f"{name}_テロップ.srt"
+        cols = speaker_colors([n for n in dict.fromkeys(who) if n]) if any(who) else {}
+        save_speakers(srt, entries, who, cols)     # 行ごとの話す人（帯の字幕の名前・柱の色。手で直したテロップにも時間で合わせる）
         keep = kept_edit(srt, telop_srt, plan["duration"], lead)
         if keep is not None and keep is not False:
             # 字幕調整の画面で手で直したもの：元のテロップも動画の長さも同じなら、そのまま使う
@@ -2172,10 +2281,12 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
                 log("    ⚠ 前に字幕調整の画面で直したテロップは、テロップか動画が変わったため使えません。"
                     "作り直したので、もう一度調整してください")
             write_srt(entries, srt)
-            if any(who):        # 話す人ごとの色は、テロップ1行ごとの見た目として残す（字幕調整の画面で1行ずつ変えられる）
-                cols = speaker_colors([n for n in dict.fromkeys(who) if n])
+            if any(who) and not plan.get("screen"):
+                # 帯の無い形：話す人ごとの色は、テロップ1行ごとの見た目として残す（字幕調整の画面で1行ずつ変えられる）
                 save_block_styles(srt, [(a, b, t, {"color": cols[w]} if w else None)
                                         for (a, b, t), w in zip(entries, who)])
+            else:
+                save_block_styles(srt, [])
             _note_source(srt, telop_srt, plan["duration"])
             log(f"    テロップ（完成の時間軸）：{srt.name}　{len(entries)}行")
         made.append(str(srt))
