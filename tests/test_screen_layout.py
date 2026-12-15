@@ -68,3 +68,13 @@ def test_names_setting_kept_on_reexport(tmp_path):
     FN.save_screen(tmp_path, FN.screen_layout("band"))      # 書き出し直しても、字幕調整の画面で変えた値のまま
     assert FN.screen_of(tmp_path)["names"] is False
     assert not FN.set_screen_names(tmp_path / "none", True)
+
+
+def test_band_rewrap_uses_wider_lines():
+    t = "仕事は「緊急で重要」「緊急だが重要度は低い」「重要だが緊急ではない」「緊急でも重要でもない」の四つに分けられるわ"
+    a = FN._align_srt()
+    narrow = FN.rewrap([(0, 1, t)])[0][2].split("\n")
+    wide = FN.rewrap([(0, 1, t)], FN.BAND_WRAP)[0][2].split("\n")
+    assert len(narrow) == 3 and len(wide) == 2
+    assert all(a._text_width(x) <= FN.BAND_WRAP for x in wide)
+    assert a.MAX_LINE_CHARS == FN.TELOP_WRAP                 # 元に戻す

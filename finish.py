@@ -65,6 +65,7 @@ TELOP_FONTS = [("Yu Gothic UI", "游ゴシック UI", "YuGothR.ttc"),
 EDITS_FILE = ".テロップ調整.json"        # 完成フォルダ：手で調整したテロップの記録（仕上げで上書きしないため）
 WHISPER_USD_PER_MIN = 0.006
 TELOP_WRAP = 24          # テロップ1行の最大文字数（全角換算。半角は0.5）。超えたら文節の切れ目で折り返す
+BAND_WRAP = 32           # 字幕の帯（左寄せ）のときの1行の最大文字数（帯の右端近くまで使う）
 
 
 class FinishError(Exception):
@@ -255,13 +256,31 @@ def _align_srt():
     return align_srt
 
 
-def rewrap(entries):
-    """テロップを TELOP_WRAP 文字で折り返し直す（前に別の文字数で作ったテロップも揃える）。"""
+def rewrap(entries, width=None):
+    """テロップを TELOP_WRAP 文字（width があればその文字数）で折り返し直す（前に別の文字数で作ったテロップも揃える）。
+    width を渡したときは、行の長さをそろえる（2行なら半分ずつくらい。1行目だけ長く2行目が短い、にしない）。"""
     try:
         a = _align_srt()
     except ImportError:
         return entries
-    return [(s, e, a.wrap_text(t.replace("\n", ""))) for s, e, t in entries]
+    if not width:
+        return [(s, e, a.wrap_text(t.replace("\n", ""))) for s, e, t in entries]
+    import math
+    out = []
+    try:
+        for s, e, t in entries:
+            t = t.replace("\n", "")
+            w = a._text_width(t)
+            k = max(1, math.ceil(w / width))
+            a.MAX_LINE_CHARS = min(width, math.ceil(w / k) + 3)    # 文節で切るので少し余裕を持たせる
+            r = a.wrap_text(t)
+            if any(a._text_width(x) > width for x in r.split("\n")):    # 最後の行が長くなりすぎたら、ふつうに詰める
+                a.MAX_LINE_CHARS = width
+                r = a.wrap_text(t)
+            out.append((s, e, r))
+    finally:
+        a.MAX_LINE_CHARS = TELOP_WRAP
+    return out
 
 
 def script_display(script_path, timeline_path=None):
@@ -2253,7 +2272,7 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
     who = []
     if entries:
         entries, who = speaker_telop(shift_srt(entries, plan))
-        entries = rewrap(entries)
+        entries = rewrap(entries, BAND_WRAP if plan.get("screen") else None)    # 帯は左寄せで右端近くまで使う
         names = [n for n in dict.fromkeys(who) if n]
         if names:
             cols = speaker_colors(names)
