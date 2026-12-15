@@ -274,7 +274,8 @@ def rewrap(entries, width=None):
             k = max(1, math.ceil(w / width))
             a.MAX_LINE_CHARS = min(width, math.ceil(w / k) + 3)    # 文節で切るので少し余裕を持たせる
             r = a.wrap_text(t)
-            if any(a._text_width(x) > width for x in r.split("\n")):    # 最後の行が長くなりすぎたら、ふつうに詰める
+            lines = r.split("\n")
+            if len(lines) > k or any(a._text_width(x) > width for x in lines):    # 行が増えた・長すぎる行があれば、ふつうに詰める
                 a.MAX_LINE_CHARS = width
                 r = a.wrap_text(t)
             out.append((s, e, r))

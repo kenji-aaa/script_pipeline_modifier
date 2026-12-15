@@ -78,3 +78,6 @@ def test_band_rewrap_uses_wider_lines():
     assert len(narrow) == 3 and len(wide) == 2
     assert all(a._text_width(x) <= FN.BAND_WRAP for x in wide)
     assert a.MAX_LINE_CHARS == FN.TELOP_WRAP                 # 元に戻す
+    # そろえようとして3行になるときは、ふつうに詰めて2行にする
+    t2 = "優先順位は　自分の中で決めるだけでなく　周囲と共有して活かしましょうね"
+    assert FN.rewrap([(0, 1, t2)], FN.BAND_WRAP)[0][2].count("\n") == 1
