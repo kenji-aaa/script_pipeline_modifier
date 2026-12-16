@@ -201,23 +201,30 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
               <label>音声エンジン</label><div class="row" style="margin:0">
                 <label class="chk" style="color:var(--ink)"><input type="radio" name="ttsEngine" value="minimax"> MiniMax（有料・キーが必要）</label>
                 <label class="chk" style="color:var(--ink)"><input type="radio" name="ttsEngine" value="voicevox"> VOICEVOX（無料・このパソコンの VOICEVOX）</label></div>
-              <label data-eng="minimax">モデル</label><select id="ttsModel" data-eng="minimax"></select>
               <label data-eng="minimax">ナレーターの声</label><div class="row" style="margin:0" data-eng="minimax"><select id="ttsVoice"></select>
                 <input id="ttsVoiceCustom" placeholder="声の ID（カスタム）" style="flex:1"></div>
-              <label data-eng="minimax">速さ・音量・高さ</label><div class="row" style="margin:0" data-eng="minimax">
-                <span class="note">速さ</span><input type="number" id="ttsSpeed" step="0.05" min="0.5" max="2" style="width:70px">
-                <span class="note">音量</span><input type="number" id="ttsVol" step="0.1" min="0" max="2" style="width:70px">
-                <span class="note">高さ</span><input type="number" id="ttsPitch" step="1" min="-12" max="12" style="width:70px"></div>
-              <label data-eng="minimax">感情</label><select id="ttsEmotion" data-eng="minimax"></select>
+              <label data-eng="minimax">読む速さ</label><div class="row" style="margin:0" data-eng="minimax">
+                <input type="number" id="ttsSpeed" step="0.05" min="0.5" max="2" style="width:70px"><span class="note">1 がふつう。大きいほど速い</span></div>
               <label data-eng="voicevox">ナレーターの声</label><div class="row" style="margin:0" data-eng="voicevox">
                 <select id="vvVoice" style="min-width:220px"></select><button class="ghost small" id="vvTry" type="button">▶ 試聴</button>
                 <span class="note" id="vvState"></span></div>
-              <label data-eng="voicevox">速さ・抑揚・高さ</label><div class="row" style="margin:0" data-eng="voicevox">
-                <span class="note">速さ</span><input type="number" id="vvSpeed" step="0.05" min="0.5" max="2" style="width:70px">
+              <label data-eng="voicevox">読む速さ</label><div class="row" style="margin:0" data-eng="voicevox">
+                <input type="number" id="vvSpeed" step="0.05" min="0.5" max="2" style="width:70px"><span class="note">1 がふつう。大きいほど速い</span></div>
+              <label data-eng="voicevox">クレジット</label><p class="note" data-eng="voicevox" id="vvCredit" style="margin:0"></p>
+              <label id="ttsSpeakersLabel">対話の話者</label><div id="ttsSpeakers"></div>
+            </div>
+            <details class="tts-fine" style="margin-top:12px">
+              <summary class="note">細かい設定（ふだんは変えなくて大丈夫です）</summary>
+              <div class="form-grid" style="margin-top:10px">
+              <label data-eng="minimax">モデル</label><select id="ttsModel" data-eng="minimax"></select>
+              <label data-eng="minimax">音量・高さ</label><div class="row" style="margin:0" data-eng="minimax">
+                <span class="note">音量</span><input type="number" id="ttsVol" step="0.1" min="0" max="2" style="width:70px">
+                <span class="note">高さ</span><input type="number" id="ttsPitch" step="1" min="-12" max="12" style="width:70px"></div>
+              <label data-eng="minimax">感情</label><select id="ttsEmotion" data-eng="minimax"></select>
+              <label data-eng="voicevox">抑揚・高さ・音量</label><div class="row" style="margin:0" data-eng="voicevox">
                 <span class="note">抑揚</span><input type="number" id="vvIntonation" step="0.1" min="0" max="2" style="width:70px">
                 <span class="note">高さ</span><input type="number" id="vvPitch" step="0.01" min="-0.15" max="0.15" style="width:70px">
                 <span class="note">音量</span><input type="number" id="vvVolume" step="0.1" min="0" max="2" style="width:70px"></div>
-              <label data-eng="voicevox">クレジット</label><p class="note" data-eng="voicevox" id="vvCredit" style="margin:0"></p>
               <label>文分割生成</label><label class="chk" style="color:var(--ink)"><input type="checkbox" id="ttsSplit">
                 文ごとに分けて作る（文に合わせた登場に必要。オフだとスライド1枚を1回で作る）</label>
               <label>読みの確認</label><label class="chk" style="color:var(--ink)"><input type="checkbox" id="ttsAutoReadCheck">
@@ -236,11 +243,11 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
               <label>かぎかっこ</label><div class="row" style="margin:0">
                 <label class="chk" title="「」『』を外して声に渡します。かっこの前後で間が空いたり、言い方が変わったりして聞きにくいときに使います。中の言葉は読みます。画面とテロップの文字はそのままです"><input type="checkbox" id="ttsDropQuotes"> 「」『』を外して読む</label>
                 <span class="note">例：「報連相」が大事 → 報連相が大事 と続けて読みます。画面とテロップは「」のまま。変えると、「」のあるスライドが作り直しになります</span></div>
-              <label id="ttsSpeakersLabel">対話の話者</label><div id="ttsSpeakers"></div>
-            </div>
-            <div class="row" style="margin-top:10px"><button class="small" id="ttsSaveSet">設定を保存</button>
-              <span class="note">TTS UI のプロジェクトから読み込む：</span><select id="ttsMmxp" style="max-width:360px"></select>
-              <button class="ghost small" id="ttsImport">読み込む</button></div>
+              </div>
+              <div class="row" style="margin-top:10px"><span class="note">TTS UI のプロジェクトから読み込む：</span><select id="ttsMmxp" style="max-width:360px"></select>
+                <button class="ghost small" id="ttsImport">読み込む</button></div>
+            </details>
+            <div class="row" style="margin-top:10px"><button class="small" id="ttsSaveSet">設定を保存</button></div>
           </details>
           <details id="ttsDictBox" data-sm="smTts">
             <summary class="note" title="音声を作るときだけ置き換える。台本・スライドの文字は変わりません。全部の動画で共通">読み替え辞書</summary>
