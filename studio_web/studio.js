@@ -388,6 +388,7 @@ const LAYOUT_SVG = {
   side: '<rect x="1" y="1" width="46" height="26" rx="3" class="lp-bg"/><rect x="6" y="8" width="18" height="3" class="lp-tx"/><rect x="6" y="14" width="14" height="3" class="lp-tx"/><rect x="28" y="7" width="15" height="14" rx="2" class="lp-im"/>',
   bleed: '<rect x="1" y="1" width="46" height="26" rx="3" class="lp-bg"/><rect x="6" y="8" width="16" height="3" class="lp-tx"/><rect x="6" y="14" width="12" height="3" class="lp-tx"/><rect x="26" y="1" width="21" height="26" class="lp-im"/>',
   full: '<rect x="1" y="1" width="46" height="26" rx="3" class="lp-im"/><rect x="5" y="6" width="22" height="15" rx="2" class="lp-panel"/><rect x="8" y="10" width="14" height="3" class="lp-tx"/><rect x="8" y="15" width="10" height="2" class="lp-tx"/>',
+  picture: '<rect x="1" y="1" width="46" height="26" rx="3" class="lp-im"/><polygon points="5,24 17,12 25,19 31,14 43,24" fill="#fff" opacity=".75"/><circle cx="37" cy="8" r="3" fill="#fff" opacity=".85"/>',
 };
 function layoutPic() {
   const el = $("layoutPic"), v = $("selLayout").value;
@@ -3388,7 +3389,7 @@ async function imagesDialog(sd) {
   };
   modal(`画像を差し替える：${sd.name}`, `
     <p class="note">自分で用意した画像や、別の AI で作った画像（png・jpg）を入れられます。<b>画像をカードに引っ張って入れる</b>こともできます。
-      カードの「置き方」で、そのスライドだけ画像の置き方（文字の横・画面の端まで・画面全体）を変えられます。
+      カードの「置き方」で、そのスライドだけ画像の置き方（文字の横・画面の端まで・画面全体・絵だけの場面）を変えられます。「絵だけの場面」は、図解の代わりに絵だけを画面いっぱいに出します（絵が横長でないときは左右に余白が出ます。「画像を作り直す」で横長に作れます）。
       画像は枠に合わせて真ん中を切り取って表示します。差し替えたら、最後に「スライドに反映する」を押してください（AI は使わないので費用はかかりません）。</p>
     <input type="file" id="imFile" accept="image/png,image/jpeg,image/webp" hidden>
     <div class="im-wrap">

@@ -714,13 +714,17 @@ def apply_style_aspects(data, theme_name, slide_layouts=None, own_shapes=None):
         shape = (own_shapes or {}).get(sl.get("n"))
         if img and shape:
             fit_own_shape(sl, lay, shape, chosen=want in render.IMAGE_LAYOUTS)
-        elif img and not img.get("file") and lay in ("bleed", "full"):
-            img["aspect"] = "wide" if lay == "full" or sl.get("type") == "title" else "tall"
+        elif img and not img.get("file") and lay in ("bleed", "full", "picture"):
+            img["aspect"] = "wide" if lay in ("full", "picture") or sl.get("type") == "title" else "tall"
 
 
 def own_layout_for(sl_type, lay, shape):
     """用意した画像（形 shape）を、置き方 lay のスライドに切れずに入れるための (置き方, 枠の形)。"""
     title = sl_type == "title"
+    if lay == "picture" and not title:   # 絵だけの場面：絵は切らずに画面に収める（余白は背景の色）。形はそのまま
+        return lay, shape
+    if lay == "picture":
+        lay = "full"
     if lay in ("bleed", "full"):
         fits = shape == "wide" if (title or lay == "full") else shape == "tall"   # 敷く枠：表紙・画面全体は横長、端までは縦長
         if fits:
@@ -732,8 +736,11 @@ def own_layout_for(sl_type, lay, shape):
 def fit_own_shape(sl, lay, shape, chosen=False):
     """用意した画像のスライド：枠を画像の形に合わせる。chosen（人がこのスライドの置き方を選んだ）なら置き方は変えない。"""
     img = sl["image"]
+    if chosen and lay == "picture" and sl.get("type") != "title":   # 絵だけの場面：絵は切らないので、形は画像のまま
+        img["aspect"] = shape
+        return
     if chosen and lay != "side":          # 人が敷く置き方を選んだ：枠はその置き方の形（画像は切れることがある）
-        img["aspect"] = "wide" if lay == "full" or sl.get("type") == "title" else "tall"
+        img["aspect"] = "wide" if lay in ("full", "picture") or sl.get("type") == "title" else "tall"
         return
     new_lay, aspect = own_layout_for(sl.get("type"), lay, shape)
     if new_lay != lay:
@@ -959,8 +966,11 @@ def make_image(out, data, sl, image_conn, taste, palette, log, use_cache=True):
     失敗したらアイコン表示に切り替えて警告する。"""
     img = sl["image"]
     scene = img["scene"]
-    if (img.get("layout") or data.get("imageLayout")) == "full":      # 画面全体に敷く：左に文字のパネルを重ねるので、主な物は右に寄せる
+    lay = img.get("layout") or data.get("imageLayout")
+    if lay == "full" or (lay == "picture" and sl.get("type") == "title"):   # 画面全体に敷く：左に文字のパネルを重ねるので、主な物は右に寄せる
         scene += "（構図：主な人物や物は画面の右寄りに置き、左側は文字を重ねるので、すっきりした背景にする）"
+    elif lay == "picture":           # 絵だけの場面：文字は重ねないので、画面いっぱいの1枚の絵にする
+        scene += "（構図：文字は重ねない。画面いっぱいの1枚の絵として、主な人物や物を中央に大きく描く）"
     prompt = images.build_prompt(taste, scene, data.get("cast"), palette)
     dst = out / "images" / f"slide{sl['n']:02d}.jpg"
     try:
@@ -1669,6 +1679,9 @@ def regen_image(slides_json, n, scene=None, log=print):
     old_own = out / img["file"] if img.get("source") == "own" and img.get("file") else None
     if old_own:
         undo_own_fit(img)                  # AI の画像は、もとの置き方の形で作る
+    deck = render.image_layout(data, render.load_theme(theme))
+    if sl.get("type") == "content" and render.slide_layout(sl, deck) == "picture":
+        img["aspect"] = "wide"             # 絵だけの場面：画面いっぱいの横長で作る（前の画像が縦長でも）
     log(f"[画像] スライド{n}の画像を作り直します（{images.TASTES[taste]['label']}）：{img['scene']}")
     make_image(out, data, sl, conn, taste, _palette(theme), log, use_cache=False)
     if img.get("mode") != "image":
@@ -1714,7 +1727,7 @@ def set_slide_image(slides_json, n, action, src=None):
         if sl.get("type") in ("title", "content"):      # 敷く枠と形が違えば、文字の横に画像の形の枠で置く
             deck = render.image_layout(data, render.load_theme(data.get("theme") or render.DEFAULT_THEME))
             lay = render.slide_layout(sl, deck)
-            if lay in ("bleed", "full"):
+            if lay in ("bleed", "full") or (lay == "picture" and sl.get("type") == "title"):
                 fit_own_shape(sl, lay, _aspect_of(w, h))
         if old and old.exists() and old != dst:
             old.unlink()

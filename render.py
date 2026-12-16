@@ -622,7 +622,9 @@ def pop_font_css(html):
 
 
 # ---- 画像の置き方（テーマとは別に選べる）：side＝文字の横、bleed＝画面の端まで（左右半分）、full＝画面全体を画像に ----
-IMAGE_LAYOUTS = {"side": "文字の横に置く", "bleed": "画面の端まで（ダイナミック）", "full": "画面全体をイラストに"}
+IMAGE_LAYOUTS = {"side": "文字の横に置く", "bleed": "画面の端まで（ダイナミック）", "full": "画面全体をイラストに",
+                 "picture": "絵だけの場面（文字なし）"}
+# picture：図解の代わりに、そのスライドは絵だけを画面いっぱいに出す（文字・動きなし。表紙は「画面全体」と同じ扱い）
 
 
 def image_layout(data, theme):
@@ -807,6 +809,13 @@ def _line_of(d):
 
 def _img(sl):
     return sl.get("image") if isinstance(sl.get("image"), dict) else None
+
+
+def picture_scene(sl, layout):
+    """絵だけの場面として出すか：置き方が picture の本文スライドで、画像ができている（アイコン・動画のスライドは除く）。"""
+    img = _img(sl)
+    return (layout == "picture" and sl.get("type") == "content" and bool(img) and bool(img.get("file"))
+            and img.get("mode", "image") == "image" and not isinstance(sl.get("video"), dict))
 
 
 BLOCK_ANIM = {"hero": "emphasize", "quote": "scale-in", "strip": "fade-in", "action": "emphasize"}
@@ -1084,11 +1093,13 @@ ARROW_RIGHT = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
                'stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>')
 
 
-def picture_slide(sl, base_dir=None, credit=None):
-    """用意した絵のスライド（slides.from_pictures）：絵を画面いっぱいに出すだけ（文字・動きなし）。"""
+def picture_slide(sl, base_dir=None, credit=None, file=None):
+    """用意した絵のスライド（slides.from_pictures）：絵を画面いっぱいに出すだけ（文字・動きなし）。
+    file：絵のファイル（slides.json のフォルダからの相対）。無ければ sl["picture"]。絵だけの場面（置き方 picture）でも使う"""
     import images
-    f = Path(base_dir) / sl["picture"] if base_dir else None
-    img = (f'<img class="picture" src="{images.data_uri(f)}" alt="">' if f and f.exists()
+    f = Path(base_dir) / (file or sl["picture"]) if base_dir else None
+    alt = esc(((sl.get("image") or {}).get("scene") or "") if file else "").replace('"', "&quot;")
+    img = (f'<img class="picture" src="{images.data_uri(f)}" alt="{alt}">' if f and f.exists()
            else '<div class="picture missing">絵が見つかりません</div>')
     cr = f'<p class="slide-credit">{esc(credit)}</p>' if sl.get("type") == "title" and credit else ""
     return (f'<section class="page picture-page" data-document-role="page" data-label="スライド{sl["n"]}">'
@@ -1106,6 +1117,10 @@ PICTURE_CSS = """
 def render_slide(sl, icons, idx, base_dir=None, telop=False, style="calm", side="right", layout=None, credit=None):
     if sl.get("picture"):
         return picture_slide(sl, base_dir, credit)
+    if picture_scene(sl, layout):
+        return picture_slide(sl, base_dir, credit, file=sl["image"]["file"])
+    if layout == "picture":          # 表紙・画像の無いスライドは、絵だけにできないので「画面全体」と同じにする
+        layout = "full"
     t = sl["type"]
     plan = plan_slide(sl)
     delays = assign_delays(plan)
@@ -1238,14 +1253,15 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
     telop = bool(data.get("telopSafe", False)) if telop is None else telop
     style = theme.get("style", "calm")
     layout = image_layout(data, theme)
-    parts, k, lays = [], 0, set()
+    parts, k, lays, scenes = [], 0, set(), False
     for i, sl in enumerate(data["slides"], 1):
         side = "right"
         if sl.get("type") == "content" and _img(sl):
             side = ("right", "left")[k % 2]     # 写真の左右を交互にする
             k += 1
         lay = slide_layout(sl, layout)
-        lays.add(lay if _img(sl) else "side")
+        scenes = scenes or picture_scene(sl, lay)
+        lays.add(("full" if lay == "picture" else lay) if _img(sl) else "side")
         parts.append(render_slide(sl, icons, i, base_dir, telop, style, side, lay, data.get("credit")))
     pages = "\n".join(parts)
     has_video = "data-slide-video" in pages
@@ -1265,7 +1281,7 @@ def render_html(data, theme_name, icons, base_dir=None, telop=None):
         f'{TELOP_CSS if telop else ""}{SCREEN_CSS if data.get("screen") in ("band", "overlay") else ""}'
         f'{OVERLAY_CREDIT_CSS if data.get("screen") == "overlay" and data.get("credit") else ""}'
         f'{VIDEO_CSS if has_video else ""}{STILL_CSS if data.get("still") else ""}'
-        f'{PICTURE_CSS if data.get("pictures") else ""}</style></head>'
+        f'{PICTURE_CSS if data.get("pictures") or scenes else ""}</style></head>'
         f'<body{body_cls}><div class="stage"><main class="deck">\n{pages}\n</main></div>\n{BASE_JS}\n'
         f'{VIDEO_JS if has_video else ""}</body></html>\n'
     )
