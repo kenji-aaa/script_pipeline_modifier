@@ -634,6 +634,7 @@ async function goHome() {
   saveCarry();
   stopBgmPreview();                 // 試聴の曲がホームで鳴り続けないように
   stopTtsAll();                     // 通しで再生している音声も止める
+  parkJob("");                      // 動画の作業は裏で見続ける（ホームでも終わったら知らせる）
   leaveProjectUi();
   MODAL_WAIT.length = 0;            // 前の動画のプレビューなどを、あとで出さない
   resetTools();
@@ -717,7 +718,9 @@ async function openProject(dir, keep) {
   if (seq !== OPEN_SEQ) return;
   if (!changed && (!PROJ || PROJ.dir !== dir)) return;   // 読み直しの間に、ホームに戻った・別の動画を開いた
   if (changed && window.walkReset) window.walkReset();     // 別の動画：旅人は歩かずにその工程に立つ
+  if (changed) parkJob(dir);       // 前の動画の作業は裏で見続ける
   PROJ = p;
+  if (changed) unparkJob(dir);     // この動画の作業が裏で動いていれば、表に戻す
   refreshCosts();
   if (changed) {
     const saved = loadCarry();
@@ -1386,6 +1389,8 @@ function renderSide() {
   const go = () => (n.act ? n.act() : showTab(n.tab));
   $("nextCard").innerHTML = `${stepIcon(n.tab || (n.act ? "5" : ""), "sicon big")}<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
   if ($("nextGo")) $("nextGo").onclick = go;
+  const bg = bgJobsNote();               // 別の動画で動いている作業（終わったら知らせる）
+  if (bg) $("nextCard").insertAdjacentHTML("beforeend", `<p class="note bg-jobs">⏳ ${esc(bg)}</p>`);
   $("nextCard").hidden = TAB === "5";
   $("toolNext").innerHTML = `<b>次にやること</b>${esc(n.text)}${n.label ? `<button class="small" id="toolNextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
   if ($("toolNextGo")) $("toolNextGo").onclick = go;
@@ -2513,7 +2518,7 @@ function vvLocalWatch(pick = true) {
 }
 // 音声を作っている間、親のPCから届く依頼をこのPCの VOICEVOX で作って返す
 async function vvRelayLoop(id) {
-  while (JOB && JOB.id === id) {
+  while (watching(id)) {
     let r;
     try { r = await api(`/api/vvRelay?id=${id}`); }
     catch (e) { await new Promise((ok) => setTimeout(ok, 2000)); continue; }
@@ -3823,22 +3828,62 @@ function jobBanner(job, state, extra) {
 $("jbLog").onclick = () => { $("logbar").hidden = false; $("logbar").classList.remove("folded"); $("btnLogToggle").textContent = "たたむ"; $("log").scrollTop = $("log").scrollHeight; };
 $("jbClose").onclick = () => jobBanner(null);
 
+// ---- 作業は動画ごと ----
+// JOB：いま開いている動画の作業（動画に属さない作業は、どの動画でもこれ）。
+// BG_JOBS：別の動画で動いている作業（動画のフォルダ → 作業）。裏でも様子を見続け、その動画を開くと JOB に戻す。
+// サーバーも「1つの動画に1つの作業」なので、別の動画では次の作業を頼める。
+const BG_JOBS = new Map();
+const watching = (id) => (JOB && JOB.id === id) || [...BG_JOBS.values()].some((j) => j.id === id);
+// 開いている動画の作業を裏へ回す（別の動画を開く・ホームに戻るとき）
+function parkJob(nextDir) {
+  if (!JOB || !JOB.project || JOB.project === nextDir) return;
+  if (REVIEW_OPEN) closeModal();
+  BG_JOBS.set(JOB.project, JOB);
+  JOB = null;
+  clearInterval(JB_TIMER); JB_TIMER = null;
+  jobBanner(null);
+  setButtons(false);
+  $("jobStatus").textContent = "";
+  $("log").textContent = "";
+}
+// 開いた動画の作業が裏で動いていれば、表に戻す（様子見はもう動いているので、新しくは始めない）
+function unparkJob(dir) {
+  if (JOB || !BG_JOBS.has(dir)) return;
+  const job = BG_JOBS.get(dir);
+  BG_JOBS.delete(dir);
+  JOB = job;
+  clearInterval(JB_TIMER); JB_TIMER = null;
+  jobBanner(job, job.state || "running");
+  $("logbar").hidden = false;
+  $("logbar").classList.remove("folded");
+  $("log").textContent = job.logText || "";
+  $("log").scrollTop = $("log").scrollHeight;
+  $("jobTitle").textContent = job.title;
+  $("jobStatus").textContent = job.statusText || "実行中…";
+  setButtons(true);
+}
+function bgJobsNote() {
+  const n = BG_JOBS.size;
+  return n ? `ほかの動画で ${n}つの作業が動いています（${[...BG_JOBS.values()].map((j) => `${baseName(j.project)}：${j.title}`).join("、")}）` : "";
+}
+
 // 作業の様子を見始める（頼んだとき・画面を開き直して、終わっていない作業を見つけたとき）
 function watchJob(job, fresh) {
   JOB = job;
   clearInterval(JB_TIMER); JB_TIMER = null;
   job.started = Date.now();
+  job.logText = fresh ? "" : "（画面を開き直す前から動いている作業です。これまでの記録）\n";
   jobBanner(job, "running");
   if (PROJ) renderSide();          // 次にやること：作業中は「終わるまで待つ」に
   $("next1").hidden = $("next2").hidden = true;
   $("logbar").hidden = false;
   $("logbar").classList.remove("folded");
-  $("log").textContent = fresh ? "" : "（画面を開き直す前から動いている作業です。これまでの記録）\n";
+  $("log").textContent = job.logText;
   $("jobTitle").textContent = job.title;
   const tg = $("btnLogToggle");
   if (tg) tg.textContent = "たたむ";
   setButtons(true);
-  pollJob();
+  pollJob(job);
   return job;
 }
 // 画面を開き直したとき：この動画で自分が頼んだ、終わっていない作業があれば、その様子をまた見る
@@ -3847,7 +3892,7 @@ async function attachJobs() {
   const dir = PROJ.dir;
   let r;
   try { r = await api(`/api/jobs?project=${encodeURIComponent(dir)}`); } catch (e) { return; }
-  const mine = (r.jobs || []).filter((j) => (j.user || "") === (ST.user || ""));
+  const mine = (r.jobs || []).filter((j) => (j.user || "") === (ST.user || "") && !watching(j.id));
   if (JOB || !PROJ || PROJ.dir !== dir || !mine.length) return;
   const j = mine[0];
   const job = watchJob({ id: j.id, next: 0, title: j.title, kind: j.kind, project: dir }, false);
@@ -3858,54 +3903,82 @@ function setButtons(busy) {
   for (const id of ["btnScript", "btnAll", "btnSlides"]) $(id).disabled = busy || (id === "btnSlides" ? !PROJ?.scripts.length : !PROJ?.transcripts.length);
   if (PROJ) renderPictures(); else $("btnPictures").disabled = true;
 }
+// 様子見をやめる（表の作業なら表示も片づける）
+function dropJob(job) {
+  if (JOB === job) {
+    JOB = null;
+    setButtons(false);
+    jobBanner(null);
+    if (REVIEW_OPEN) closeModal();       // 確認の画面が開いたままだと、閉じるボタンも効かず動けなくなる
+    return true;
+  }
+  if (job.project && BG_JOBS.get(job.project) === job) BG_JOBS.delete(job.project);
+  return false;
+}
 
-async function pollJob() {
-  if (!JOB) return;
+async function pollJob(job) {
+  const mine = job || JOB;
+  if (!mine) return;
   let j;
-  const mine = JOB;
   try { j = await api(`/api/job?id=${mine.id}&since=${mine.next}`, undefined, 30000); }
   catch (e) {
-    if (JOB !== mine) return;
+    if (!watching(mine.id)) return;
     if (e.auth) {
       // このアドレスが使えなくなった：作業はサーバーで続いているかもしれないので「止まった」とは言わない
-      JOB = null;
-      setButtons(false);
-      jobBanner(null);
-      if (REVIEW_OPEN) closeModal();
-      $("jobStatus").textContent = "様子が見られません";
-      $("log").textContent += "⚠ このアドレスが使えなくなったので、作業の様子が見られません（作業はサーバーで続いているかもしれません）。\n";
+      if (dropJob(mine)) {
+        $("jobStatus").textContent = "様子が見られません";
+        $("log").textContent += "⚠ このアドレスが使えなくなったので、作業の様子が見られません（作業はサーバーで続いているかもしれません）。\n";
+      }
       return;
     }
     if (e.status === 404 || e.status === 403) {
       // スタジオを開き直した（黒い窓を閉じた など）：作業の記録はもう無いので、待つのをやめる
-      JOB = null;
-      setButtons(false);
-      jobBanner(null);
-      if (REVIEW_OPEN) closeModal();     // 確認の画面が開いたままだと、閉じるボタンも効かず動けなくなる
-      $("jobStatus").textContent = "止まりました";
-      $("log").textContent += "❌ 作業の様子が分からなくなりました（スタジオを開き直したか、止まりました）。"
-        + "できたファイルを確かめて、足りなければもう一度実行してください。\n";
-      toast("作業の様子が分からなくなりました。スタジオを開き直した場合は、もう一度実行してください。");
+      if (dropJob(mine)) {
+        $("jobStatus").textContent = "止まりました";
+        $("log").textContent += "❌ 作業の様子が分からなくなりました（スタジオを開き直したか、止まりました）。"
+          + "できたファイルを確かめて、足りなければもう一度実行してください。\n";
+      }
+      toast(`「${mine.title}」の様子が分からなくなりました。スタジオを開き直した場合は、もう一度実行してください。`);
       return;
     }
-    setTimeout(pollJob, 2000); return;
+    setTimeout(() => pollJob(mine), 2000); return;
   }
-  if (JOB !== mine) return;          // 待っている間に作業が終わった・入れ替わった
+  if (!watching(mine.id)) return;          // 待っている間に作業が終わった・入れ替わった
+  const front = JOB === mine;              // 開いている動画の作業か（別の動画の作業は、表示を変えずに裏で見る）
   if (j.logs.length) {
-    $("log").textContent += j.logs.join("\n") + "\n";
-    $("log").scrollTop = $("log").scrollHeight;
+    mine.logText = (mine.logText || "") + j.logs.join("\n") + "\n";
+    if (front) {
+      $("log").textContent += j.logs.join("\n") + "\n";
+      $("log").scrollTop = $("log").scrollHeight;
+    }
   }
-  JOB.next = j.next;
-  $("jobStatus").textContent = { queued: `順番待ち（${j.pool ? j.pool + "の" : ""}${j.position || 1}番目）`, running: "実行中…", review: "画像の確認待ち",
-                                 done: "完了", error: "エラー" }[j.status];
-  jobBanner(JOB, j.status, j.status === "queued" ? `（${j.position || 1}番目）` : "");
-  if (j.status === "review" && j.review) {
-    // ほかの画面（画像の差し替え・納品など）を開いているときは、それを消さない。閉じたら次の様子見で出す
-    if (!REVIEW_OPEN && !$("modal").hidden) $("jobStatus").textContent = "画像の確認待ち（開いている画面を閉じると出ます）";
-    else showReview(j);
+  mine.next = j.next;
+  mine.state = j.status;
+  mine.statusText = { queued: `順番待ち（${j.pool ? j.pool + "の" : ""}${j.position || 1}番目）`, running: "実行中…", review: "画像の確認待ち",
+                      done: "完了", error: "エラー" }[j.status];
+  if (front) {
+    $("jobStatus").textContent = mine.statusText;
+    jobBanner(mine, j.status, j.status === "queued" ? `（${j.position || 1}番目）` : "");
+    if (j.status === "review" && j.review) {
+      // ほかの画面（画像の差し替え・納品など）を開いているときは、それを消さない。閉じたら次の様子見で出す
+      if (!REVIEW_OPEN && !$("modal").hidden) $("jobStatus").textContent = "画像の確認待ち（開いている画面を閉じると出ます）";
+      else showReview(j);
+    }
+    else if (REVIEW_OPEN) closeModal();
+  } else if (j.status === "review" && !mine.reviewToast) {
+    mine.reviewToast = true;               // 裏の動画で画像の確認を待っている：その動画を開くと確認の画面が出る
+    toast(`「${baseName(mine.project)}」で、画像の確認を待っています。その動画を開いて選んでください。`);
   }
-  else if (REVIEW_OPEN) closeModal();
   if (j.status === "done" || j.status === "error") {
+    if (!front) {                          // 別の動画の作業が終わった：知らせるだけ（その動画を開けば、できたものが見える）
+      BG_JOBS.delete(mine.project);
+      refreshCosts();
+      if (PROJ) renderSide();
+      toast(j.status === "done" ? `「${mine.title}」が終わりました（${baseName(mine.project)}）。`
+                                : `「${mine.title}」が止まりました（${baseName(mine.project)}）。開いて記録を見てください。`, j.status === "error" ? "error" : undefined);
+      if (mine.onDone && mine.anyProject) mine.onDone(j);
+      return;
+    }
     const done = JOB; JOB = null;
     setButtons(false);
     jobBanner(done, j.status);
@@ -3931,7 +4004,7 @@ async function pollJob() {
     if (done.onDone && (here || done.anyProject)) done.onDone(j);
     return;
   }
-  setTimeout(pollJob, 1000);
+  setTimeout(() => pollJob(mine), 1000);
 }
 // 作業が終わったら「次へ」を出す
 function showNext(kind, r) {
