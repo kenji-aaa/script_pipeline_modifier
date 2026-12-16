@@ -2577,14 +2577,16 @@ function vvByName(name) {
 }
 function renderTtsSpeakers() {
   const map = Object.fromEntries((ST.tts.speakerMap || []).map((x) => [x.speaker, x]));
-  const names = [...new Set([...(TTS ? TTS.speakers : []), ...Object.keys(map)])];
+  // この台本の対話に出てくる人だけ（ほかの台本で決めた人の設定は、出さずに残しておく）。対話が無い台本では欄ごと隠す
+  const names = [...new Set(TTS ? TTS.speakers : [])];
+  $("ttsSpeakersLabel").hidden = $("ttsSpeakers").hidden = !names.length;
   const vv = ttsEngine() === "voicevox";
   const spd = (n) => (vv ? (map[n] || {}).vvSpeed ?? ST.tts.vvSpeed : (map[n] || {}).speed) ?? 1;
   $("ttsSpeakers").innerHTML = names.map((n) => `<div class="spk-row" data-spk="${esc(n)}"><b>${esc(n)}</b>
       <select data-spk-voice></select><span class="note">速さ</span>
       <input type="number" data-spk-speed step="0.05" min="0.5" max="2" style="width:70px" value="${spd(n)}">
       <span class="note">字幕の色</span><span class="spk-color" data-spk-dot></span><select data-spk-color title="掛け合いの台本のとき、この人のテロップの色（仕上げで使います）"></select></div>`).join("")
-    || `<span class="note">この台本に対話はありません</span>`;
+    || "";
   document.querySelectorAll("#ttsSpeakers .spk-row").forEach((row) => {
     const m = map[row.dataset.spk] || {};
     const sel = row.querySelector("[data-spk-voice]");
@@ -2614,7 +2616,8 @@ function collectTtsSettings() {
     ...(VV && VV.speakers.length && $("vvVoice").value !== "" ? { vvVoice: Number($("vvVoice").value) } : {}),
     vvSpeed: num("vvSpeed") || 1, vvPitch: num("vvPitch") || 0, vvIntonation: isNaN(num("vvIntonation")) ? 1 : num("vvIntonation"),
     vvVolume: isNaN(num("vvVolume")) ? 1 : num("vvVolume"),
-    speakerMap: [...document.querySelectorAll("#ttsSpeakers .spk-row")].map((row) => {
+    speakerMap: [...(ST.tts.speakerMap || []).filter((x) => !document.querySelector(`#ttsSpeakers .spk-row[data-spk="${CSS.escape(x.speaker)}"]`)),
+      ...[...document.querySelectorAll("#ttsSpeakers .spk-row")].map((row) => {
       const old = (ST.tts.speakerMap || []).find((x) => x.speaker === row.dataset.spk) || {};
       const v = row.querySelector("[data-spk-voice]").value, sp = parseFloat(row.querySelector("[data-spk-speed]").value) || 1;
       const telopColor = row.querySelector("[data-spk-color]").value || undefined;
@@ -2622,7 +2625,7 @@ function collectTtsSettings() {
         return { ...old, telopColor, speaker: row.dataset.spk, voiceMode: old.voiceMode || "preset", voiceId: old.voiceId || ST.tts.voicePresetId,
                  speed: old.speed ?? 1, ...(v !== "" ? { vvVoice: Number(v) } : {}), vvSpeed: sp };
       return { ...old, telopColor, speaker: row.dataset.spk, voiceMode: "preset", voiceId: v, speed: sp };
-    }),
+    })],
   };
 }
 async function saveTtsSettings(quiet) {

@@ -236,7 +236,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
               <label>かぎかっこ</label><div class="row" style="margin:0">
                 <label class="chk" title="「」『』を外して声に渡します。かっこの前後で間が空いたり、言い方が変わったりして聞きにくいときに使います。中の言葉は読みます。画面とテロップの文字はそのままです"><input type="checkbox" id="ttsDropQuotes"> 「」『』を外して読む</label>
                 <span class="note">例：「報連相」が大事 → 報連相が大事 と続けて読みます。画面とテロップは「」のまま。変えると、「」のあるスライドが作り直しになります</span></div>
-              <label>対話の話者</label><div id="ttsSpeakers"></div>
+              <label id="ttsSpeakersLabel">対話の話者</label><div id="ttsSpeakers"></div>
             </div>
             <div class="row" style="margin-top:10px"><button class="small" id="ttsSaveSet">設定を保存</button>
               <span class="note">TTS UI のプロジェクトから読み込む：</span><select id="ttsMmxp" style="max-width:360px"></select>
