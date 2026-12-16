@@ -993,3 +993,7 @@ html.ui-pop .rail button.rail-logo{background:linear-gradient(135deg,#ffd43b,#e8
 .pick-list .own-pick{display:inline-flex;align-items:center;gap:6px;flex:none}
 .pick-list .own-pick img{width:64px;height:36px;object-fit:cover;border-radius:4px;border:1px solid var(--line)}
 .pick-list .own-pick .warn{font-size:12px;color:#b3261e}
+/* 仕上げ：素材のそろい具合（そろっていれば1行にたたむ） */
+#finReadyBox > summary{cursor:pointer;margin:0}
+#finReadyBox[open] > summary{margin-bottom:6px}
+.ready-sum{font-weight:normal;font-size:13px;margin-left:6px}

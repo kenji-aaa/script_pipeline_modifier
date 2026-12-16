@@ -1532,6 +1532,7 @@ function renderPictures() {
   else if (!script) msg = "完成台本がありません。";
   else if (s && need && s.count !== need) msg = `⚠ 絵が ${s.count}枚、台本のスライドが ${need}枚で、数が合いません。数をそろえてください。`;
   else if (s) { msg = `✓ 絵 ${s.count}枚と、台本のスライド ${need || "?"}枚を合わせます。`; ok = true; }
+  $("picCard").hidden = !srcs.length;     // 絵が無い動画では、このカードは出さない（画面をすっきり）
   $("picCount").textContent = msg;
   $("picCount").className = "note " + (ok ? "okline" : msg ? "issue" : "");
   $("btnPictures").disabled = !ok || !!JOB;
@@ -1731,6 +1732,7 @@ function renderFinTrans() {
     : "スライドとスライドのつなぎ目にかけます（1秒）。動画の長さと声の合い方は変わりません";
 }
 // 素材のそろい具合：行ごとに ✓（緑）・要作り直し（黄）・まだ（灰）の印
+let READY_KEY = "";
 function renderReady() {
   const t = ttsOf(CARRY.timeline);
   const rowOf = (el) => el && el.closest(".row");
@@ -1749,6 +1751,12 @@ function renderReady() {
     const dv = PROJ.materials.find((m) => m.path === sel.value);
     set(rowOf(sel), !dv ? "none" : d && staleSkitVideo(d, dv) ? "warn" : "ok");
   });
+  // そろっていれば1行にたたむ（⚠・未があれば開いて見せる）
+  const bad = document.querySelectorAll(".ready .row.r-warn, .ready .row.r-none").length;
+  const key = (PROJ && PROJ.dir) + "|" + (bad ? "bad" : "ok");
+  if (READY_KEY !== key) { $("finReadyBox").open = !!bad; READY_KEY = key; }
+  $("finReadySum").textContent = bad ? `（⚠・未が ${bad}つ）` : "（✓ そろっています）";
+  $("finReadySum").className = "ready-sum " + (bad ? "issue" : "okline");
   renderFinNow();
 }
 // 仕上げ：いまどの段階で、どれを押せばいいか（素材をそろえる → 動画を組み立てる → 字幕を確かめて書き出す）
@@ -4472,7 +4480,9 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) watc
 
 // 「この工程で直せること」：閉じたら、このパソコンで覚える（はじめは開いておく）
 document.querySelectorAll("details.can-edit").forEach((d) => {
-  try { if (localStorage.getItem("studio.canEdit." + d.dataset.ce) === "0") d.open = false; } catch (e) { /* 覚えられなくても動く */ }
+  // はじめはたたんでおく（画面をすっきりさせる）。開いたら、そのパソコンでは次からも開いたまま
+  d.open = false;
+  try { if (localStorage.getItem("studio.canEdit." + d.dataset.ce) === "1") d.open = true; } catch (e) { /* 覚えられなくても動く */ }
   d.addEventListener("toggle", () => { try { localStorage.setItem("studio.canEdit." + d.dataset.ce, d.open ? "1" : "0"); } catch (e) { /* 同上 */ } });
 });
 

@@ -420,8 +420,8 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
           <ul><li><b class="ce-k">テロップ・BGM</b><span><b>字幕を調整する</b> で、テロップの文字・出る時間・見た目と、BGM・音量を直します。</span></li><li><b class="ce-k">動画で見つけたセリフ</b><span>字幕の調整画面の下に出る <b>スライドの番号</b> を押し、<b>📝 台本を直す</b> か <b>🔊 読みを直す</b> で、そのスライドの編集へ移れます。</span></li><li><b class="ce-k">切り替え・書き出し</b><span><b>詳しい設定</b> で、スライドの切り替え・Premiere 用なども選べます。</span></li></ul>
           <a class="ce-more" href="/static/manual/index.html#t6" target="_blank" rel="noopener">？ くわしい使い方</a></details>
         <article class="card fin-now" id="finNow"></article>
-        <article class="card ready">
-          <h3 class="card-title">素材のそろい具合</h3>
+        <article class="card ready"><details id="finReadyBox" open>
+          <summary class="card-title">素材のそろい具合 <span class="ready-sum" id="finReadySum"></span></summary>
           <div class="row"><label>音声（timeline）</label><span id="finTimeline" class="meta"></span></div>
           <div id="finAudioNote"></div>
           <div class="row"><label>テロップ</label><span id="finTelop"></span>
@@ -434,7 +434,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
           <div id="finSlidesNote"></div>
           <div id="finDialogues"></div>
           <p class="note">html2video・SkitScope で書き出した MP4 は、自動で「動画素材」に保存され、ここで選べます。</p>
-        </article>
+        </details></article>
         <article class="card" style="margin-top:14px">
           <h3 class="card-title">BGM とファイル名を決める</h3>
           <p class="fin-lead">スライド・対話・声・BGM を1本の動画にまとめるときの設定です。ふつうはこのままで大丈夫です。</p>
