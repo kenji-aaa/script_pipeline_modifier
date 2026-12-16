@@ -622,12 +622,19 @@ async function canLeave(home) {
       note: `${go}と、書き出しは止まります。` })) return false;
   return true;
 }
+// 別の動画へ移る・ホームへ戻るとき：前の動画の「次へ」の案内を残さない
+function leaveProjectUi() {
+  $("next1").hidden = true;
+  $("next2").hidden = true;
+}
 async function goHome() {
   if (!PROJ) return showView("empty");
   if (!await canLeave(true)) return;
   OPEN_SEQ++;                       // 開いている途中の動画が、あとから出てこないように
   saveCarry();
   stopBgmPreview();                 // 試聴の曲がホームで鳴り続けないように
+  stopTtsAll();                     // 通しで再生している音声も止める
+  leaveProjectUi();
   MODAL_WAIT.length = 0;            // 前の動画のプレビューなどを、あとで出さない
   resetTools();
   ED = null; renderScriptEditor();
@@ -703,7 +710,7 @@ function toolExporting() { return frameExporting("frH2V") || frameExporting("frS
 async function openProject(dir, keep) {
   const changed = !PROJ || PROJ.dir !== dir;
   if (changed && PROJ && !await canLeave(false)) return;
-  if (changed) { stopBgmPreview(); MODAL_WAIT.length = 0; }
+  if (changed) { stopBgmPreview(); stopTtsAll(); MODAL_WAIT.length = 0; leaveProjectUi(); }
   // 別の動画を開くときだけ順番を進める（同じ動画の読み直しで進めると、その間に押した別の動画を開くのを取り消してしまう）
   const seq = changed ? ++OPEN_SEQ : OPEN_SEQ;
   const p = await api(`/api/project?dir=${encodeURIComponent(dir)}`);
@@ -1583,8 +1590,10 @@ function renderToolNotes() {
     $("h2vCheck").innerHTML += `<div class="issue">⚠ 新しい${what}を、まだ html2video に読み込んでいません。
       <button class="small" data-toolreload="h2v">新しい${what}を読み込む</button></div>`;
   }
-  mark("m3", stale ? "warn" : c ? (c.issues.length ? "bad" : "ok") : "",
-       stale ? "要書き出し" : c ? (c.issues.length ? "音声が合わない" : "✓") : "");
+  // ✓ は書き出した動画があるときだけ（合っていても、まだ書き出していなければ印なし。「次にやること」と合わせる）
+  const exported = !!slidesVideoOf(sd);
+  mark("m3", stale ? "warn" : c && c.issues.length ? "bad" : c && exported ? "ok" : "",
+       stale ? "要書き出し" : c && c.issues.length ? "音声が合わない" : c && exported ? "✓" : "");
 
   // 5 SkitScope
   const dls = dialoguesFor(CARRY.timeline);
@@ -1608,16 +1617,18 @@ function renderToolNotes() {
 }
 const when = (sec) => { const d = new Date(sec * 1000); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 // スライドの動画（html2video で書き出したもの）より、音声の timeline.json のほうが新しいか。新しければ {video, tl}
+// 「スライド_<スライドのフォルダ名>」の動画か（「X_スライド」に「X_スライド2」の動画を数えない。isDialogueOf と同じ考え方）
+const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const isSlidesVideoOf = (name, sd) => new RegExp(`^スライド_${reEsc(sd.name.replace(/[\\/]/g, "_"))}(?![0-9A-Za-z０-９ぁ-んァ-ヶー一-龠])`).test(name);
 function slidesVideoOf(sd) {
   if (!sd) return null;
-  const key = `スライド_${sd.name.replace(/[\\/]/g, "_")}`;
-  return PROJ.materials.filter((m) => baseName(m.path).startsWith(key)).sort((a, b) => b.mtime - a.mtime)[0] || null;
+  return PROJ.materials.filter((m) => isSlidesVideoOf(baseName(m.path), sd)).sort((a, b) => b.mtime - a.mtime)[0] || null;
 }
 // スライドの動画が古いか：書き出したあとに、音声を書き出し直した（why "audio"）か、スライドを作り直した（why "slides"）
 function staleSlidesVideo(sd, timeline, video) {
   const v = video || slidesVideoOf(sd);
   if (!v) return null;
-  sd = sd || (PROJ.slideDirs || []).find((d) => slidesVideoOf(d) && baseName(v.path).startsWith(`スライド_${d.name.replace(/[\\/]/g, "_")}`));
+  sd = sd || (PROJ.slideDirs || []).find((d) => isSlidesVideoOf(baseName(v.path), d));
   const smt = sd ? Math.max(sd.mtime || 0, sd.htmlMtime || 0) : 0;
   if (smt > v.mtime + MTIME_SLACK) return { video: v, why: "slides", at: smt };
   const t = timeline && PROJ.tts.find((x) => x.timeline === timeline);
@@ -3470,6 +3481,11 @@ async function imagesDialog(sd) {
     if (!job) { $("imState").textContent = ""; return; }
     job.onDone = (j) => {
       if (j.status === "done" && j.result && j.result.slot && document.getElementById("imGrid")) redraw(j.result.slot);
+      else if (j.status === "done" && PROJ && PROJ.dir === job.project) {   // 画面を閉じたあとにできた：スライドに反映する（閉じたら作り直した画像が入らなかった）
+        IMG_DIRTY = { sd, dir: PROJ.dir };
+        toast("作り直した画像をスライドに反映します。");
+        setTimeout(() => applyImages(), 0);
+      }
       else if (j.status !== "done") $("imState").textContent = "画像を作れませんでした（下の作業ログを見てください）";
     };
   };
@@ -3478,7 +3494,7 @@ async function imagesDialog(sd) {
     if ((action === "own" || action === "icon") && s.hasVideo && !await ask({ title: `スライド${n}は動画のスライドです`,
         note: "画像を変えると、このスライドの動画は外れます（画像のスライドになります）。動画を作る AI（Google Veo）は提供が終わったので、外した動画は作り直せません。",
         ok: "変える" })) return;
-    try { redraw((await api("/api/slideImage", { slidesJson: sd.slidesJson, n, action, src })).slot); }
+    try { redraw((await api("/api/slideImage", { slidesJson: sd.slidesJson, n, action, src, project: PROJ && PROJ.dir })).slot); }
     catch (e) { toast(e.message); }
   };
   const put = async (n, file) => {
@@ -3528,7 +3544,7 @@ async function applyImages() {      // 差し替えた画像でスライドの H
   const job = await runJob({ kind: "rebuild", slidesJson: sd.slidesJson, theme: sd.theme || $("selTheme").value, telop: !!sd.telopSafe,
                             screen: sd.screen || undefined }, "画像の差し替えを反映");
   if (job) IMG_DIRTY = null;         // 始まらなかったら覚えたまま（画像の差し替えの画面をもう一度閉じると、また反映を試す）
-  else toast("差し替えた画像は保存してあります。作業が終わってから、スライドの「…」→「画像を差し替える」を開いて閉じると反映します。");
+  else toast("差し替えた画像は保存してあります。作業が終わってから、スライドの「…」→「画像を差し替える」を開いて、閉じるか「スライドに反映する」を押すと反映します。");
   return job;
 }
 function addVideosDialog(sd) {
@@ -3895,11 +3911,12 @@ async function pollJob() {
     jobBanner(done, j.status);
     const r = j.status === "done" && j.result ? j.result : {};
     // 作業を始めた動画を、まだ開いているか（ホームに戻った・別の動画を開いたなら、その動画の引き継ぎ・画面には入れない）
-    const here = !done.project || (PROJ && PROJ.dir === done.project);
+    let here = !done.project || (PROJ && PROJ.dir === done.project);
     // できたファイルを次の工程へ引き継ぐ
     if (here && r.script) CARRY.script = r.script;
     if (here && r.html && done.kind !== "tasteTest") CARRY.slideDir = r.outDir;
     if (PROJ) await openProject(PROJ.dir);
+    here = here && (!done.project || (PROJ && PROJ.dir === done.project));   // 読み直しの間に別の動画を開いた
     refreshCosts();
     if (TAB === "v" && PROJ) loadTts();
     if (here && PROJ && (r.script || r.outDir) && done.kind !== "tasteTest") {
@@ -4046,9 +4063,11 @@ function whenModalFree(fn, note) {
 }
 $("modalClose").onclick = () => {
   if (REVIEW_OPEN) return toast("「この内容で続ける」を押して確認を終えてください。");
+  const wasImg = !!document.getElementById("imGrid");
   closeModal();
   dropImgPreview();
-  if (IMG_DIRTY && PROJ && IMG_DIRTY.dir === PROJ.dir) { toast("差し替えた画像をスライドに反映します。"); applyImages(); }   // 反映を押し忘れても、閉じたら反映する
+  // 反映は「画像を差し替える」の画面を閉じたときだけ（ほかの画面を閉じたときに、古いテーマで作り直さない）
+  if (wasImg && IMG_DIRTY && PROJ && IMG_DIRTY.dir === PROJ.dir) { toast("差し替えた画像をスライドに反映します。"); applyImages(); }   // 反映を押し忘れても、閉じたら反映する
 };
 
 // ---- 設定 ----

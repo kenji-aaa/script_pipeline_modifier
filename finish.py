@@ -299,6 +299,7 @@ def script_display(script_path, timeline_path=None):
             readings = {}
     tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig")) if timeline_path else {}
     audio_of = {s.get("slide"): s.get("audioFile") for s in tl.get("slides", [])}
+    quotes = tts.settings().get("readQuotes", True)
     out = {}
     for k, it in enumerate(tts.items_from_script(script_path), 1):
         if it["kind"] != "narration":
@@ -306,6 +307,8 @@ def script_display(script_path, timeline_path=None):
         if d is not None:
             r = readings.get(str(it["n"])) or {}
             expected = r["reading"] if r.get("reading") and r.get("base") == it["text"] else tts.apply_dict(it["text"])
+            if not quotes:                   # 「」を外して読んだ音声（tts.tts_text と同じ扱い）
+                expected = tts.drop_quotes(expected)
             try:
                 a = d / audio_of.get(k, "")
                 spoken = json.loads(a.with_name(a.stem + ".narration-timing.json").read_text(encoding="utf-8")).get("text")
@@ -2330,8 +2333,6 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
             made += premiere_project_files(out_dir.parent, name, log)
     if burn and not entries:
         raise FinishError("テロップを焼き込むには、テロップ（SRT）が必要です。")
-    if mp4 or burn:
-        save_screen(out_dir, plan["screen"])        # 字幕調整の画面での焼き込みも、同じ形にする
     if mp4 or burn:     # テロップ入りも、テロップなしの MP4 に焼き込んで作る（字幕調整の画面はこの MP4 で確認する）
         log("    1本の MP4 に書き出し …" if mp4 else "    テロップなしの MP4 に書き出し …（字幕調整の画面でも使います）")
         clean = assemble_mp4(plan, out_dir / f"{name}.mp4", None, log)
@@ -2340,6 +2341,9 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
             ins[f"対話の動画（スライド{k}）"] = v
         record_mix(clean, bgm if bgm and bgm.get("on") else None, plan.get("narrationGain"), ins,
                    scenes=scenes_from_plan(plan, timeline_path))
+        # 字幕調整の画面での焼き込みも、同じ形にする。組み立てに失敗したときは記録を変えない
+        # （先に書くと、古い形の MP4 に新しい形の字幕を焼き込んでしまう）
+        save_screen(out_dir, plan["screen"])
         made.append(str(clean))
         log(f"✅ MP4：{clean}")
     if burn:

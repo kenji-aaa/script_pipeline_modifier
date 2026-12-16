@@ -961,6 +961,14 @@ def _palette(theme_name):
     return f"{c['accent']}, {c['accent2']}, {c['bg2']}, {c['ink']}"
 
 
+def write_json_atomic(path, data):
+    """JSON を別名に書いてから置き換える（途中で落ちても、読めない slides.json を残さない）。"""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def make_image(out, data, sl, image_conn, taste, palette, log, use_cache=True):
     """スライド1枚分の画像を作り、slides.json 用の情報（file/prompt/model）を書き込む。
     失敗したらアイコン表示に切り替えて警告する。"""
@@ -975,6 +983,10 @@ def make_image(out, data, sl, image_conn, taste, palette, log, use_cache=True):
     dst = out / "images" / f"slide{sl['n']:02d}.jpg"
     try:
         _, cached = images.generate(image_conn, prompt, img["aspect"], dst, log=log, use_cache=use_cache)
+        if img.get("source") == "own":            # 自分の画像だったスライドを AI で作った：自分の画像の印を外す
+            undo_own_fit(img)                     # （残すと、AI の画像を自分の画像の形の枠で出し、「AI の画像に戻す」で今の画像を消してしまう）
+            for k in ("source", "ratio", "aiFile"):
+                img.pop(k, None)
         img.update({"file": f"images/{dst.name}", "prompt": prompt, "model": image_conn.model,
                     "taste": taste, "mode": "image"})
         log(f"    画像 スライド{sl['n']}（{img['aspect']}）{'… キャッシュを再利用' if cached else ''}")
@@ -1368,7 +1380,7 @@ def add_videos(slides_json, nums, log=print, review=None, motions=None, rewrite=
         make_video(out, sl, style, log, use_cache=not redo, data=data)
     if review and any(isinstance(sl.get("video"), dict) for sl in targets):
         review(out, data, lambda sl: make_video(out, sl, style, log, use_cache=False, data=data), "video")
-    slides_json.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json_atomic(slides_json, data)
     made = [sl["n"] for sl in targets if isinstance(sl.get("video"), dict)]
     log(f"    動画 {len(made)}本：{'・'.join(map(str, made)) or 'なし'}")
     return rebuild_html(slides_json, log=log)       # 動画の枠に印を付け直し、枠の位置を測る
@@ -1386,7 +1398,7 @@ def save_video_rects(out, data, log):
     for sl in raw["slides"]:
         if isinstance(sl.get("video"), dict) and sl["n"] in rects:
             sl["video"]["rect"] = rects[sl["n"]]
-    (out / "slides.json").write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json_atomic(out / "slides.json", raw)
     log(f"    動画の枠：{', '.join(f'スライド{n} {r[2]}x{r[3]}' for n, r in sorted(rects.items()))}")
 
 
@@ -1395,7 +1407,7 @@ def _write_outputs(out, data, parsed, theme_name, logs, L):
     data["theme"] = theme_name          # 作り直し（rebuild_html）で同じテーマを使うため
     html = render.render_html(data, theme_name, load_icons(), base_dir=out)
     (out / "training_animated.html").write_text(html, encoding="utf-8")
-    (out / "slides.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json_atomic(out / "slides.json", data)
     (out / "data-line対応表.md").write_text(line_table(data, parsed), encoding="utf-8")
     L(f"    テーマ: {theme_name}")
     L(f"✅ スライド: {out / 'training_animated.html'}")
@@ -1688,10 +1700,10 @@ def regen_image(slides_json, n, scene=None, log=print):
         raise SlideError("画像を作れませんでした。少し待ってから、もう一度押してください。")
     img.pop("source", None)
     img.pop("aiFile", None)
+    sl.pop("video", None)
+    write_json_atomic(slides_json, data)               # 先に記録を書いてから、使わなくなった自分の画像を消す
     if old_own and old_own.exists() and old_own != out / img["file"]:
         old_own.unlink()
-    sl.pop("video", None)
-    slides_json.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return next(s for s in image_slots(slides_json) if str(s["n"]) == str(n))
 
 
@@ -1708,6 +1720,7 @@ def set_slide_image(slides_json, n, action, src=None):
         raise SlideError(f"スライド{n}には画像を置けません。")
     img = sl.get("image") if isinstance(sl.get("image"), dict) else None
     out = slides_json.parent
+    trash = []                                     # 使わなくなった画像（記録を書き終えてから消す）
     if action == "own":
         if not src or not Path(src).is_file():
             raise SlideError("画像のファイルが見つかりません。")
@@ -1729,8 +1742,8 @@ def set_slide_image(slides_json, n, action, src=None):
             lay = render.slide_layout(sl, deck)
             if lay in ("bleed", "full") or (lay == "picture" and sl.get("type") == "title"):
                 fit_own_shape(sl, lay, _aspect_of(w, h))
-        if old and old.exists() and old != dst:
-            old.unlink()
+        if old and old != dst:
+            trash.append(old)
         sl.pop("video", None)                              # 動画のスライド：最初の画像が変わるので、動画は外す
         if Path(src).parent == out / "images" and Path(src).name.startswith("_upload_"):
             Path(src).unlink(missing_ok=True)              # 画面から送ってきた一時のファイル
@@ -1740,11 +1753,13 @@ def set_slide_image(slides_json, n, action, src=None):
         if not img.get("aiFile") or not (out / img["aiFile"]).exists():
             raise SlideError("AI で作った画像が残っていません。")
         old = out / img["file"] if img.get("source") == "own" and img.get("file") else None
+        if old and old == out / img["aiFile"]:      # 今の画像が AI の画像と同じファイル：消すと画像が無くなる
+            old = None
         img.update({"file": img.pop("aiFile"), "mode": "image"})
         img.pop("source", None)
         undo_own_fit(img)
-        if old and old.exists():
-            old.unlink()
+        if old:
+            trash.append(old)
     elif action == "icon":
         img["mode"] = "icon"
         sl.pop("video", None)
@@ -1763,11 +1778,14 @@ def set_slide_image(slides_json, n, action, src=None):
             raise SlideError("AI で作った画像は外せません（アイコンにするか、ほかの画像を選んでください）。")
         f = out / img["file"] if img.get("file") else None
         sl["image"] = None
-        if f and f.exists():
-            f.unlink()
+        if f:
+            trash.append(f)
     else:
         raise SlideError(f"わからない操作です：{action}")
-    slides_json.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json_atomic(slides_json, data)               # 先に記録を書いてから、使わなくなった画像を消す
+    for f in trash:
+        if f.exists():
+            f.unlink()
     return next(x for x in image_slots(slides_json) if str(x["n"]) == str(n))
 
 

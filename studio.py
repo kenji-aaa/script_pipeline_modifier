@@ -288,10 +288,29 @@ STAGES = {"making": "素材作成中", "editing": "編集中", "review": "確認
 STATUS_LOCK = threading.Lock()
 
 
+def slides_video_dir(slides_json, project=None):
+    """slides.json が属する動画のフォルダ。スライドのフォルダは 動画\○○_スライド\ か 動画\サブ\○○_スライド\。
+    画面が送る project（開いている動画）に入っていればそれ。無ければ、記録（.studio_status.json）のある方を選ぶ"""
+    sd = Path(slides_json).parent
+    if project:
+        try:
+            sd.resolve().relative_to(Path(project).resolve())
+            return Path(project)
+        except (ValueError, OSError):
+            pass
+    one, two = sd.parent, sd.parent.parent
+    if not (one / STATUS_FILE).is_file() and (two / STATUS_FILE).is_file() and in_root(two):
+        return two
+    return one
+
+
 def write_status(d, st, by=None):
     """段階の記録を書く。途中で落ちても壊れないよう、別名に書いてから置き換える。
     changedBy：最後に書いた人（by を渡さなければ、やりとりの最後の人）。画面は、自分が書いた変更を
     「ほかの人がこの動画を変えました」と取り違えないよう、これを見る（/api/watch の by）"""
+    if st.get("corrupt"):
+        raise StatusCorrupt(f"この動画の記録のファイル（{STATUS_FILE}）が壊れていて読めません。"
+                            "上書きすると納品の版・やりとり・担当が消えるので、変更を止めました。管理者に知らせてください。")
     hist = st.get("history") or []
     st["changedBy"] = by if by is not None else (hist[-1].get("by", "") if hist else "")
     f = Path(d) / STATUS_FILE
@@ -343,12 +362,20 @@ def file_hash(p):
         return ""
 
 
+class StatusCorrupt(ValueError):
+    """記録のファイル（.studio_status.json）が読めない。上書きすると版・やりとり・担当が消えるので、書かずに止める"""
+
+
 def stage_info(d):
     f = Path(d) / STATUS_FILE
     try:
         st = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        if not isinstance(st, dict):
+            raise ValueError("not an object")
+    except FileNotFoundError:
         st = {}
+    except (OSError, ValueError):
+        st = {"corrupt": True}                   # 読めない記録：表示は「作成中」扱い。write_status が上書きを断る
     st.setdefault("stage", "making")
     st.setdefault("editor", "")
     st.setdefault("history", [])
@@ -649,7 +676,7 @@ def auto_take_part(d, part, me):
                 return
             p["owner"] = me
             write_status(d, st, by=me)
-    except OSError:
+    except (OSError, StatusCorrupt):              # 記録が壊れていても、作業そのものは止めない（担当だけ付けない）
         pass
 
 
@@ -792,7 +819,9 @@ def overview():
                      "title": title or "", "stage": st["stage"], "editor": st["editor"], "owners": owners_of(d, st),
                      "versions": len(st["versions"]), "updated": st.get("updated") or time.strftime(
                          "%Y-%m-%d %H:%M", time.localtime(d.stat().st_mtime)),
-                     "lastComment": next((h["comment"] for h in reversed(st["history"]) if h.get("comment")), ""),
+                     # やりとりのコメント（担当の割り当ての「名前」はコメントではないので除く）
+                     "lastComment": next((h["comment"] for h in reversed(st["history"])
+                                          if h.get("comment") and not str(h.get("action", "")).startswith("part:")), ""),
                      "usd": round(cost.get(str(d.resolve()).lower(), 0.0), 4),
                      "latestMp4": latest_mp4(st), "skip": bool(skip_info(d)),
                      "history": [{k: h.get(k) for k in ("at", "by", "action", "comment", "version", "part")} for h in st["history"]],
@@ -1458,7 +1487,7 @@ JOB_TITLES = {"script": "台本を作る", "all": "台本からスライドま�
 # 作業中は、同じファイルを書く保存だけを断る（ほかの保存は、作業中でもできる）
 SLIDES_WRITERS = {"all", "slides", "rebuild", "addVideos", "slidesPartial", "regenImage", "slidesPictures"}   # slides.json ← 画像の差し替え
 SCRIPT_WRITERS = {"script", "all", "mergeScript"}                                         # 完成台本 ← 台本の保存・対話を外す
-FINISH_SRT_WRITERS = {"finish"}                                                            # 完成フォルダのテロップ ← 字幕調整の保存
+FINISH_SRT_WRITERS = {"finish", "telopBurn"}   # 完成フォルダのテロップ ← 字幕調整の保存（焼き込み中に保存すると、できた動画に直しが入らない）
 
 
 def busy_writer(project, kinds):
@@ -1605,10 +1634,12 @@ def review_action(job, action, n, scene=None):
     if action == "done":
         job.review_done.set()
         return
-    if not sl or not isinstance(sl.get("image"), dict):
+    if not sl or not isinstance(sl.get("image"), dict) or job.review is None:   # 確認がもう終わった（時間切れ）
         return
     if action in ("icon", "image"):
         sl["image"]["mode"] = action
+        if action == "icon":
+            sl.pop("video", None)          # アイコンにしたスライドに動画を残さない（画像の差し替えのアイコンと同じ）
         job.log(f"    スライド{n}：{'アイコン' if action == 'icon' else '画像'}に切り替えた")
         job.review["items"] = review_items(out, data)
     elif action == "redo":
@@ -2855,8 +2886,9 @@ class Handler(BaseHTTPRequestHandler):
                 src = body.get("src")
                 if not self._ok_path(q, p) or not Path(p).is_file() or (src and not self._ok_path(q, src)):
                     return self._send(403, {"error": "forbidden"})
-                # スライドのフォルダは 動画\○○_スライド\ か 動画\講座\○○_スライド\（一段下）。どちらの動画の作業でも断る
-                block = part_owner_block(Path(p).parent.parent, None, self._user(q), self._role(q) == "admin", part="slides")
+                # スライドのフォルダは 動画\○○_スライド\ か 動画\講座\○○_スライド\（一段下）。担当と記録は「動画」のフォルダで見る
+                vdir = slides_video_dir(p, body.get("project"))
+                block = part_owner_block(vdir, None, self._user(q), self._role(q) == "admin", part="slides")
                 if block:
                     return self._send(409, {"error": block, "partOwner": True})
                 busy = busy_writer(Path(p).parent.parent, SLIDES_WRITERS) or busy_writer(Path(p).parent.parent.parent, SLIDES_WRITERS)
@@ -2866,7 +2898,7 @@ class Handler(BaseHTTPRequestHandler):
                     slot = SL.set_slide_image(p, body.get("n"), body.get("action"), src)
                 except SL.SlideError as e:
                     return self._send(400, {"error": str(e)})
-                auto_take_part(Path(p).parent.parent, "slides", self._user(q))
+                auto_take_part(vdir, "slides", self._user(q))
                 return self._send(200, {"slot": slot})
             if path == "/api/preparedImage":           # スライドを作る前に、スライドごとに自分の画像を決める（src が無ければ取り消す）
                 script, src = body.get("script", ""), body.get("src")
