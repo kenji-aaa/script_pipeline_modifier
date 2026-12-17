@@ -3832,13 +3832,14 @@ function jobBanner(job, state, extra) {
   if (!b) return;
   clearTimeout(JB_HIDE);
   document.querySelectorAll("#tabs .tab.job-busy").forEach((t) => t.classList.remove("job-busy"));
-  if (!job) { b.hidden = true; clearInterval(JB_TIMER); return; }
+  if (!job) { b.hidden = true; clearInterval(JB_TIMER); JB_TIMER = null; return; }
   const noun = JOB_NOUN[job.kind] || `「${job.title}」をしています`;
   b.hidden = false;
   b.dataset.state = state;
   $("jbClose").hidden = state !== "error";
   if (state === "done" || state === "error") {
-    clearInterval(JB_TIMER);
+    clearInterval(JB_TIMER); JB_TIMER = null;
+    $("jbProg").hidden = true;
     $("jbIcon").textContent = state === "done" ? "✅" : "❌";
     $("jbTitle").textContent = state === "done" ? `「${job.title}」が終わりました` : `「${job.title}」が止まりました`;
     $("jbSub").textContent = state === "done" ? "次の工程に進めます。" : "下の記録を見てください。直したら、もう一度押してください。";
@@ -3856,9 +3857,38 @@ function jobBanner(job, state, extra) {
   if (!JB_TIMER) {
     const t0 = job.started || (job.started = Date.now());
     const tick = () => { const s = Math.round((Date.now() - (JOB ? JOB.started || t0 : t0)) / 1000);
-      $("jbTime").textContent = s < 60 ? `${s}秒` : `${Math.floor(s / 60)}分${String(s % 60).padStart(2, "0")}秒`; };
+      $("jbTime").textContent = s < 60 ? `${s}秒` : `${Math.floor(s / 60)}分${String(s % 60).padStart(2, "0")}秒`;
+      jobProgress(JOB || job); };
     tick(); JB_TIMER = setInterval(tick, 1000);
   }
+}
+// 作業中の帯のプログレスバー：数えられる作業（音声など）はサーバーの進み具合から、
+// 数えられない作業は「この作業にふだんかかる時間」を目安に（縞模様で、95%で止める）。どちらも無ければ出さない
+const roughLeft = (sec) => sec < 15 ? "もうすぐ終わります" : sec < 60 ? `あと約${Math.ceil(sec / 10) * 10}秒`
+  : `あと約${Math.round(sec / 60)}分`;
+function jobProgress(job) {
+  const box = $("jbProg");
+  if (!job || !(job.state === "running") || (!job.prog && !job.expect)) { box.hidden = true; return; }
+  const late = (Date.now() - (job.progAt || Date.now())) / 1000;      // 最後に様子を聞いてからの秒（1秒ごとに滑らかに）
+  let frac, text;
+  if (job.prog) {
+    const p = job.prog, el = (p.elapsed || 0) + late;
+    frac = p.done / p.total;
+    // 最後に知らせがあった時点の速さで残りを見積もり、そこから経った秒を引く
+    const left = p.done > 0 && el > 3 ? (p.elapsed || 0) * (p.total - p.done) / p.done - late : null;
+    text = `${p.phase ? p.phase + " " : ""}${p.label || ""}${left != null ? `・${roughLeft(Math.max(0, left))}` : "・残りの時間を計っています"}`;
+    $("jbBar").classList.remove("guess");
+  } else {
+    const el = (job.srvElapsed || 0) + late;
+    frac = Math.min(0.95, el / job.expect);
+    text = el < job.expect ? `目安：${roughLeft(job.expect - el)}（いつもの時間から）` : "いつもより時間がかかっています。もう少し待ってください";
+    $("jbBar").classList.add("guess");
+  }
+  const pct = Math.round(Math.max(0, Math.min(1, frac)) * 100);
+  $("jbFill").style.width = pct + "%";
+  $("jbBar").setAttribute("aria-valuenow", String(pct));
+  $("jbEta").textContent = text;
+  box.hidden = false;
 }
 $("jbLog").onclick = () => { $("logbar").hidden = false; $("logbar").classList.remove("folded"); $("btnLogToggle").textContent = "たたむ"; $("log").scrollTop = $("log").scrollHeight; };
 $("jbClose").onclick = () => jobBanner(null);
@@ -3989,11 +4019,13 @@ async function pollJob(job) {
   }
   mine.next = j.next;
   mine.state = j.status;
+  mine.prog = j.progress || null; mine.expect = j.expect || null; mine.srvElapsed = j.elapsed || 0; mine.progAt = Date.now();
   mine.statusText = { queued: `順番待ち（${j.pool ? j.pool + "の" : ""}${j.position || 1}番目）`, running: "実行中…", review: "画像の確認待ち",
                       done: "完了", error: "エラー" }[j.status];
   if (front) {
     $("jobStatus").textContent = mine.statusText;
     jobBanner(mine, j.status, j.status === "queued" ? `（${j.position || 1}番目）` : "");
+    jobProgress(mine);
     if (j.status === "review" && j.review) {
       // ほかの画面（画像の差し替え・納品など）を開いているときは、それを消さない。閉じたら次の様子見で出す
       if (!REVIEW_OPEN && !$("modal").hidden) $("jobStatus").textContent = "画像の確認待ち（開いている画面を閉じると出ます）";

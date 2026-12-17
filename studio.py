@@ -1421,6 +1421,41 @@ def pool_of(kind):
     return "media" if kind in MEDIA_KINDS else "ai"
 
 
+JOB_TIMES_FILE = BASE / "cache" / "作業の時間.json"   # 作業の種類ごとに、最近かかった時間（数えられない作業のプログレスバーの目安）
+JOB_TIMES_LOCK = threading.Lock()
+
+
+def _job_times():
+    try:
+        d = json.loads(JOB_TIMES_FILE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def note_job_time(job):
+    """終わった作業のかかった時間を残す（画像の確認で人を待った作業・数秒で終わる作業は数えない）。最近の5回まで"""
+    if not job.started or job.reviewed:
+        return
+    sec = time.time() - job.started
+    if sec < 5:
+        return
+    with JOB_TIMES_LOCK:
+        d = _job_times()
+        d[job.kind] = ([float(x) for x in d.get(job.kind, []) if isinstance(x, (int, float))] + [round(sec, 1)])[-5:]
+        try:
+            JOB_TIMES_FILE.parent.mkdir(parents=True, exist_ok=True)
+            JOB_TIMES_FILE.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+
+
+def expected_time(kind):
+    """この種類の作業に、ふだんかかる秒数（最近の回の真ん中の値）。まだ記録が無ければ None"""
+    xs = sorted(x for x in _job_times().get(kind, []) if isinstance(x, (int, float)))
+    return xs[len(xs) // 2] if xs else None
+
+
 class Job:
     def __init__(self, kind, project=None, user=""):
         self.id = secrets.token_hex(6)
@@ -1440,6 +1475,17 @@ class Job:
         self.redo = []                  # 確認中の「作り直す」のスレッド（確認を終える前に待つ）
         self.seen = time.time()         # 画面が最後に様子を見に来た時刻（確認の画面が閉じられたかの目安）
         self.lock = threading.Lock()
+        self.started = None             # 順番待ちが終わって動き始めた時刻
+        self.reviewed = False
+        self.prog = None                # 進み具合：{"done", "total", "label", "since"}（数えられる作業だけ。画面のプログレスバー）
+
+    def progress(self, done, total, label="", phase=""):
+        """進み具合を知らせる。phase（「音声」「読みのチェック」など）が変わったら数え直す。
+        since はその段階で最初に知らせた時刻（残り時間の見積もりは、ここからの速さで画面が出す）"""
+        with self.lock:
+            same = self.prog and self.prog.get("phase") == phase and self.prog.get("total") == max(1, total)
+            self.prog = {"done": max(0, min(done, total)), "total": max(1, total), "label": label, "phase": phase,
+                         "since": self.prog["since"] if same else time.time()}
 
     def log(self, msg):
         with self.lock:
@@ -1461,7 +1507,10 @@ class Job:
                     "position": pos, "pool": POOL_NAMES[self.pool],
                     "user": self.user, "title": JOB_TITLES.get(self.kind, self.kind),
                     "relay": bool(self.relay and not self.relay.closed),
-                    "next": len(self.logs), "result": self.result, "error": self.error, "review": self.review}
+                    "next": len(self.logs), "result": self.result, "error": self.error, "review": self.review,
+                    "progress": dict(self.prog, elapsed=time.time() - self.prog["since"]) if self.prog else None,
+                    "elapsed": time.time() - self.started if self.started else 0,
+                    "expect": None if self.prog else expected_time(self.kind)}
 
 
 ACTIVE = ("queued", "running", "review")   # 作業が終わっていない状態
@@ -1523,6 +1572,7 @@ def start_job(kind, fn, project=None, user=""):
 
     def run():
         take_slot(job)
+        job.started = time.time()
         CO.begin(project, JOB_TITLES.get(kind, kind), job.id, user)
         job._cost_ctx = CO._local.ctx      # 確認画面の「作り直す」（別のスレッド）も、この作業の費用として記録する
         try:
@@ -1531,6 +1581,7 @@ def start_job(kind, fn, project=None, user=""):
             if total:
                 job.log(CO.describe(total))
             job.status = "done"
+            note_job_time(job)
         except (P.PipelineError, SL.SlideError, llm.LLMError, images.ImageError, ValueError, TT.TTSError,
                 FN.FinishError, RC.CheckError) as e:      # 想定内の失敗：理由だけ出す（「想定外のエラー」と長い記録は出さない）
             job.error = str(e)
@@ -1604,6 +1655,7 @@ def make_review(job):
         job._review_ctx = (out, data, regenerate, kind)
         job.review_done.clear()
         job.status = "review"
+        job.reviewed = True              # 人を待った時間が入るので、かかった時間の目安には数えない
         job.log("    画像の確認を待っています（画面の「画像の確認」で選んでください）")
         job.seen = time.time()
         POOLS[job.pool].release()          # 人が選んでいる間は、枠をほかの作業に空ける
@@ -2180,7 +2232,7 @@ def run_tts(job, body):
         job.log("    声は、このPCの VOICEVOX で作ります（スタジオの画面を開いたままにしてください）")
     try:
         out = TT.generate(body["dir"], body["name"], body["script"], only=only, force=bool(body.get("force")),
-                          log=job.log)
+                          log=job.log, progress=lambda d, t, l: job.progress(d, t, l, "音声"))
     finally:
         if relay:
             TT.use_relay(None)
@@ -2209,7 +2261,10 @@ def run_read_check(job, body):
     labels = TT.narration_labels([it["text"] for it in TT.status(d, name, script) if it["kind"] == "narration"], TT.settings())
     found = checked = failed = 0
     job.log(f"[読みのチェック] {len(items)}枚（Gemini に音声を聞かせます）")
-    for it in items:
+    prog = getattr(job, "progress", None)      # 作業の帯のプログレスバー（試験の作業の代わりの物には無い）
+    for i, it in enumerate(items):
+        if prog:
+            prog(i, len(items), f"{i}/{len(items)}枚", "読みのチェック")
         try:
             script_text, say_text = it["text"], it.get("say") or it["text"]
             if it["kind"] == "dialogue":

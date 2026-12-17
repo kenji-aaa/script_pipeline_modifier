@@ -922,6 +922,12 @@ html.ui-pop .rail button.rail-logo{background:linear-gradient(135deg,#ffd43b,#e8
 .job-banner .jb-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .job-banner .jb-text b{font-size:17px;line-height:1.4}
 .job-banner .jb-text span{font-size:13px;line-height:1.5}
+.job-banner .jb-prog{display:flex;align-items:center;gap:10px;margin-top:4px}
+.job-banner .jb-bar{flex:1;max-width:420px;height:12px;border-radius:999px;background:rgba(0,0,0,.12);overflow:hidden;border:1px solid rgba(0,0,0,.18)}
+.job-banner .jb-bar span{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .8s ease}
+.job-banner .jb-bar.guess span{background:repeating-linear-gradient(45deg,var(--accent),var(--accent) 8px,color-mix(in srgb,var(--accent) 70%,#fff) 8px,color-mix(in srgb,var(--accent) 70%,#fff) 16px)}
+.job-banner .jb-text .jb-eta{font-size:14px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.job-banner .jb-bar span{transition:none}}
 .job-banner .jb-time{font-weight:700;font-variant-numeric:tabular-nums;font-size:15px;white-space:nowrap}
 .job-banner[data-state="review"]{background:#e3efff;border-color:#2b3a9a;box-shadow:0 3px 0 #2b3a9a}
 .job-banner[data-state="done"]{background:#e3f5e1;border-color:#2e7d32;box-shadow:0 3px 0 #2e7d32}

@@ -1325,7 +1325,7 @@ def audio_state(project_dir, name, script_path):
     return {"changed": changed, "missing": missing}
 
 
-def generate(project_dir, name, script_path, st=None, only=None, force=False, log=print):
+def generate(project_dir, name, script_path, st=None, only=None, force=False, log=print, progress=None):
     """台本から音声を作る（できていない・台本が変わったスライドだけ。force なら全部）。
     only：作るスライドの番号（台本の「スライドN」の N）。戻り値：動画用の書き出しのフォルダ"""
     st = st or settings()
@@ -1352,6 +1352,17 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
     labels = narration_labels([it["display"] for it in src if it["kind"] == "narration"], st)
     if labels:
         log(f"    行の頭の「{'：」「'.join(sorted(labels))}：」は話者の指定として読まず、その話者の声で読みます")
+    def needs(k, it):
+        old = olds[k - 1] if k - 1 < len(olds) else {}
+        f = audio / f"{name}_{k:03d}.mp3"
+        if only is not None:          # 選んだスライドは必ず作り直す
+            return it["kind"] != "silent" and it["n"] in only
+        return it["kind"] != "silent" and (force or not f.exists() or made_text(old, f) != it["text"])
+    # 進み具合（画面のプログレスバー）：作る文字数で数える（短いスライドと長いスライドで時間が大きく違うため）
+    plan = [len(strip_tags(it["text"])) if needs(k, it) else 0 for k, it in enumerate(src, 1)]
+    p_total, p_done, p_n = sum(plan) or 1, 0, sum(1 for c in plan if c)
+    if progress and p_n:
+        progress(0, p_total, f"0/{p_n}枚")
     for k, it in enumerate(src, 1):
         old = olds[k - 1] if k - 1 < len(olds) else {}
         f = audio / f"{name}_{k:03d}.mp3"
@@ -1362,10 +1373,7 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
                "generatedAt": old.get("generatedAt"), "generatedText": made_text(old, f), "engine": made_engine(old)}
         if old.get("voices"):
             rec["voices"] = old["voices"]
-        if only is not None:          # 選んだスライドは必ず作り直す
-            need = it["kind"] != "silent" and it["n"] in only
-        else:
-            need = it["kind"] != "silent" and (force or not f.exists() or made_text(old, f) != it["text"])
+        need = needs(k, it)
         if need:
             log(f"    スライド{it['n']}（{'対話' if it['kind'] == 'dialogue' else 'ナレーション'}）を作っています …")
             _USED.names = []
@@ -1388,6 +1396,9 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
                 rec["voices"] = list(dict.fromkeys(_USED.names))
             _USED.names = None
             log(f"      → {duration(f):.1f}秒・{c}文字")
+            p_done += plan[k - 1]
+            if progress:
+                progress(p_done, p_total, f"{made}/{p_n}枚")
         elif it["kind"] == "silent":
             rec.update({"status": "OK", "generatedText": it["text"]})
         items.append(rec)

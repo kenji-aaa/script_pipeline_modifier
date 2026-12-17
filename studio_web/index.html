@@ -118,7 +118,8 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <!-- 作業中の帯：自分が頼んだ作業が動いている間、どのタブにいても出す（下の記録だけだと気づかず次の工程へ進んでしまうため） -->
       <div class="job-banner" id="jobBanner" hidden>
         <span class="jb-icon" id="jbIcon" aria-hidden="true">⏳</span>
-        <div class="jb-text"><b id="jbTitle" role="status" aria-live="polite"></b><span id="jbSub"></span></div>
+        <div class="jb-text"><b id="jbTitle" role="status" aria-live="polite"></b><span id="jbSub"></span>
+          <div class="jb-prog" id="jbProg" hidden><div class="jb-bar" role="progressbar" aria-label="進み具合" aria-valuemin="0" aria-valuemax="100" id="jbBar"><span id="jbFill"></span></div><span class="jb-eta" id="jbEta"></span></div></div>
         <span class="jb-time" id="jbTime" aria-hidden="true"></span>
         <button class="ghost small" id="jbLog" type="button">記録を見る</button>
         <button class="icon-btn" id="jbClose" type="button" title="閉じる" aria-label="閉じる" hidden>×</button>
