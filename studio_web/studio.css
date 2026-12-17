@@ -777,7 +777,7 @@ details.side-more h4{margin:12px 0 4px}
 .toast-ic{flex:none;font-size:18px;line-height:1.4;color:var(--accent)}
 .toast.err .toast-ic{color:var(--bad,#c0392b)}
 .toast-msg{flex:1;white-space:pre-line;overflow-wrap:anywhere}
-.toast-x{flex:none;min-width:32px;height:32px;padding:0;border-radius:8px}
+.toast .toast-x{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;min-width:36px;height:36px;padding:0;line-height:1;border-radius:50%;font-size:16px}   /* テーマのボタンの余白（9px 20px）を消して ✕ を真ん中に */
 @media (prefers-reduced-motion:reduce){.toast{animation:none}}
 
 /* ツール（html2video・SkitScope）の上の帯：選ぶ欄は候補が2つ以上のときだけ。読み込み直すは … の中 */

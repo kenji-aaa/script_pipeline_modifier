@@ -41,7 +41,7 @@ class PictureSceneTest(unittest.TestCase):
                 _content(2, layout="picture"), _content(3)]}
             html = render.render_html(data, render.DEFAULT_THEME, slides.load_icons(), base_dir=tmp)
         two = html.split('data-label="スライド2"')[1].split("</section>")[0]
-        self.assertIn('class="picture"', two)
+        self.assertIn('class="picture', two)
         self.assertIn('alt="ケーキ店の売り場"', two)
         self.assertNotIn("見出しの文字", two)                 # 文字は出さない
         three = html.split('data-label="スライド3"')[1].split("</section>")[0]
@@ -79,6 +79,34 @@ class PictureSceneTest(unittest.TestCase):
                  mock.patch.object(slides, "image_slots", lambda p: [{"n": 2}]):
                 slides.regen_image(sj, 2)
         self.assertEqual(seen["aspect"], "wide")
+
+
+class PictureFillTest(unittest.TestCase):
+    """絵だけの場面：横長の絵（AI の 3:2 など）は16:9に切って横いっぱい、縦長・正方形は切らずに全部見せる。"""
+    def _html(self, size, own=False):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "images").mkdir()
+            Image.new("RGB", size, "white").save(Path(d) / "images" / "slide02.jpg")
+            sl = _content(2)
+            if own:                                   # 用意した絵でスライドを作る：絵がスライドそのもの。切らない
+                sl["picture"] = "images/slide02.jpg"
+                return render.render_slide(sl, {}, 0, base_dir=d)
+            return render.render_slide(sl, {}, 0, base_dir=d, layout="picture")
+
+    def test_wide_picture_fills(self):
+        self.assertIn('class="picture fill"', self._html((1536, 1024)))
+        self.assertIn('class="picture fill"', self._html((1920, 1080)))
+
+    def test_tall_or_square_picture_not_cut(self):
+        self.assertIn('class="picture"', self._html((1024, 1536)))
+        self.assertIn('class="picture"', self._html((1024, 1024)))
+        self.assertIn('class="picture"', self._html((1024, 768)))       # 4:3 は切ると欠けが大きい
+
+    def test_own_picture_slides_not_cut(self):
+        self.assertIn('class="picture"', self._html((1536, 1024), own=True))
+
+    def test_css_has_cover(self):
+        self.assertIn(".picture-page .picture.fill{object-fit:cover}", render.PICTURE_CSS)
 
 
 if __name__ == "__main__":

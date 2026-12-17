@@ -721,7 +721,7 @@ def apply_style_aspects(data, theme_name, slide_layouts=None, own_shapes=None):
 def own_layout_for(sl_type, lay, shape):
     """用意した画像（形 shape）を、置き方 lay のスライドに切れずに入れるための (置き方, 枠の形)。"""
     title = sl_type == "title"
-    if lay == "picture" and not title:   # 絵だけの場面：絵は切らずに画面に収める（余白は背景の色）。形はそのまま
+    if lay == "picture" and not title:   # 絵だけの場面：横長の絵は上下を少し切って横いっぱい、ほかは切らずに収める（render.picture_slide）。形はそのまま
         return lay, shape
     if lay == "picture":
         lay = "full"
@@ -736,7 +736,7 @@ def own_layout_for(sl_type, lay, shape):
 def fit_own_shape(sl, lay, shape, chosen=False):
     """用意した画像のスライド：枠を画像の形に合わせる。chosen（人がこのスライドの置き方を選んだ）なら置き方は変えない。"""
     img = sl["image"]
-    if chosen and lay == "picture" and sl.get("type") != "title":   # 絵だけの場面：絵は切らないので、形は画像のまま
+    if chosen and lay == "picture" and sl.get("type") != "title":   # 絵だけの場面：枠の形は画像のまま（横長の絵は描くときに16:9に切る）
         img["aspect"] = shape
         return
     if chosen and lay != "side":          # 人が敷く置き方を選んだ：枠はその置き方の形（画像は切れることがある）

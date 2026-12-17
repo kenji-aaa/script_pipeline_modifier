@@ -1093,13 +1093,28 @@ ARROW_RIGHT = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
                'stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>')
 
 
+PICTURE_FILL_MIN = 1.4    # 絵だけの場面：横÷縦がこれ以上の絵は、上下を少し切って画面いっぱいに出す（AI の絵は 3:2）
+
+
+def _wide_enough(path):
+    """絵が横長で、16:9 に切っても上下が少し欠けるだけか（縦長・正方形に近い絵は切らずに全部見せる）。"""
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(path) as im:
+            w, h = ImageOps.exif_transpose(im).size
+        return h > 0 and w / h >= PICTURE_FILL_MIN
+    except Exception:
+        return False
+
+
 def picture_slide(sl, base_dir=None, credit=None, file=None):
     """用意した絵のスライド（slides.from_pictures）：絵を画面いっぱいに出すだけ（文字・動きなし）。
     file：絵のファイル（slides.json のフォルダからの相対）。無ければ sl["picture"]。絵だけの場面（置き方 picture）でも使う"""
     import images
     f = Path(base_dir) / (file or sl["picture"]) if base_dir else None
     alt = esc(((sl.get("image") or {}).get("scene") or "") if file else "").replace('"', "&quot;")
-    img = (f'<img class="picture" src="{images.data_uri(f)}" alt="{alt}">' if f and f.exists()
+    fill = " fill" if file and f and f.exists() and _wide_enough(f) else ""   # 絵だけの場面の横長の絵：16:9 に切って横いっぱい
+    img = (f'<img class="picture{fill}" src="{images.data_uri(f)}" alt="{alt}">' if f and f.exists()
            else '<div class="picture missing">絵が見つかりません</div>')
     cr = f'<p class="slide-credit">{esc(credit)}</p>' if sl.get("type") == "title" and credit else ""
     return (f'<section class="page picture-page" data-document-role="page" data-label="スライド{sl["n"]}">'
@@ -1107,9 +1122,11 @@ def picture_slide(sl, base_dir=None, credit=None, file=None):
 
 
 PICTURE_CSS = """
-/* 用意した絵のスライド：絵を画面いっぱいに（縦横の比が違えば、余白はテーマの背景の色） */
+/* 用意した絵のスライド：絵を画面いっぱいに（縦横の比が違えば、余白はテーマの背景の色）。
+   絵だけの場面の横長の絵（.fill）は、上下を少し切って横いっぱいに */
 .page.picture-page{padding:0}
 .picture-page .picture{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
+.picture-page .picture.fill{object-fit:cover}
 .picture-page .picture.missing{display:flex;align-items:center;justify-content:center;font-size:48px;color:#b00}
 """
 
