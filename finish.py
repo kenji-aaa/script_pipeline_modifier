@@ -1216,7 +1216,7 @@ def video_overlays(plan, timeline_path, slides_json, material_dir, log=print):
             continue
         n = sl["n"]
         if not v.get("rect"):
-            log(f"    ⚠ スライド{n}：動画の枠の位置が無いため、動画を入れません（2 スライド作成で「HTMLを作り直す」をしてください）")
+            log(f"    ⚠ スライド{n}：動画の枠の位置が無いため、動画を入れません（3 スライド作成の「作り直す ▾」から「HTML だけ作り直す」をしてください）")
             continue
         t = times.get(n)
         if not t or t.get("start") is None:

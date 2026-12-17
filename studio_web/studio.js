@@ -4172,7 +4172,7 @@ $("btnSettings").onclick = () => {
     <div class="form-grid"><label>一覧の起点</label><input id="sRoot" value="${esc(ST.root)}">
       <label>BGM のフォルダ</label><input id="sBgmDir" value="${esc(ST.bgmDir)}">
       <label>prproj のテンプレート</label><div><input id="sPrTemplate" value="${esc(ST.premiereTemplate)}" style="width:100%">
-        <span class="note">「Premiere プロジェクトも作る」で使う空のプロジェクト。空にすると同梱のもの（Premiere 26.2）に戻します</span></div>
+        <span class="note">「Premiere プロジェクト（.prproj）も作る」で使う空のプロジェクト。空にすると同梱のもの（Premiere 26.2）に戻します</span></div>
       <label>MiniMax のキーファイル</label><div><input id="sTtsKey" value="${esc(ST.ttsKeyFile)}" style="width:100%">
         <span class="note">今のキー：${esc(ST.ttsKeySource)}（.env.local に MINIMAX_API_KEY があれば、ファイルよりそちらを使います）</span></div></div>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:16px"><button id="sSave">保存</button></div>`);

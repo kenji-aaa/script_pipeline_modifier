@@ -1392,7 +1392,7 @@ def save_video_rects(out, data, log):
     try:
         rects = check_layout.video_rects(out / "training_animated.html")
     except Exception as e:
-        log(f"    ⚠ 動画の枠の位置を測れませんでした（{e}）。仕上げの前に「HTMLを作り直す」をしてください")
+        log(f"    ⚠ 動画の枠の位置を測れませんでした（{e}）。仕上げの前に、3 スライド作成の「作り直す ▾」から「HTML だけ作り直す」をしてください")
         return
     raw = json.loads((out / "slides.json").read_text(encoding="utf-8"))   # 枠の位置だけを書き足す
     for sl in raw["slides"]:
