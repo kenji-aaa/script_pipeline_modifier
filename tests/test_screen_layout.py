@@ -78,6 +78,18 @@ def test_band_rewrap_uses_wider_lines():
     assert len(narrow) == 3 and len(wide) == 2
     assert all(a._text_width(x) <= FN.BAND_WRAP for x in wide)
     assert a.MAX_LINE_CHARS == FN.TELOP_WRAP                 # 元に戻す
-    # そろえようとして3行になるときは、ふつうに詰めて2行にする
+    # 2行のときは半分ずつにせず、1行目を右端近くまで使う
     t2 = "優先順位は　自分の中で決めるだけでなく　周囲と共有して活かしましょうね"
-    assert FN.rewrap([(0, 1, t2)], FN.BAND_WRAP)[0][2].count("\n") == 1
+    l2 = FN.rewrap([(0, 1, t2)], FN.BAND_WRAP)[0][2].split("\n")
+    assert len(l2) == 2 and a._text_width(l2[0]) >= 24
+
+
+def test_band_rewrap_no_tiny_last_line():
+    # 詰めると最後の行が「重なっている」だけになる → 1行目から少し回す（半分ずつにはしない）
+    a = FN._align_srt()
+    t = "予約のお客様が来ていて　明日の仕込みもあり　店長からの依頼も重なっている"
+    lines = FN.rewrap([(0, 1, t)], FN.BAND_WRAP)[0][2].split("\n")
+    assert len(lines) == 2
+    assert a._text_width(lines[-1]) >= FN.BAND_TAIL_MIN
+    assert a._text_width(lines[0]) > a._text_width(t) / 2 + 4      # 前のように半分ずつ（19と17）ではない
+    assert a.MAX_LINE_CHARS == FN.TELOP_WRAP

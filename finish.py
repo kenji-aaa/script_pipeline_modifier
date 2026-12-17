@@ -256,9 +256,13 @@ def _align_srt():
     return align_srt
 
 
+BAND_TAIL_MIN = 8         # 字幕の帯：右端まで詰めたとき、最後の行がこれより短ければ1行目から少し回す（ぽつんと残さない）
+
+
 def rewrap(entries, width=None):
     """テロップを TELOP_WRAP 文字（width があればその文字数）で折り返し直す（前に別の文字数で作ったテロップも揃える）。
-    width を渡したときは、行の長さをそろえる（2行なら半分ずつくらい。1行目だけ長く2行目が短い、にしない）。"""
+    width を渡したとき（字幕の帯）は、1行目から右端近くまで詰める。ただし最後の行が BAND_TAIL_MIN 文字より短く
+    なるときだけ、1行目を少し短くして最後の行に回す（「〜いる」だけの行がぽつんと残らないように）。"""
     try:
         a = _align_srt()
     except ImportError:
@@ -270,14 +274,21 @@ def rewrap(entries, width=None):
     try:
         for s, e, t in entries:
             t = t.replace("\n", "")
-            w = a._text_width(t)
-            k = max(1, math.ceil(w / width))
-            a.MAX_LINE_CHARS = min(width, math.ceil(w / k) + 3)    # 文節で切るので少し余裕を持たせる
-            r = a.wrap_text(t)
+            a.MAX_LINE_CHARS = width
+            r = a.wrap_text(t)                                   # まず右端まで詰める
             lines = r.split("\n")
-            if len(lines) > k or any(a._text_width(x) > width for x in lines):    # 行が増えた・長すぎる行があれば、ふつうに詰める
-                a.MAX_LINE_CHARS = width
-                r = a.wrap_text(t)
+            if len(lines) > 1 and a._text_width(lines[-1]) < BAND_TAIL_MIN:
+                # 最後の行が短すぎる：1行の上限を少しずつ下げ、行の数を増やさずに最後の行が十分の長さになる
+                # いちばん長い詰め方を探す（半分ずつにはしない。1行目はなるべく右端まで使う）
+                k = len(lines)
+                for w in range(width - 1, math.ceil(a._text_width(t) / k) - 1, -1):
+                    a.MAX_LINE_CHARS = w
+                    bl = a.wrap_text(t).split("\n")
+                    if len(bl) > k:
+                        break
+                    if a._text_width(bl[-1]) >= BAND_TAIL_MIN:
+                        r = "\n".join(bl)
+                        break
             out.append((s, e, r))
     finally:
         a.MAX_LINE_CHARS = TELOP_WRAP
