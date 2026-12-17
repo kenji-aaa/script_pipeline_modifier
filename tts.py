@@ -317,17 +317,51 @@ GAP_FILE = "スライドの間.json"               # スライドごとの頭・
 READING_FILE = "読み上げの修正.json"         # TTS のプロジェクトのフォルダに置く（スライドごとの読み上げ用の文章）
 
 
-def load_dict():
-    """[{"from": 表記, "to": 読み}]"""
-    if DICT_FILE.exists():
+LOCAL_DICT_FILE = "読み替え辞書（この動画）.json"   # TTS のプロジェクトのフォルダに置く（この動画だけの読み方）
+
+
+def _read_entries(f):
+    if f.exists():
         try:
-            return [x for x in json.loads(DICT_FILE.read_text(encoding="utf-8")) if x.get("from") and x.get("to")]
-        except ValueError:
+            return [x for x in json.loads(f.read_text(encoding="utf-8")) if x.get("from") and x.get("to")]
+        except (ValueError, AttributeError):
             return []
     return []
 
 
-def save_dict(entries):
+def load_common_dict():
+    """全部の動画で共通の読み替え辞書 [{"from": 表記, "to": 読み}]"""
+    return _read_entries(DICT_FILE)
+
+
+def load_local_dict_in(d):
+    """この動画だけの読み替え辞書（d は TTS のプロジェクトのフォルダ）"""
+    return _read_entries(Path(d) / LOCAL_DICT_FILE)
+
+
+def load_local_dict(project_dir, name):
+    return load_local_dict_in(project_paths(project_dir, name)[0])
+
+
+def merge_dicts(common, local):
+    """共通の辞書に、この動画の辞書を重ねる（同じ表記は、この動画の読みが勝つ）"""
+    out = {x["from"]: x for x in common}
+    out.update({x["from"]: x for x in local})
+    return list(out.values())
+
+
+def load_dict(project_dir=None, name=None):
+    """音声を作るときに当てる辞書：共通＋（project_dir があれば）この動画だけの辞書"""
+    common = load_common_dict()
+    return merge_dicts(common, load_local_dict(project_dir, name)) if project_dir and name else common
+
+
+def load_dict_in(d):
+    """TTS のプロジェクトのフォルダ d で当てる辞書（共通＋この動画）"""
+    return merge_dicts(load_common_dict(), load_local_dict_in(d))
+
+
+def _clean_entries(entries):
     clean, seen = [], set()
     for x in entries or []:
         a, b = str(x.get("from", "")).strip(), str(x.get("to", "")).strip()
@@ -337,7 +371,30 @@ def save_dict(entries):
             raise TTSError(f"読み替え辞書に「。」は使えません（文の数が変わり、文に合わせた登場がずれるため）：{a} → {b}")
         seen.add(a)
         clean.append({"from": a, "to": b})
+    return clean
+
+
+def save_dict(entries):
+    """共通の辞書を保存。1文字の表記は、ほかの言葉の中にも当たる（「方」→ 方法・両方・味方）ので入れない"""
+    clean = _clean_entries(entries)
+    short = [x["from"] for x in clean if len(x["from"]) < 2]
+    if short:
+        raise TTSError(f"1文字の言葉（{'・'.join(short)}）は、ほかの言葉の中にも当たるので、共通の辞書には入れられません。"
+                       "「この動画だけ」の辞書に入れてください")
     DICT_FILE.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    return clean
+
+
+def save_local_dict(project_dir, name, entries):
+    """この動画だけの辞書を保存（空なら消す）"""
+    clean = _clean_entries(entries)
+    d = project_paths(project_dir, name)[0]
+    f = d / LOCAL_DICT_FILE
+    if clean:
+        d.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    elif f.exists():
+        f.unlink()
     return clean
 
 
@@ -463,7 +520,7 @@ def timeline_preview(project_dir, name, script_path, st=None):
     """スライドと音声のプレビュー用：スライドごとの声の長さ・文の出だし（声の頭から）・今の間。"""
     st = st or settings()
     _, _, audio = project_paths(project_dir, name)
-    readings, entries = load_readings(project_dir, name), load_dict()
+    readings, entries = load_readings(project_dir, name), load_dict(project_dir, name)
     items = []
     for k, it in enumerate(items_from_script(script_path), 1):
         rec = {"n": it["n"], "index": k, "kind": it["kind"], "text": strip_tags(it["text"])[:200]}
@@ -1233,7 +1290,7 @@ def status(project_dir, name, script_path):
     proj = load_project(project_dir, name) or {}
     items = {i: it for i, it in enumerate(proj.get("items") or [], 1)}
     _, _, audio = project_paths(project_dir, name)
-    readings, entries = load_readings(project_dir, name), load_dict()
+    readings, entries = load_readings(project_dir, name), load_dict(project_dir, name)
     st = settings()
     out = []
     for k, it in enumerate(items_from_script(script_path), 1):
@@ -1255,7 +1312,7 @@ def audio_state(project_dir, name, script_path):
     proj = load_project(project_dir, name) or {}
     items = {i: it for i, it in enumerate(proj.get("items") or [], 1)}
     _, _, audio = project_paths(project_dir, name)
-    readings, entries = load_readings(project_dir, name), load_dict()
+    readings, entries = load_readings(project_dir, name), load_dict(project_dir, name)
     changed, missing = [], []
     for k, it in enumerate(items_from_script(script_path), 1):
         if it["kind"] == "silent":
@@ -1277,7 +1334,7 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
     costs.set_project_if_empty(Path(project_dir) / "x")
     proj = load_project(project_dir, name) or {}
     olds = proj.get("items") or []
-    readings, entries = load_readings(project_dir, name), load_dict()
+    readings, entries = load_readings(project_dir, name), load_dict(project_dir, name)
     src = []
     for it in items_from_script(script_path):
         say, how, stale = tts_text(it, readings, entries)
@@ -1365,7 +1422,7 @@ def fix_dialogue_display(project_dir, name, script_path, log=print):
     行の数が同じときだけ（時刻はそのまま）。"""
     _, _, audio = project_paths(project_dir, name)
     olds = (load_project(project_dir, name) or {}).get("items") or []
-    readings, entries = load_readings(project_dir, name), load_dict()
+    readings, entries = load_readings(project_dir, name), load_dict(project_dir, name)
     for k, it in enumerate(items_from_script(script_path), 1):
         if it["kind"] != "dialogue":
             continue
@@ -1406,7 +1463,7 @@ def export_video(project_dir, name, script_path, st=None, log=print):
     sr = 48000
     lead, tail = float(st["videoLeadSec"]), float(st["videoTailSec"])
     silent_sec, fps = float(st["videoSilentSlideSec"]), float(st["videoFps"]) or 24.0
-    readings, entries = load_readings(project_dir, name), load_dict()
+    readings, entries = load_readings(project_dir, name), load_dict(project_dir, name)
     gaps = load_gaps(project_dir, name)        # スライドごとに直した間（タイムラインのプレビューで）
     src = [dict(it, text=tts_text(it, readings, entries)[0]) for it in items_from_script(script_path)]
     slides, pcm_parts, total = [], [], 0

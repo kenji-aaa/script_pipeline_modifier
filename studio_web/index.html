@@ -250,11 +250,20 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
             <div class="row" style="margin-top:10px"><button class="small" id="ttsSaveSet">設定を保存</button></div>
           </details>
           <details id="ttsDictBox" data-sm="smTts">
-            <summary class="note" title="音声を作るときだけ置き換える。台本・スライドの文字は変わりません。全部の動画で共通">読み替え辞書</summary>
-            <p class="note">音声を作るときだけ置き換えます。台本・スライド・テロップの文字は変わりません。全部の動画で共通です。</p>
-            <div id="ttsDict" style="margin-top:8px"></div>
-            <div class="row"><button class="ghost small" id="ttsDictAdd">行を足す</button><button class="small" id="ttsDictSave">辞書を保存</button>
-              <span class="note">例：報連相 → ほうれんそう、1on1 → ワンオンワン。「。」は使えません</span></div>
+            <summary class="note" title="音声を作るときだけ置き換える。台本・スライドの文字は変わりません">読み替え辞書</summary>
+            <p class="note">音声を作るときだけ置き換えます。台本・スライド・テロップの文字は変わりません。「。」は使えません。</p>
+            <h4 class="dict-h">この動画だけ <span class="note">（ほかの動画には効きません。ふだんはここに入れます）</span></h4>
+            <div id="ttsDictLocal"></div>
+            <div class="row"><button class="ghost small" id="ttsDictLocalAdd">行を足す</button>
+              <span class="note">例：報連相 → ほうれんそう、1on1 → ワンオンワン</span></div>
+            <details id="ttsDictCommonBox" class="dict-common">
+              <summary class="note">全部の動画で共通の辞書（<span id="ttsDictCommonCount">0</span>語）</summary>
+              <p class="note">ここに入れた言葉は、<b>全員のすべての動画</b>に効きます。その言葉が入っている動画は、みんな「作り直しが必要」になります。
+                社名・専門用語のように、どの動画でも読み違える言葉だけにしてください。1文字の言葉は入れられません（「方」は 方法・両方 の中にも当たるため）。</p>
+              <div id="ttsDict"></div>
+              <div class="row"><button class="ghost small" id="ttsDictAdd">行を足す</button></div>
+            </details>
+            <div class="row"><button class="small" id="ttsDictSave">辞書を保存</button></div>
           </details>
           <details id="ttsPauseBox" data-sm="smTts">
             <summary class="note" title="この言葉の前・後に間を入れる。音声を作るときだけ。全部の動画で共通">間の登録</summary>

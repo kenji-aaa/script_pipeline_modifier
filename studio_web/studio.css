@@ -192,6 +192,8 @@ pre.text{white-space:pre-wrap;font:13px/1.7 "Yu Gothic UI",sans-serif;margin:0}
 .spk-row b{min-width:80px;font-weight:600;font-size:13px}
 .dict-row{display:flex;gap:6px;align-items:center;margin:4px 0}
 .dict-row input{width:220px}
+.dict-h{margin:10px 0 2px;font-size:15px}
+.dict-common{margin-top:12px;padding:6px 10px;border:1px dashed var(--line,#ccc);border-radius:10px}
 .rd{font-size:11px;padding:1px 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin-left:4px}
 .rd.warn{background:var(--warn-soft);color:var(--warn)}
 .root-pick{display:flex;gap:6px;align-items:center;padding:10px 10px 0}

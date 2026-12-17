@@ -2090,6 +2090,48 @@ def tts_name_for(d, script):
     return re.sub(r'[\\/:*?"<>|]', "_", title).strip() or "音声"
 
 
+_IMPACT_CHAR = r"[一-龥々ァ-ヶーA-Za-z0-9]"     # ひらがなは含めない（言葉の途中に当たる＝漢字・カタカナの続き）
+
+
+def dict_impact(words, limit=400):
+    """共通の辞書に入れようとしている言葉ごとに、今のフォルダの完成台本で
+    {"word", "videos": 出てくる動画の数, "others": その言葉を含むほかの言葉（多い順に6つまで）}。
+    「方 → かた」のように、言葉の途中にも当たって 方法・両方 の読みまで変わるのを、保存の前に知らせる"""
+    words = [str(w).strip() for w in words if str(w).strip()][:20]
+    if not words:
+        return []
+    texts = []
+    try:
+        for f in sorted(get_root().rglob("*完成台本*.txt"))[:limit]:
+            try:
+                texts.append((f.parent, f.read_text(encoding="utf-8-sig", errors="ignore")))
+            except OSError:
+                pass
+    except OSError:
+        pass
+    out = []
+    for w in words:
+        dirs, others = set(), {}
+        pat = re.compile(f"{_IMPACT_CHAR}{{0,2}}{re.escape(w)}{_IMPACT_CHAR}{{0,2}}")
+        for d, t in texts:
+            if w not in t:
+                continue
+            dirs.add(d)
+            for m in pat.finditer(t):
+                x = m.group(0)
+                if x != w:
+                    others[x] = others.get(x, 0) + 1
+        # 前後の文字を2つまで含めると似た形が並ぶ：短いものから、ほかに含まれないものだけ残す
+        picked = []
+        for x, _ in sorted(others.items(), key=lambda kv: (-kv[1], len(kv[0]))):
+            if not any(y in x for y in picked):
+                picked.append(x)
+            if len(picked) >= 6:
+                break
+        out.append({"word": w, "videos": len(dirs), "others": picked})
+    return out
+
+
 def tts_info(q):
     d, script = q.get("dir", [""])[0], q.get("script", [""])[0]
     name = q.get("name", [""])[0] or tts_name_for(d, script)
@@ -2101,7 +2143,7 @@ def tts_info(q):
     todo = [it for it in items if it["kind"] != "silent" and not it["done"]]
     chars = sum(it["chars"] for it in todo)
     mmxps = [str(m) for m in sorted(get_root().glob("**/*.mmxp"))][:40]
-    return {"name": name, "items": items, "speakers": speakers, "kakeai": sorted(labels), "todoChars": chars, "dict": TT.load_dict(), "pauses": TT.load_pauses(),
+    return {"name": name, "items": items, "speakers": speakers, "kakeai": sorted(labels), "todoChars": chars, "dict": TT.load_common_dict(), "localDict": TT.load_local_dict(d, name), "pauses": TT.load_pauses(),
             "todoCost": 0 if TT.engine(st) == "voicevox" else round(chars * TT.PRICE_PER_M_CHARS.get(st["model"], 100.0) / 1e6, 3),
             "engineChanged": [it["n"] for it in items if it.get("engineChanged")],
             "allChars": sum(it["chars"] for it in items if it["kind"] != "silent"), "mmxps": mmxps,
@@ -2856,6 +2898,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"root": set_root(chosen), "recentRoots": recent_roots()})
             if path == "/api/setRoot":                 # 最近使ったフォルダから選ぶ
                 return self._send(200, {"root": set_root(body["root"]), "recentRoots": recent_roots()})
+            if path == "/api/dictImpact":              # 共通の辞書に入れる前に：その言葉が出てくる動画の数と、当たってしまうほかの言葉
+                return self._send(200, {"impact": dict_impact(body.get("words") or [])})
+            if path == "/api/ttsDict" and body.get("scope") == "local":   # この動画だけの読み替え辞書
+                d, name = body.get("dir", ""), body.get("name", "")
+                if not self._ok_path(q, d) or not name or _BAD_NAME.search(name):
+                    return self._send(403, {"error": "forbidden"})
+                with DICT_LOCK:
+                    new = merge_entries(TT.load_local_dict(d, name), body.get("base"), body.get("dict") or [], lambda x: str(x.get("from", "")).strip())
+                    return self._send(200, {"dict": TT.save_local_dict(d, name, new)})
             if path == "/api/ttsDict":                 # 読み替え辞書を保存（全部の動画で共通）
                 with DICT_LOCK:
                     new = merge_entries(TT.load_dict(), body.get("base"), body.get("dict") or [], lambda x: str(x.get("from", "")).strip())

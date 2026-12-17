@@ -308,6 +308,7 @@ def script_display(script_path, timeline_path=None):
             readings = json.loads((d / tts.READING_FILE).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             readings = {}
+        entries = tts.load_dict_in(d)          # 共通＋この動画の辞書（音声を作ったときと同じ）
     tl = json.loads(Path(timeline_path).read_text(encoding="utf-8-sig")) if timeline_path else {}
     audio_of = {s.get("slide"): s.get("audioFile") for s in tl.get("slides", [])}
     quotes = tts.settings().get("readQuotes", True)
@@ -317,7 +318,7 @@ def script_display(script_path, timeline_path=None):
             continue
         if d is not None:
             r = readings.get(str(it["n"])) or {}
-            expected = r["reading"] if r.get("reading") and r.get("base") == it["text"] else tts.apply_dict(it["text"])
+            expected = r["reading"] if r.get("reading") and r.get("base") == it["text"] else tts.apply_dict(it["text"], entries)
             if not quotes:                   # 「」を外して読んだ音声（tts.tts_text と同じ扱い）
                 expected = tts.drop_quotes(expected)
             try:

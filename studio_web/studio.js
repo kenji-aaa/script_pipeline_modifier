@@ -2675,8 +2675,11 @@ async function loadTts() {
   if (seq !== TTS_SEQ || !PROJ || PROJ.dir !== dir || $("ttsScript").value !== script) return;
   TTS = t;
   $("ttsName").value = TTS.name;
-  // 辞書は全員で共通。読んだときの一覧（*_BASE）を覚えて、保存のときに一緒に送る（サーバーが、ほかの人の追加を消さずに合わせる）
+  // 共通の辞書は全員で共通。読んだときの一覧（*_BASE）を覚えて、保存のときに一緒に送る（サーバーが、ほかの人の追加を消さずに合わせる）
   if (DICT === null) { DICT = TTS.dict || []; DICT_BASE = DICT; renderDict(); }
+  // この動画だけの辞書：別の動画・別の音声に移ったときだけ読み直す（書きかけの行を消さない）
+  const lkey = `${dir}|${TTS.name}`;
+  if (LDICT_KEY !== lkey) { LDICT_KEY = lkey; LDICT = TTS.localDict || []; LDICT_BASE = LDICT; renderDict(); }
   if (PAUSES === null) { PAUSES = TTS.pauses || []; PAUSES_BASE = PAUSES; renderPauses(); }
   ttsWhere(ttsEngine());
   if (!$("ttsModel").options.length) renderTtsSettings(); else renderTtsSpeakers();
@@ -2766,34 +2769,67 @@ $("btnTtsGap").onclick = () => {
   toast("「動画用（秒）」の「頭の無音」と「終わりの無音」を足した長さが、スライドの間になります。変えたら「設定を保存」を押してください。");
 };
 $("ttsScript").addEventListener("change", () => { CARRY.script = $("ttsScript").value; saveCarry(); loadTts(); });
-// 読み替え辞書
-let DICT = null, DICT_BASE = null;
+// 読み替え辞書：この動画だけ（LDICT）と、全部の動画で共通（DICT）
+let DICT = null, DICT_BASE = null, LDICT = [], LDICT_BASE = [], LDICT_KEY = "";
+const dictRows = (list, k) => (list || []).map((e, i) => `<div class="dict-row">
+      <input data-${k}-from="${i}" value="${esc(e.from)}" placeholder="表記（例：報連相）" aria-label="表記"> →
+      <input data-${k}-to="${i}" value="${esc(e.to)}" placeholder="読み（例：ほうれんそう）" aria-label="読み">
+      <button class="ghost small" data-${k}-del="${i}">消す</button></div>`).join("") || `<p class="note">まだ登録がありません。</p>`;
 function renderDict() {
-  $("ttsDict").innerHTML = (DICT || []).map((e, i) => `<div class="dict-row">
-      <input data-dict-from="${i}" value="${esc(e.from)}" placeholder="表記（例：報連相）"> →
-      <input data-dict-to="${i}" value="${esc(e.to)}" placeholder="読み（例：ほうれんそう）">
-      <button class="ghost small" data-dict-del="${i}">消す</button></div>`).join("")
-    || `<p class="note">まだ登録がありません。</p>`;
+  $("ttsDictLocal").innerHTML = dictRows(LDICT, "ld");
+  $("ttsDict").innerHTML = dictRows(DICT, "dict");
+  $("ttsDictCommonCount").textContent = (DICT || []).length;
 }
-function readDict() {
-  return (DICT || []).map((_, i) => ({ from: document.querySelector(`[data-dict-from="${i}"]`).value,
-                                       to: document.querySelector(`[data-dict-to="${i}"]`).value }));
-}
-$("ttsDictAdd").onclick = () => { DICT = [...readDict(), { from: "", to: "" }]; renderDict(); };
-$("ttsDict").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-dict-del]");
+const readRows = (list, k) => (list || []).map((_, i) => ({ from: document.querySelector(`[data-${k}-from="${i}"]`).value,
+                                                          to: document.querySelector(`[data-${k}-to="${i}"]`).value }));
+const readDict = () => readRows(DICT, "dict"), readLocalDict = () => readRows(LDICT, "ld");
+const dictKey = (list) => JSON.stringify((list || []).map((x) => [String(x.from).trim(), String(x.to).trim()]).filter(([a, b]) => a && b));
+$("ttsDictAdd").onclick = () => { DICT = [...readDict(), { from: "", to: "" }]; LDICT = readLocalDict(); renderDict(); };
+$("ttsDictLocalAdd").onclick = () => { LDICT = [...readLocalDict(), { from: "", to: "" }]; DICT = readDict(); renderDict(); };
+$("ttsDictBox").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-dict-del],[data-ld-del]");
   if (!b) return;
-  DICT = readDict().filter((_, i) => i !== Number(b.dataset.dictDel));
+  const d = readDict(), l = readLocalDict();
+  if (b.dataset.dictDel != null) { DICT = d.filter((_, i) => i !== Number(b.dataset.dictDel)); LDICT = l; }
+  else { LDICT = l.filter((_, i) => i !== Number(b.dataset.ldDel)); DICT = d; }
   renderDict();
 });
+// 共通の辞書に足す・直す行があれば、保存の前に「ほかの動画にも効く」ことを知らせる。
+// true：そのまま共通に入れる／"local"：その行はこの動画だけに入れる／false：やめる
+async function confirmCommon(added) {
+  if (!added.length) return true;
+  let imp = [];
+  try { imp = (await api("/api/dictImpact", { words: added.map((x) => x.from) })).impact || []; } catch { imp = []; }
+  const lines = imp.map((x) => `・「${x.word}」：${x.videos ? `今のフォルダの${x.videos}本の動画に出てきます` : "今のフォルダの台本には出てきません"}${x.others.length ? `。${x.others.join("・")} などの中にも当たります` : ""}`);
+  const r = await ask({ title: "共通の辞書に入れると、全員のすべての動画に効きます",
+    note: `${lines.join("\n") || added.map((x) => `・「${x.from}」`).join("\n")}\n\nその言葉が入っている動画は、みんな「作り直しが必要」になります。この動画の読みを直したいだけなら「この動画だけに入れる」を押してください。`,
+    ok: "共通の辞書に入れる", alt: "この動画だけに入れる", safeDefault: true });
+  return r === "alt" ? "local" : r;
+}
 $("ttsDictSave").onclick = async () => {
+  if (!TTS || !PROJ) return;
   try {
-    DICT = DICT_BASE = (await api("/api/ttsDict", { dict: readDict(), base: DICT_BASE })).dict;
+    let common = readDict(), local = readLocalDict();
+    const baseOf = new Map((DICT_BASE || []).map((x) => [x.from, x.to]));
+    const added = common.filter((x) => String(x.from).trim() && String(x.to).trim() && baseOf.get(String(x.from).trim()) !== String(x.to).trim());
+    const ok = await confirmCommon(added);
+    if (!ok) return;
+    if (ok === "local") {                      // 足した行は、この動画だけの辞書へ移す
+      const moved = new Set(added.map((x) => String(x.from).trim()));
+      common = common.filter((x) => !moved.has(String(x.from).trim()));
+      local = [...local.filter((x) => !moved.has(String(x.from).trim())), ...added];
+    }
+    if (dictKey(local) !== dictKey(LDICT_BASE))
+      LDICT = LDICT_BASE = (await api("/api/ttsDict", { scope: "local", dir: PROJ.dir, name: TTS.name, dict: local, base: LDICT_BASE })).dict;
+    else LDICT = local;
+    if (dictKey(common) !== dictKey(DICT_BASE))
+      DICT = DICT_BASE = (await api("/api/ttsDict", { dict: common, base: DICT_BASE })).dict;
+    else DICT = common;
     renderDict();
     await loadTts();
     const n = TTS.items.filter((x) => x.readingFrom === "dict" && !x.done).length;
     toast("辞書を保存しました。" + (n ? `辞書の言葉を含むスライド ${n}枚が「作り直しが必要」になりました。` : ""));
-  } catch (err) { toast(err.message); }
+  } catch (err) { toast(err.message); renderDict(); }
 };
 // 間の登録
 let PAUSES = null, PAUSES_BASE = null;
@@ -3089,12 +3125,13 @@ function rcRow(x) {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-rc-dict]");
   if (!b) return;
-  DICT = [...readDict(), { from: b.dataset.rcDict, to: b.dataset.rcTo }];
+  LDICT = [...readLocalDict(), { from: b.dataset.rcDict, to: b.dataset.rcTo }];   // 読みのチェックから：この動画だけの辞書へ
+  DICT = readDict();
   renderDict();
   revealSm($("ttsDictBox"));
   $("ttsDictBox").open = true;
   $("ttsDictBox").scrollIntoView({ behavior: "smooth", block: "center" });
-  toast(`読み替え辞書に「${b.dataset.rcDict} → ${b.dataset.rcTo}」を足しました。必要なら直してから「辞書を保存」を押し、そのスライドの音声を作り直してください。`);
+  toast(`この動画の読み替え辞書に「${b.dataset.rcDict} → ${b.dataset.rcTo}」を足しました。必要なら直してから「辞書を保存」を押し、そのスライドの音声を作り直してください。`);
 });
 const rcYen = (items) => {
   const sec = items.reduce((a, x) => a + (x.seconds || 0), 0);
