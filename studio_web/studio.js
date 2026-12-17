@@ -47,7 +47,7 @@ const fileUrl = (p, v) => `/files?t=${encodeURIComponent(TOKEN)}&path=${encodeUR
 const baseName = (p) => (p || "").split(/[\\/]/).pop();
 // 「あとで変わった」と見なす更新時刻の差（秒）。サーバーの finish.MTIME_SLACK と同じ値にする（STATE_MACHINES.md の 6）
 const MTIME_SLACK = 2;
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function opt(sel, items, keep) {
   const prev = keep ? sel.value : null;
   sel.innerHTML = items.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
@@ -2608,7 +2608,7 @@ function renderTtsSpeakers() {
   const spd = (n) => (vv ? (map[n] || {}).vvSpeed ?? ST.tts.vvSpeed : (map[n] || {}).speed) ?? 1;
   $("ttsSpeakers").innerHTML = names.map((n) => `<div class="spk-row" data-spk="${esc(n)}"><b>${esc(n)}</b>
       <select data-spk-voice></select><span class="note">速さ</span>
-      <input type="number" data-spk-speed step="0.05" min="0.5" max="2" style="width:70px" value="${spd(n)}">
+      <input type="number" data-spk-speed step="0.05" min="0.5" max="2" style="width:70px" value="${Number(spd(n)) || 1}">
       <span class="note">字幕の色</span><span class="spk-color" data-spk-dot></span><select data-spk-color title="掛け合いの台本のとき、この人のテロップの色（仕上げで使います）"></select></div>`).join("")
     || "";
   document.querySelectorAll("#ttsSpeakers .spk-row").forEach((row) => {
@@ -2804,7 +2804,7 @@ function renderPauses() {
       <input data-pz-word="${i}" value="${esc(e.word)}" placeholder="言葉（例：まず）" style="width:180px">
       <select data-pz-where="${i}"><option value="after" ${e.where !== "before" ? "selected" : ""}>の後に</option>
         <option value="before" ${e.where === "before" ? "selected" : ""}>の前に</option></select>
-      <input type="number" data-pz-sec="${i}" value="${e.sec ?? 0.3}" step="0.1" min="0.1" max="5" style="width:70px"><span class="note">秒</span>
+      <input type="number" data-pz-sec="${i}" value="${Number(e.sec) || 0.3}" step="0.1" min="0.1" max="5" style="width:70px"><span class="note">秒</span>
       <button class="ghost small" data-pz-del="${i}">消す</button></div>`).join("")
     || `<p class="note">まだ登録がありません。</p>`;
 }

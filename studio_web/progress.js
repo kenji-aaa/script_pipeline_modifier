@@ -3,7 +3,7 @@
 
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const STAGES = ["making", "editing", "review", "done"];          // 順番は固定（進むほど濃い青）
 const SCOLOR = (k) => `var(--stage-${k})`;
 const ACT = { startEdit: "編集を始めた", submit: "納品した", approve: "承認した", reject: "差し戻した",

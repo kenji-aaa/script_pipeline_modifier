@@ -141,10 +141,76 @@ def _fill_vv_speakers(st):
         sp.setdefault("vvSpeed", st["vvSpeed"])
 
 
+_SPK_KEYS = {"speaker": str, "voiceMode": str, "voiceId": str, "speed": float, "vvVoice": int, "vvSpeed": float,
+             "telopColor": str}
+_HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
+def _typed(v, kind):
+    """画面から届いた値を、決まった型にそろえる（合わなければ None）。
+    音声の設定は全員で共通で、メンバーも保存できる。文字の欄に HTML を入れて、ほかの人の画面で動かされないように、
+    数の欄は数だけ・はい/いいえの欄は true/false だけを残す"""
+    try:
+        if kind is bool:
+            return v if isinstance(v, bool) else None
+        if kind is int:
+            return None if isinstance(v, bool) or v in (None, "") else int(v)
+        if kind is float:
+            if isinstance(v, bool) or v in (None, ""):
+                return None
+            f = float(v)
+            return f if f == f and abs(f) < 1e6 else None        # NaN・極端な値は入れない
+        if kind is str:
+            return v[:300] if isinstance(v, str) else None
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
+def clean_settings(new):
+    """保存する前に、項目と型を DEFAULT_SETTINGS に合わせる（知らない項目・型の合わない値は捨てる）。"""
+    out = {}
+    for k, v in (new or {}).items():
+        if k not in DEFAULT_SETTINGS:
+            continue
+        if k == "speakerMap":
+            if not isinstance(v, list):
+                continue
+            rows = []
+            for sp in v[:50]:
+                if not isinstance(sp, dict):
+                    continue
+                row = {}
+                for kk, kind in _SPK_KEYS.items():
+                    if kk in sp:
+                        x = _typed(sp[kk], kind)
+                        if x is not None:
+                            row[kk] = x
+                if row.get("telopColor") and not _HEX_COLOR.fullmatch(row["telopColor"]):
+                    row.pop("telopColor")
+                if str(row.get("speaker", "")).strip():
+                    rows.append(row)
+            out[k] = rows
+            continue
+        d = DEFAULT_SETTINGS[k]
+        kind = bool if isinstance(d, bool) else int if isinstance(d, int) else float if isinstance(d, float) else str
+        if kind is int and isinstance(v, float) and v.is_integer():
+            v = int(v)
+        x = _typed(v, kind)
+        if x is None:
+            continue
+        if k == "engine" and x not in ("minimax", "voicevox"):
+            continue
+        out[k] = x
+    return out
+
+
 def save_settings(new):
+    new = clean_settings(new)
+
     def upd(data):
         cur = settings()
-        cur.update({k: v for k, v in (new or {}).items() if k in DEFAULT_SETTINGS})
+        cur.update(new)
         data["tts"] = cur
         return cur
     return llm.update_settings(upd)

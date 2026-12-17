@@ -2260,6 +2260,7 @@ class Handler(BaseHTTPRequestHandler):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        self.send_header("X-Content-Type-Options", "nosniff")   # 拡張子と違う中身を、ブラウザーに HTML として読ませない
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         for k, v in (extra or {}).items():
@@ -2292,6 +2293,7 @@ class Handler(BaseHTTPRequestHandler):
         partial = bool(m) and not download and size > 0
         self.send_response(206 if partial else 200)
         self.send_header("Content-Type", ctype)
+        self.send_header("X-Content-Type-Options", "nosniff")   # 拡張子と違う中身を、ブラウザーに HTML として読ませない
         self.send_header("Content-Length", str(end - start + 1 if size else 0))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Cache-Control", "no-store")

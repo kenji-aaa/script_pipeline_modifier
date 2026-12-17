@@ -3,7 +3,7 @@
 
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KINDS = ["text", "image", "video", "whisper"];   // 色の順番は固定（並べ替えない）。MiniMax（音声）は別に数える
 const isMM = (x) => x.kind === "tts";
 const KIND_JA = { text: "テキスト", image: "画像", video: "動画", whisper: "テロップ", tts: "音声" };
