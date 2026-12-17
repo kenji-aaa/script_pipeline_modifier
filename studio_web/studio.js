@@ -2268,8 +2268,6 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.act === "applyScript") return applyScriptChanges(slideOf(path));
   if (b.dataset.act === "editScript") return openScriptEditor(path);
   if (b.dataset.act === "dropDialogue") return dropDialogue(path);
-  if (b.dataset.act === "toSlides") return goTab("2", { script: path });
-  if (b.dataset.act === "toVideo") return goTab("3", { slideDir: path, timeline: matchTimeline(slideOf(path)) || CARRY.timeline });
 });
 
 // ---- 費用（API を呼んだぶん。費用の記録.jsonl から集計） ----
@@ -4006,20 +4004,23 @@ async function pollJob(job) {
   }
   setTimeout(() => pollJob(mine), 1000);
 }
-// 作業が終わったら「次へ」を出す
+// 作業が終わったら「できたもの」と、右の欄の「次にやること」と同じ行き先を出す
+// （前は台本のあとに「スライド作成へ」と出していたが、工程の順は 台本→音声→スライド）
 function showNext(kind, r) {
-  if (kind === "script") {
-    $("next1").innerHTML = `<span>✓ 完成台本ができました：<b>${esc(relName(r.script))}</b></span>
-      <button data-act="toSlides" data-path="${esc(r.script)}">スライド作成へ →</button>`;
-    $("next1").hidden = false;
-  } else if (r.outDir) {
-    const box = kind === "all" ? "next1" : "next2";
-    const tl = matchTimeline(slideOf(r.outDir));
-    $(box).innerHTML = `<span>✓ スライドができました：<b>${esc(relName(r.outDir))}</b>
-      ${tl ? "" : "<br><span class='note'>次に MiniMax TTS UI で、同じ完成台本から音声と timeline.json を作ってください（無くても html2video は開けます）</span>"}</span>
-      <button data-act="toVideo" data-path="${esc(r.outDir)}">html2video へ →</button>`;
-    $(box).hidden = false;
+  let done = "", box = "next1", patch = {};
+  if (kind === "script" && r.script) { done = `✓ 完成台本ができました：<b>${esc(relName(r.script))}</b>`; patch = { script: r.script }; }
+  else if (r.outDir) { done = `✓ スライドができました：<b>${esc(relName(r.outDir))}</b>`; box = kind === "all" ? "next1" : "next2"; }
+  else return;
+  const na = nextAction();
+  const el = $(box);
+  el.innerHTML = `<span>${done}${na.text ? `<br><span class="note">次は：${esc(na.text)}</span>` : ""}</span>`;
+  if (na.label) {
+    const btn = document.createElement("button");
+    btn.textContent = `${na.label} →`;
+    btn.onclick = () => { el.hidden = true; if (na.act) na.act(); else goTab(na.tab, patch); };
+    el.appendChild(btn);
   }
+  el.hidden = false;
 }
 $("btnLogToggle").onclick = () => {
   $("logbar").classList.toggle("folded");
