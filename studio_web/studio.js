@@ -1741,8 +1741,11 @@ $("finTrans").onchange = () => {
 };
 // いま選んでいる切り替え（スライドの動画に切り替えが入っていて選べないときは null＝足さない）
 const finTransNow = () => ($("finTrans").disabled ? null : $("finTrans").value);
-// 書き出した動画と、いま選んでいる切り替えが違うか（記録の無い前の動画は比べない）
-const transChanged = (rec) => rec !== "?" && rec !== undefined && rec !== finTransNow();
+// 書き出した動画の切り替え。記録の無い動画（12/18 より前）は、選んだものが伝わらずいつもプッシュだった
+// （スライドの動画に切り替えが入っていれば、足していない）
+const transUsed = (rec) => (rec === "?" || rec === undefined ? ($("finTrans").disabled ? null : "push") : rec);
+// 書き出した動画と、いま選んでいる切り替えが違うか
+const transChanged = (rec) => transUsed(rec) !== finTransNow();
 function renderFinTrans() {
   const v = PROJ && PROJ.materials.find((m) => m.path === $("finSlides").value);
   const baked = v && v.baked === "baked";

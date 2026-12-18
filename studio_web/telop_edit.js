@@ -49,7 +49,7 @@
         <div class="te-tabs" role="tablist">
           <button role="tab" data-tetab="list" class="on" aria-selected="true" aria-controls="tePaneList" id="teTabList">字幕の文字・時間</button>
           <button role="tab" data-tetab="style" aria-selected="false" aria-controls="tePaneStyle" id="teTabStyle" tabindex="-1">見た目（フォント・色）</button>
-          <button role="tab" data-tetab="bgm" aria-selected="false" aria-controls="tePaneBgm" id="teTabBgm" tabindex="-1">音・BGM</button>
+          <button role="tab" data-tetab="bgm" aria-selected="false" aria-controls="tePaneBgm" id="teTabBgm" tabindex="-1">音・BGM・切り替え</button>
         </div>
         <div class="te-pane" data-pane="list" id="tePaneList" role="tabpanel" aria-labelledby="teTabList">
           <div class="te-list" id="teList"></div>
@@ -113,6 +113,11 @@
             <div id="teBgmList" data-bgmonly style="width:100%"></div>
             <div class="te-bgmnow" id="teBgmNow"></div>
             <p class="note" data-bgmonly>「▶ 試聴」で選んでいる曲を頭から聞けます（もう一度押すと止まります）。動画を再生すると止まります。</p>
+            <h4>スライドの切り替え</h4>
+            <label>スライドのつなぎ目 <select id="teTrans">
+              <option value="push">プッシュ（左へ押し出す）</option><option value="fade">フェード</option>
+              <option value="wipe">ワイプ</option><option value="none">なし（カット）</option></select></label>
+            <p class="note" id="teTransNote"></p>
           </div>
           <div class="te-more" aria-hidden="true" hidden>▼ 下に続きがあります</div>
         </div>
@@ -1360,7 +1365,26 @@
   q("teViewer").addEventListener("click", (e) => { if (e.target === q("teViewer")) closeViewer(); });
 
   // ---- BGM：仕上げの画面の設定と同じもの（ここで変えると仕上げの画面も変わる） ----
+  // 切り替え：仕上げの画面の「切り替え」と同じもの（ここで変えると仕上げも変わる）
+  const TRANS_NAME = { push: "プッシュ", fade: "フェード", wipe: "ワイプ", none: "なし（カット）" };
+  function syncTrans() {
+    q("teTrans").value = $("finTrans").value;
+    q("teTrans").disabled = $("finTrans").disabled;
+    const rec = TE.item && TE.item.mix;
+    const u = rec ? transUsed("slideTransition" in rec ? rec.slideTransition : "?") : null;
+    const used = u ? `いまの動画：${TRANS_NAME[u] || u}。` : "";
+    q("teTransNote").textContent = $("finTrans").disabled
+      ? "このスライドの動画には切り替えが入っているので、ここでは変えられません（「スライドを動画に」で書き出し直すと選べます）。"
+      : `${used}変えると、書き出すときに動画の組み立てからやり直します（数分）。`;
+  }
+  q("teTrans").addEventListener("change", () => {
+    $("finTrans").value = q("teTrans").value;
+    if ($("finTrans").onchange) $("finTrans").onchange();
+    syncTrans();
+    renderBgmNow();
+  });
   async function syncBgmFromFinish() {
+    syncTrans();
     q("teBgmOn").checked = $("finBgm").checked;
     q("teBgmGain").value = $("finBgmGain").value;
     volInit();
@@ -1398,7 +1422,7 @@
     const rec = it.mix;
     if (!rec) return { rebuild: !!TE.bgmTouched, body };       // 前の版で作った動画：BGM を触ったときだけ作り直す
     if (typeof body === "string") return { rebuild: !!TE.bgmTouched, body, rec };
-    const trans = "slideTransition" in rec && rec.slideTransition !== (body.slideTransition && !$("finTrans").disabled ? body.slideTransition : null);
+    const trans = transUsed("slideTransition" in rec ? rec.slideTransition : "?") !== finTransNow();
     return { rebuild: canon(body.bgm, body.narrationGain) !== canon(rec.bgm, rec.narrationGain) || trans, body, rec };
   }
   function renderBgmNow() {
@@ -1406,6 +1430,7 @@
     if (!it || !it.video) { q("teBgmNow").textContent = ""; return; }
     const m = mixState();
     const now = m.rec ? (m.rec.bgm ? `BGM あり（${Object.keys(m.rec.bgm.tracks || {}).length}曲）` : "BGM なし")
+                      + ((u) => (u ? `・切り替え ${TRANS_NAME[u] || u}` : ""))(transUsed("slideTransition" in m.rec ? m.rec.slideTransition : "?"))
                       : "BGM の記録なし（前の版で書き出した動画）";
     q("teBgmNow").className = "te-bgmnow" + (m.rebuild ? " warn" : "");
     q("teBgmNow").textContent = m.rebuild
