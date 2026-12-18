@@ -1066,6 +1066,26 @@ def voice_names_for_band(who, cols, timeline_path, log=print):
     return [shown[w] if w else w for w in who], {shown[n]: c for n, c in cols.items()}
 
 
+def narrator_lines(entries, who, plan, timeline_path):
+    """帯の字幕で、ナレーションの行（掛け合いのスライドの外の行）に True。
+    掛け合いのスライド＝話す人の名前の付いた行があるスライド。名前の無い行が前の話す人のままになるのは、そのスライドの中だけにする。"""
+    try:
+        times = slide_times(plan, timeline_path)
+    except (OSError, ValueError, KeyError):
+        times = {}
+    def slide_of(t):
+        return next((n for n, (a, b) in times.items() if a - 0.001 <= t < b), None)
+    talk, prev = set(), None
+    for e, w in zip(entries, who):
+        if w and w != prev:
+            talk.add(slide_of(e[0]))
+        prev = w
+    talk.discard(None)
+    if not talk and any(who):
+        return [not w for w in who]
+    return [slide_of(e[0]) not in talk for e in entries]
+
+
 def speaker_colors(names):
     """話す人ごとの字幕の色：声と間の設定の「対話の話者」で選んだ色、無ければ候補を順に。"""
     try:
@@ -2469,8 +2489,23 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
     made = []
     if entries:
         srt = out_dir / f"{name}_テロップ.srt"
+        if plan.get("screen"):      # 帯の字幕：掛け合いの外の行は、ナレーションの声の名前を出す（12/18）
+            narr = narrator_lines(entries, who, plan, timeline_path)
+            who = [None if n else w for w, n in zip(who, narr)]
+        else:
+            narr = [False] * len(who)
         cols = speaker_colors([n for n in dict.fromkeys(who) if n]) if any(who) else {}
         shown, shown_cols = voice_names_for_band(who, cols, timeline_path, log)
+        if any(narr):
+            try:
+                import tts
+                nname = tts.narrator_voice_name(timeline_path, log)
+            except Exception:
+                nname = None
+            if nname:
+                shown = [nname if n else w for w, n in zip(shown, narr)]
+                shown_cols = {**shown_cols, nname: shown_cols.get(nname) or plan["screen"].get("barColor") or "#2747A6"}
+                log(f"    テロップ：ナレーションの行は、帯にナレーターの声の名前（{nname}）を出します")
         save_speakers(srt, entries, shown, shown_cols)     # 行ごとの話す人（帯の字幕の名前・柱の色。手で直したテロップにも時間で合わせる）
         keep = kept_edit(srt, telop_srt, plan["duration"], lead)
         if keep is not None and keep is not False:

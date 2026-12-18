@@ -972,6 +972,33 @@ def speaker_voice_names(timeline_path, log=print):
     return out
 
 
+def narrator_voice_name(timeline_path, log=print):
+    """ナレーションの声のキャラクター名（帯の字幕の名前に使う。12/18）。音声ごとの記録のうち、声が1人だけの音声で
+    いちばん多く使った声。記録が無ければ今の設定のナレーションの声。VOICEVOX でなければ・引けなければ None。"""
+    from collections import Counter
+    count = Counter()
+    for mmxp in sorted(Path(timeline_path).parent.parent.glob("*.mmxp")):
+        try:
+            items = json.loads(mmxp.read_text(encoding="utf-8")).get("items") or []
+        except (OSError, ValueError):
+            continue
+        for it in items:
+            v = it.get("voices") or []
+            if made_engine(it) == "voicevox" and len(v) == 1 and not it.get("speakerVoices"):
+                count[v[0]] += 1
+    if count:
+        return count.most_common(1)[0][0]
+    st = settings()
+    if engine(st) != "voicevox" or st.get("vvVoice") in (None, ""):
+        return None
+    try:
+        vv_speakers(st, log)
+    except Exception:
+        pass
+    n = vv_name(st["vvVoice"])
+    return None if n.startswith("ID ") else n
+
+
 def used_voicevox(timeline_path, log=print):
     """その動画の音声に使った VOICEVOX のキャラクター（クレジット用。使っていなければ []）。
     音声ごとの記録（voices）から集める。記録の無い古い音声は、今の設定の声で補う。"""
