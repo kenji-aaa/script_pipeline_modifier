@@ -115,8 +115,8 @@
             <p class="note" data-bgmonly>「▶ 試聴」で選んでいる曲を頭から聞けます（もう一度押すと止まります）。動画を再生すると止まります。</p>
             <h4>スライドの切り替え</h4>
             <label>スライドのつなぎ目 <select id="teTrans">
-              <option value="push">プッシュ（左へ押し出す）</option><option value="fade">フェード</option>
-              <option value="wipe">ワイプ</option><option value="none">なし（カット）</option></select></label>
+              <option value="none">なし（カット）</option><option value="push">プッシュ（左へ押し出す）</option>
+              <option value="fade">フェード</option><option value="wipe">ワイプ</option></select></label>
             <p class="note" id="teTransNote"></p>
           </div>
           <div class="te-more" aria-hidden="true" hidden>▼ 下に続きがあります</div>

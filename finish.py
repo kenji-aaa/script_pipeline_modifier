@@ -1930,7 +1930,7 @@ def _put_in_place(tmp_out, out):
 # 次のスライドの最初の絵を重ねて切り替える（動画の長さ・声との合い方は変えない。html2video と同じ考え方）
 SLIDE_TRANSITIONS = {"push": ("プッシュ", "slideleft"), "fade": ("フェード", "fade"),
                      "wipe": ("ワイプ", "wipeleft"), "none": ("なし（カット）", None)}
-DEFAULT_SLIDE_TRANSITION = "push"
+DEFAULT_SLIDE_TRANSITION = "none"          # 初めはカットだけ（12/18）
 SLIDE_TRANSITION_SEC = 1.0
 
 

@@ -1732,8 +1732,8 @@ function renderFinish() {
 }
 $("finSlides").onchange = () => { (CARRY.finish ||= {}).slides = $("finSlides").value; saveCarry(); renderFinSlidesNote(); renderFinTrans(); if ($("finBgm").checked) loadBgmPlan(); };
 // スライドの切り替え（仕上げでかける）。選んだものはこのパソコンに覚える
-try { $("finTrans").value = localStorage.getItem("studio.finTrans") || "push"; } catch (e) { /* 覚えられなくても動く */ }
-if (!$("finTrans").value) $("finTrans").value = "push";
+try { $("finTrans").value = localStorage.getItem("studio.finTrans") || "none"; } catch (e) { /* 覚えられなくても動く */ }
+if (!$("finTrans").value) $("finTrans").value = "none";     // 初めはカットだけ（12/18）
 $("finTrans").onchange = () => {
   try { localStorage.setItem("studio.finTrans", $("finTrans").value); } catch (e) { /* 覚えられなくても動く */ }
   renderFinTrans();
