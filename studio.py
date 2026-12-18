@@ -1097,7 +1097,7 @@ def state():
         "speakerColors": FN.SPEAKER_COLORS,
         "imageLayout": st.get("image_layout", "theme"),
         "titleCredit": bool(st.get("title_credit", True)),
-        "slideStill": bool(st.get("slide_still", False)),     # スライドの中の動き（文字・枠が順に出る）をなくす
+        "slideStill": bool(st.get("slide_still", True)),      # スライドの中の動き（文字・枠が順に出る）をなくす。初めはなし（12/18）
         "imageLayouts": {"theme": "テーマに合わせる", **render.IMAGE_LAYOUTS},
         "reviewImages": bool(st.get("review_images", True)),
         "videoModels": {k: v["label"] for k, v in VD.MODELS.items()},

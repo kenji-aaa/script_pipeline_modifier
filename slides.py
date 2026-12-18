@@ -1003,7 +1003,7 @@ def telop_setting():
 def generate(script_path, conn, theme=None, log=print, image_conn=None, taste=None,
              max_images=None, review=None, telop=None, out_dir=None, image_slides=None, video_slides=None,
              base=None, targets=None, diagram_slides=None, layout=None, slide_layouts=None, credit=None,
-             screen=None, still=False, own_images=None):
+             screen=None, still=True, own_images=None):
     """完成台本からスライド一式を作る。出力フォルダのパスを返す。
     own_images：{スライド番号: 画像のパス}。そのスライドは画像の枠を取り、AI では作らずにこの画像を入れる
     （画像なしのテイストでも、用意した画像のスライドだけ画像を入れる。費用はかからない）。
