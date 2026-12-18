@@ -1197,7 +1197,7 @@ def video_progress(d):
     steps = [["台本", has("*完成台本.txt")],
              ["音声", has("*/video_export/timeline.json")],
              ["スライド", has("*/training_animated.html")],
-             ["動画化", has("スライド_*.mp4", d / MATERIAL_DIR)],
+             ["動画に", has("スライド_*.mp4", d / MATERIAL_DIR)],
              ["仕上げ", has("*", d / FINISH_DIR)]]
     try:
         stage = stage_info(d).get("stage") or "making"

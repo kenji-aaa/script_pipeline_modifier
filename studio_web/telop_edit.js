@@ -227,6 +227,7 @@
     vEl.muted = true;
     clock.src = fileUrl(pv.voice, PV.ver);
     clock.playbackRate = vEl.playbackRate || 1;
+    PV.screen = pv.screen; PV.talk = false;
     pvLayout(pv.screen);
   }
   function pvOff() {
@@ -242,12 +243,13 @@
   function pvAt(t) {
     for (const o of PV.ovs) if (t >= o.at && t < o.at + o.dur) return { src: o.src, off: t - o.at };
     const s = PV.segs.find((x) => t >= x.at && t < x.at + x.dur) || PV.segs[PV.segs.length - 1];
-    return s ? { src: s.src, off: s.from + Math.max(0, Math.min(t - s.at, s.dur - 0.05)) } : null;
+    return s ? { src: s.src, off: s.from + Math.max(0, Math.min(t - s.at, s.dur - 0.05)), talk: s.kind === "dialogue" } : null;
   }
   function pvSync(force) {
     if (!PV.on) return;
     const g = pvAt(clock.currentTime);
     if (!g) return;
+    if (!!g.talk !== !!PV.talk) { PV.talk = !!g.talk; pvLayout(PV.screen); }   // 対話の場面は帯なし・全画面（書き出しと同じ）
     if (PV.cur !== g.src) {                 // 別の素材に移る：読み込んでから、その位置へ
       PV.cur = g.src;
       vEl.src = fileUrl(g.src, PV.ver);
@@ -266,7 +268,7 @@
   // 画面の形（帯）の見本：書き出した動画には帯が描いてあるが、素材の動画には無いので、上に重ねて見せる
   function pvLayout(sc) {
     const band = q("tePvBand"), stage = q("teStage");
-    if (!sc || !sc.band) {
+    if (!sc || !sc.band || PV.talk) {
       band.hidden = true;
       stage.style.background = "";
       Object.assign(vEl.style, { left: "", top: "", width: "", height: "", outline: "" });
@@ -294,7 +296,7 @@
     let d;
     try { d = await api(`/api/telop?dir=${encodeURIComponent(PROJ.dir)}`); }
     catch (e) { return toast(e.message); }
-    if (!d.items.length) return toast("字幕の調整に使う動画がまだありません。仕上げの「字幕を調整する」を押すと、組み立ててから開きます（テロップがまだ無いときは、先に「テロップを作る」を押します）。");
+    if (!d.items.length) return toast("字幕の調整に使う動画がまだありません。仕上げの「字幕を調整する」を押すと、見本を作ってすぐ開きます（テロップがまだ無いときは、先に「テロップを作る」を押します）。");
     TE.data = d;
     TE.style = { ...d.style };
     TE.scope = d.videoStyle ? "video" : "global";
@@ -361,7 +363,7 @@
       video.src = fileUrl(it.video, Math.round(it.videoMtime || 0));
     } else {
       video.removeAttribute("src");
-      q("teNoVideo").innerHTML = "テロップなしの動画（" + esc(it.name) + ".mp4）がありません。<br>いったん閉じて、仕上げの「字幕を調整する」を押すと、組み立ててから開きます。";
+      q("teNoVideo").innerHTML = "テロップなしの動画（" + esc(it.name) + ".mp4）がありません。<br>いったん閉じて、仕上げの「字幕を調整する」を押すと、見本を作ってすぐ開きます。";
     }
     q("teView").hidden = !it.burned;
     renderDeliver();

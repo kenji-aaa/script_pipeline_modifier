@@ -2127,7 +2127,14 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
         vout = "[vd]"
     lay = plan.get("screen")
     if lay:                                                 # 画面の形：スライドを縮める・字幕の帯（暗転の後に。帯は暗くしない）
-        graph.append(f"{vout}{screen_filter(lay)}[vs]")
+        talk = [(c["at"], c["at"] + c["src_out"] - c["src_in"]) for c in plan["clips"] if c["kind"] == "dialogue"]
+        if talk:    # 対話の場面は、対話の動画に字幕があるので、帯をかけずに全画面のまま出す（12/18）
+            on = "+".join(f"between(t,{a:.4f},{b:.4f})" for a, b in talk)
+            graph.append(f"{vout}split=2[vsa][vsb]")
+            graph.append(f"[vsa]{screen_filter(lay)}[vsc]")
+            graph.append(f"[vsc][vsb]overlay=0:0:enable='{on}'[vs]")
+        else:
+            graph.append(f"{vout}{screen_filter(lay)}[vs]")
         vout = "[vs]"
     out = Path(out).resolve()
     tmp_mp4 = out.with_name("." + out.stem + ".書き出し中.mp4")     # 「.」始まり：完成フォルダの一覧に出さない

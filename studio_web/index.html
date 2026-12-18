@@ -68,7 +68,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <div class="empty-card">
       <h2>左の一覧から、フォルダを選んでください</h2>
       <p>原稿（docx）や完成台本が入っているフォルダを選ぶと、<br>
-        台本 → 音声 → スライド → 動画化 → 仕上げ をここで進められます。</p>
+        台本作成 → 音声 → スライド作成 → スライドを動画に（対話があれば 対話を動画に）→ 仕上げ をここで進められます。</p>
       <div class="row" style="justify-content:center">        <a class="te-help" href="/static/manual/index.html" target="_blank" rel="noopener">？ 使い方</a></div>
       </div>
       <!-- ホームで「使い方」を押すと、ここに使い方を大きく出す（もう一度押すと閉じる）。サーバーモードでは「本日のテスト」から -->
@@ -199,7 +199,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
             <summary class="note">声と間の設定</summary>
             <p class="note" id="ttsWhere"></p>
             <div class="form-grid" style="margin-top:10px">
-              <label>音声エンジン</label><div class="row" style="margin:0">
+              <label id="ttsEngineLabel">音声エンジン</label><div class="row" style="margin:0" id="ttsEngineRow">
                 <label class="chk" style="color:var(--ink)"><input type="radio" name="ttsEngine" value="minimax"> MiniMax（有料・キーが必要）</label>
                 <label class="chk" style="color:var(--ink)"><input type="radio" name="ttsEngine" value="voicevox"> VOICEVOX（無料・このパソコンの VOICEVOX）</label></div>
               <label data-eng="minimax">ナレーターの声</label><div class="row" style="margin:0" data-eng="minimax"><select id="ttsVoice"></select>
@@ -287,8 +287,8 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
         <div class="tts-all">
           <button class="ghost" id="btnTtsAll">▶ 全部を通して再生</button>
           <span class="note" id="ttsAllNote"></span>
-          <button class="text-btn" id="btnTtsGap" type="button">スライドの間を変える</button>
-          <button class="ghost" id="btnSlideTl" type="button">🎞 スライドと合わせて見る・間を直す</button>
+          <button class="text-btn" id="btnTtsGap" type="button">全部のスライドの間をまとめて変える</button>
+          <button class="ghost" id="btnSlideTl" type="button">🎞 声とスライドを合わせて見る・間を直す</button>
         </div>
         <div class="list" id="ttsItems"></div>
       </div>
@@ -296,7 +296,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <!-- 3 スライド作成 -->
       <div class="pane" data-pane="2" hidden>
         <details class="can-edit" data-ce="2" open><summary>✏️ この工程で直せること</summary>
-          <ul><li><b class="ce-k">見た目</b><span><b>スライドの見た目を選ぶ</b>（テーマと絵）、<b>動画の画面の形</b>（A・B）、<b>詳しい設定</b>（画像の置き方・動きをなくす など）。</span></li><li><b class="ce-k">画像</b><span>できたスライドの <b>作り直す ▾</b> → <b>画像を差し替える…</b> で、自分の画像に替える・AI で作り直す・置き方を変える。</span></li><li><b class="ce-k">用意した絵</b><span>いちばん上の <b>用意した絵でスライドを作る</b> で、絵をそのままスライドにします。</span></li><li><b class="ce-k">出るタイミング</b><span><b>🎞 声と合わせて見る</b> で、声と一緒にスライドを再生し、スライドごとの声の前後の間（スライドが変わるタイミング）を直せます。</span></li><li><b class="ce-k">台本を直したあと</b><span>一覧に出る <b>台本の変更を反映</b> を押すと、変わったスライドだけ作り直します。</span></li></ul>
+          <ul><li><b class="ce-k">見た目</b><span><b>スライドの見た目を選ぶ</b>（テーマと絵）、<b>動画の画面の形</b>（A・B）、<b>詳しい設定</b>（画像の置き方・動きをなくす など）。</span></li><li><b class="ce-k">画像</b><span>できたスライドの <b>作り直す ▾</b> → <b>画像を差し替える…</b> で、自分の画像に替える・AI で作り直す・置き方を変える。</span></li><li><b class="ce-k">用意した絵</b><span>この動画のフォルダに、画像（png・jpg）を入れたフォルダか、絵だけのパワポを置くと、いちばん上に <b>用意した絵でスライドを作る</b> が出ます。絵をそのままスライドにします。</span></li><li><b class="ce-k">出るタイミング</b><span><b>🎞 声とスライドを合わせて見る・間を直す</b> で、声と一緒にスライドを再生し、スライドごとの声の前後の間（スライドが変わるタイミング）を直せます。</span></li><li><b class="ce-k">台本を直したあと</b><span>一覧に出る <b>台本の変更を反映</b> を押すと、変わったスライドだけ作り直します。</span></li></ul>
           <a class="ce-more" href="/static/manual/index.html#t3" target="_blank" rel="noopener">？ くわしい使い方</a></details>
         <!-- 用意した絵（画像のフォルダ／絵だけのパワポ）と完成台本でスライドを作る。AI は使わない -->
         <article class="card pic-card" id="picCard">
@@ -385,7 +385,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
         </article>
         <div class="next" id="next2" hidden></div>
         <div class="tts-all stl-open">
-          <button class="ghost" id="btnSlideTl2" type="button">🎞 声と合わせて見る（スライドの出るタイミングを直す）</button>
+          <button class="ghost" id="btnSlideTl2" type="button">🎞 声とスライドを合わせて見る・間を直す</button>
           <span class="note">声と一緒にスライドを再生し、スライドごとに、声の前後の間を直せます。</span>
         </div>
         <h4 class="list-head out-head">できたスライド</h4>
@@ -432,14 +432,14 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
         <article class="card fin-now" id="finNow"></article>
         <article class="card ready"><details id="finReadyBox" open>
           <summary class="card-title">使用する素材一覧 <span class="ready-sum" id="finReadySum"></span></summary>
-          <div class="row"><label>音声（timeline）</label><span id="finTimeline" class="meta"></span></div>
+          <div class="row"><label>音声</label><span id="finTimeline" class="meta"></span></div>
           <div id="finAudioNote"></div>
           <div class="row"><label>テロップ</label><span id="finTelop"></span>
             <button class="ghost small" id="btnTelop"></button></div>
           <div class="row"><label>スライドの動画</label><select id="finSlides"></select></div>
           <div id="finSlidesNote"></div>
           <div id="finDialogues"></div>
-          <p class="note">html2video・SkitScope で書き出した MP4 は、自動で「動画素材」に保存され、ここで選べます。</p>
+          <p class="note">「スライドを動画に」「対話を動画に」で書き出した MP4 は、自動で「動画素材」に保存され、ここで選べます。</p>
         </details></article>
         <article class="card" style="margin-top:14px">
           <h3 class="card-title">BGM・スライドの切り替え・ファイル名を決める</h3>
@@ -459,7 +459,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
             <div class="mini-grid">
               <span>声の大きさ</span><span><input type="number" id="finNarGain" step="1" style="width:64px"> dB<small>（ナレーションと対話の声を、元の音よりどれだけ大きくするか）</small></span>
               <span>BGM の大きさ</span><span>声より <input type="number" id="finBgmGain" step="1" min="0" style="width:64px"> dB 小さく<small>（数を大きくすると BGM が小さくなります）</small></span>
-              <span>章の終わりで BGM を切る位置</span><span><input type="number" id="finBgmTrans" step="0.1" min="0" style="width:64px"> 秒前<small>（次の章扉の切り替えの長さ。html2video と同じにする）</small></span>
+              <span>章の終わりで BGM を切る位置</span><span><input type="number" id="finBgmTrans" step="0.1" min="0" style="width:64px"> 秒前<small>（次の章の曲に変わる前に、今の曲を止める長さ）</small></span>
               <span>BGM のフェードアウト</span><span><input type="number" id="finBgmFade" step="0.5" min="0" style="width:64px"> 秒</span>
               <span>第2章以降の BGM のフェードイン</span><span><input type="number" id="finBgmFadeIn" step="0.5" min="0" style="width:64px"> 秒</span>
               <span>Premiere 用</span><span><label class="chk"><input type="checkbox" id="finPremiere"> Premiere 用の XML ＋ テロップの SRT も作る</label>
@@ -468,27 +468,23 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
             </div>
           </details>
         </article>
-        <article class="card" style="margin-top:14px">
-          <h3 class="card-title">字幕を確かめて、仕上げる</h3>
-          <p class="fin-lead" id="telopEditNote">動画を再生しながら、声とテロップのずれ・文字・見た目・音量を直せます。まだ書き出していないときは、スライド・対話の動画を順に流す見本で、すぐ開きます。直したら、調整画面の「テロップ入りで書き出す」で動画を組み立てて、できあがりです（数分）。</p>
-          <div class="row act-row"><button id="btnTelopEdit">字幕を調整する</button>
-            <a class="te-help" href="/static/manual/subtitle.html" target="_blank" rel="noopener">？ 使い方</a></div>
-          <details class="more">
-            <summary class="note">できあがるファイル</summary>
-            <div class="note" style="line-height:1.8">
-              <b>（名前）_テロップ入り.mp4</b>：できあがりの動画です。Canva などにもそのまま使えます。<br>
-              <b>（名前）.mp4</b>：テロップの入っていない動画です。字幕の調整画面で使います。<br>
-              <b>（名前）_テロップ.srt</b>：テロップの文字と時刻です。
-            </div>
-          </details>
-        </article>
+        <!-- 字幕の調整を開くボタンは「いまやること」の1つだけにした（12/18）。中から押すために、ボタンは隠して残す -->
+        <button id="btnTelopEdit" hidden>字幕を調整する</button>
         <h4 class="list-head">完成フォルダ</h4>
+        <details class="more fin-files">
+          <summary class="note">できあがるファイル</summary>
+          <div class="note" style="line-height:1.8">
+            <b>（名前）_テロップ入り.mp4</b>：できあがりの動画です。Canva などにもそのまま使えます。<br>
+            <b>（名前）.mp4</b>：テロップの入っていない動画です。ほかの編集ソフトで字幕を付けたいときに使います。<br>
+            <b>（名前）_テロップ.srt</b>：テロップの文字と時刻です。
+          </div>
+        </details>
         <div class="list" id="finList"></div>
       </div>
       </div>
       <aside class="work-side" id="workSide">
         <div class="side-card next-card" id="nextCard"></div>
-        <div class="side-card" id="partCard"><h4>この工程の担当</h4><div class="part-bar" id="partBar"></div></div>
+        <div class="side-card" id="partCard"><h4>この工程の担当 <small class="note">（作業する人）</small></h4><div class="part-bar" id="partBar"></div></div>
         <details class="side-card side-more" id="sideMore">
           <summary>この動画の状態・素材・引き継ぎ<span class="side-more-sum" id="sideMoreSum"></span></summary>
           <h4>この動画の状態</h4><div id="stateBox"></div>

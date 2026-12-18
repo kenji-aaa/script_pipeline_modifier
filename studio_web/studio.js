@@ -508,7 +508,7 @@ $("bulkUnskip").onclick = () => bulkApply(false);
 function whoBadge(d) {
   if (d.owners && d.owners.length) {
     const mine = d.owners.includes(ST.user);
-    const stg = { making: "作成中", editing: "編集中", review: "確認待ち" }[d.progress && d.progress.stage] || "対応中";
+    const stg = { making: "素材作成中", editing: "編集中", review: "確認待ち" }[d.progress && d.progress.stage] || "対応中";
     return `<span class="who ${mine ? "mine" : ""}" title="担当：${esc(d.owners.join("・"))}${mine ? "（自分）" : ""}">${stg}</span>`;
   }
   if (d.workingCount) return `<span class="who" title="担当が付いて対応中の動画">対応中 ${d.workingCount}</span>`;
@@ -618,7 +618,7 @@ async function canLeave(home) {
   const go = home ? "ホームに戻る" : "別の動画を開く";
   if (ED && edDirty().length && !await ask({ title: "台本に保存していない修正があります", ok: home ? "破棄してホームへ" : "破棄して開く",
       note: `${go}と、保存していない台本の修正は消えます。` })) return false;
-  if (toolExporting() && !await ask({ title: "html2video・SkitScope で書き出し中です", ok: home ? "止めてホームへ" : "止めて開く",
+  if (toolExporting() && !await ask({ title: "動画を書き出し中です", ok: home ? "止めてホームへ" : "止めて開く",
       note: `${go}と、書き出しは止まります。` })) return false;
   return true;
 }
@@ -765,7 +765,7 @@ function renderDone() {
   const mine = st.editor === me;
   let acts = "", more = "";
   const mi = (flow, label, title) => `<button class="menu-item" data-flow="${flow}"${title ? ` title="${title}"` : ""}>${label}</button>`;
-  if (st.stage === "making") acts = `<button class="ghost small" data-flow="startEdit" title="この動画の編集の担当になり、段階を「編集中」にします">編集を始める（担当になる）</button>`;
+  if (st.stage === "making") acts = `<button class="ghost small" data-flow="startEdit" title="この動画の編集の担当になり、段階を「編集中」にします">編集を始める（編集の担当になる）</button>`;
   if (st.stage === "editing") {
     acts = mine || admin ? `<button class="small" data-flow="submit">納品する…</button>` : "";
     if (mine || admin) more += mi("release", "編集の担当を外す");
@@ -797,7 +797,7 @@ function renderDone() {
       h.version ? `（v${h.version}）` : ""}${h.comment && !String(h.action).startsWith("part:") ? `：「${esc(h.comment)}」` : ""}</li>`).join("");
   const lastStage = [...st.history].reverse().find((h) => !String(h.action).startsWith("part:"));
   const lastReject = st.stage === "editing" && lastStage && lastStage.action === "reject" ? lastStage : null;
-  $("flowBar").innerHTML = `${p.skip ? `<span class="stage skip">対応不要</span>` : stageChip(st.stage)}${st.editor ? `<span>担当：${esc(st.editor)}</span>` : ""}
+  $("flowBar").innerHTML = `${p.skip ? `<span class="stage skip">対応不要</span>` : stageChip(st.stage)}${st.editor ? `<span>編集の担当：${esc(st.editor)}</span>` : ""}
     <span class="spacer"></span>${play}${kit}${acts}
     ${lastReject ? `<div class="flow-hist" style="color:#b26a00">差し戻し（${esc(lastReject.by)}さん）：「${esc(lastReject.comment)}」</div>` : ""}
     ${st.versions.length ? `<details class="flow-hist"><summary>納品の版 ${st.versions.length} ・やりとり ${st.history.length}</summary>
@@ -1056,7 +1056,7 @@ const SM_PLACE = new Map();
 document.querySelectorAll("[data-sm]").forEach((el) => { const ph = document.createComment("sm"); el.before(ph); SM_PLACE.set(el, ph); });
 // しまった設定のうち、ふだんと違うものを見出しの横に出す（しまったまま変わっていることに気づけるように）
 function smSummary() {
-  const set = (id, t) => { const s = document.querySelector(`#${id} .sm-sum`); if (s) s.textContent = t ? `（${t}）` : ""; };
+  const set = (id, t) => { const s = document.querySelector(`#${id} .sm-sum`); if (s) s.textContent = t ? `　いま変えてあるもの：${t}` : ""; };
   set("smScript", "");          // 台本の作り方は、しまわずに画面に出している
   const eng = document.querySelector('input[name="ttsEngine"]:checked')?.value;
   set("smTts", eng === "voicevox" ? "VOICEVOX" : eng === "minimax" ? "MiniMax" : "");
@@ -1279,7 +1279,7 @@ function renderParts() {
     (can ? `<button class="small" data-part="confirm">もう一度確定する</button><button class="ghost small" data-part="unconfirm">確定を取り消す</button>` : "");
   else if (x.confirmed) conf = `<span class="ok">✓ 確定</span><span class="note">（${esc(x.confirmed.by)}さん ${esc(shortDate(x.confirmed.at))}）</span>` +
     (can ? `<button class="ghost small" data-part="unconfirm">確定を取り消す</button>` : "");
-  else conf = can ? `<button class="small" data-part="confirm" ${x.hasFiles ? "" : "disabled title='まだファイルがありません'"}>この工程を確定する</button>` :
+  else conf = can ? `<button class="ghost small" data-part="confirm" ${x.hasFiles ? "" : "disabled title='まだファイルがありません'"}>この工程を確定する</button>` :
     `<span class="note">未確定</span>`;
   $("partBar").innerHTML = `${ownerHtml}<span class="spacer"></span>${conf}`;
 }
@@ -1309,40 +1309,40 @@ function nextAction() {
     ? { text: "原稿から台本を作ります。", label: "台本へ", tab: "1" }
     : IS_ADMIN() ? { text: "まず docx（原稿）か完成台本を、この動画フォルダに入れてください。", label: "ファイルを入れる", act: () => $("btnAddFiles").click() }
     : { text: "この動画フォルダには、まだ原稿・台本がありません。管理者に入れてもらってください。" };
-  if (!p.tts.some((x) => x.timeline)) return { text: "完成台本からナレーションの音声を作ります。", label: "音声へ", tab: "v" };
+  if (!p.tts.some((x) => x.timeline)) return { text: "完成台本からナレーションの音声を作ります。", label: "音声", tab: "v" };
   const au = audioOf();
   if (au && (au.changed.length || au.missing.length)) return { text: au.changed.length
       ? `台本か読み（辞書）が変わったので、スライド${au.changed.join("・")}の音声を作り直してください。`
-      : `スライド${au.missing.join("・")}の音声がまだありません。`, label: "音声へ", tab: "v" };
-  if (!p.slideDirs.some((d) => d.html)) return { text: (p.pictureSources || []).length ? "用意した絵と完成台本でスライドを作ります。" : "完成台本からスライドを作ります。", label: "スライドへ", tab: "2" };
+      : `スライド${au.missing.join("・")}の音声がまだありません。`, label: "音声", tab: "v" };
+  if (!p.slideDirs.some((d) => d.html)) return { text: (p.pictureSources || []).length ? "用意した絵と完成台本でスライドを作ります。" : "完成台本からスライドを作ります。", label: "スライド作成", tab: "2" };
   const ch = sd && sd.scriptChanges;
-  if (ch && ((ch.changed || []).length || ch.structural)) return { text: "台本が変わりました。スライドに反映してください。", label: "スライドへ", tab: "2" };
+  if (ch && ((ch.changed || []).length || ch.structural)) return { text: "台本が変わりました。スライドに反映してください。", label: "スライド作成", tab: "2" };
   const v = slidesVideoOf(sd);
-  if (!v) return { text: "スライドを html2video で動画にします。", label: "動画化へ", tab: "3" };
+  if (!v) return { text: "スライドを動画にします。", label: "スライドを動画に", tab: "3" };
   const sv = staleSlidesVideo(sd, CARRY.timeline);
   if (sv) return { text: sv.why === "slides" ? "スライドを作り直したので、スライドの動画を書き出し直してください。"
-                                             : "音声を書き出し直したので、スライドの動画を書き出し直してください。", label: "動画化へ", tab: "3" };
+                                             : "音声を書き出し直したので、スライドの動画を書き出し直してください。", label: "スライドを動画に", tab: "3" };
   for (const d of dialoguesFor(CARRY.timeline)) {
     const dv = PROJ.materials.find((m) => isDialogueOf(baseName(m.path), d.slide));
-    if (!dv) return { text: `スライド${d.slide}の対話を SkitScope で動画にします。`, label: "対話へ", tab: "4" };
-    if (staleSkitVideo(d)) return { text: `スライド${d.slide}の対話の音声を作り直したので、SkitScope で書き出し直してください。`, label: "対話へ", tab: "4" };
+    if (!dv) return { text: `スライド${d.slide}の対話を動画にします。`, label: "対話を動画に", tab: "4" };
+    if (staleSkitVideo(d)) return { text: `スライド${d.slide}の対話の音声を作り直したので、対話の動画を書き出し直してください。`, label: "対話を動画に", tab: "4" };
   }
-  if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK))) return { text: t.telop ? "音声が変わったので、テロップを作り直してください。" : "テロップを作ります。", label: "仕上げへ", tab: "5" };
+  if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK))) return { text: t.telop ? "音声が変わったので、テロップを作り直してください。" : "テロップを作ります。", label: "仕上げ", tab: "5" };
   const openTelop = () => { showTab("5"); $("btnTelopEdit").click(); };
-  if (!p.finished.length) return { text: "素材がそろいました。「字幕を調整する」を押すと、動画を組み立ててから字幕の調整画面が開きます。",
+  if (!p.finished.length) return { text: "素材がそろいました。「字幕を調整する」を押すと、字幕の調整画面がすぐ開きます。",
                                    label: "字幕を調整する", act: openTelop };
   const st = (p.status || {}).stage;
   // モディファイア版（Premiere の無い部門向け）：Premiere での編集ではなく、字幕の調整・テロップ入りの書き出しへ案内する
   const fin = p.finished.map(baseName);
   if (!fin.some((f) => /_テロップ入り\.mp4$/i.test(f)) && !fin.some((f) => /\.mp4$/i.test(f)))
-    return { text: "「字幕を調整する」を押すと、動画を組み立ててから字幕の調整画面が開きます。", label: "字幕を調整する", act: openTelop };
+    return { text: "「字幕を調整する」を押すと、字幕の調整画面がすぐ開きます。", label: "字幕を調整する", act: openTelop };
   if (st === "done") return { text: "この動画は完成しました（承認済み）。" };
   if (st === "review") return { text: "納品しました。管理者の確認を待っています。" };
   // 納品する一式（完成フォルダ）の状態から、書き出し直し・納品を案内する
   const sets = (p.deliverSets || []).slice().sort((a, b) => ((b.clean || {}).mtime || 0) - ((a.clean || {}).mtime || 0));
   const ds = sets[0];
   if (ds && ds.warn.some((w) => w.includes("素材が変わっています")))
-    return { text: "動画を書き出したあとに素材が変わりました。「字幕を調整する」を押すと、動画を組み立て直してから開きます。",
+    return { text: "動画を書き出したあとに素材が変わりました。字幕を確かめて、もう一度「テロップ入りで書き出す」を押してください。",
              label: "字幕を調整する", act: openTelop };
   if (ds && (!ds.burned || ds.warn.length))
     return { text: "字幕を確かめて、「テロップ入りで書き出す」を押してください（直した字幕は、書き出すと動画に入ります）。",
@@ -1360,15 +1360,15 @@ function hereAction(n) {
   if (!n.tab || n.tab !== TAB) return n;
   const press = (id) => () => { const b = $(id); b.scrollIntoView({ behavior: "smooth", block: "center" }); b.click(); };
   const au = audioOf(), cnt = au ? au.changed.length + au.missing.length : 0;
-  if (TAB === "1") return { ...n, label: "台本を作る", act: press("btnScript"), here: true };
-  if (TAB === "v") return { ...n, label: cnt ? `音声を作る（${cnt}枚）` : "音声を作る", act: press("btnTts"), here: true };
+  if (TAB === "1") return { ...n, label: "台本を作る", act: press("btnScript"), here: true, target: $("btnScript") };
+  if (TAB === "v") return { ...n, label: cnt ? `音声を作る（${cnt}枚）` : "音声を作る", act: press("btnTts"), here: true, target: $("btnTts") };
   if (TAB === "2") {
     const ap = document.querySelector('#slideList [data-act="applyScript"]');
-    return ap ? { ...n, label: "台本の変更を反映", act: () => ap.click(), here: true }
-              : !$("btnPictures").disabled ? { ...n, label: "用意した絵でスライドを作る", act: press("btnPictures"), here: true }
-              : { ...n, label: "スライドを作る", act: press("btnSlides"), here: true };
+    return ap ? { ...n, label: "台本の変更を反映", act: () => ap.click(), here: true, target: ap }
+              : !$("btnPictures").disabled ? { ...n, label: "用意した絵でスライドを作る", act: press("btnPictures"), here: true, target: $("btnPictures") }
+              : { ...n, label: "スライドを作る", act: press("btnSlides"), here: true, target: $("btnSlides") };
   }
-  if (TAB === "5" && $("btnTelop") && !$("btnTelop").hidden) return { ...n, label: $("btnTelop").textContent || "テロップを作る", act: press("btnTelop"), here: true };
+  if (TAB === "5" && $("btnTelop") && !$("btnTelop").hidden) return { ...n, label: $("btnTelop").textContent || "テロップを作る", act: press("btnTelop"), here: true, target: $("btnTelop") };
   // html2video・SkitScope は下のツールで書き出すので、ボタンは出さない
   return { text: n.text + "（このタブの下の画面で行います）" };
 }
@@ -1387,7 +1387,10 @@ function renderSide() {
   const busyJob = JOB && (!JOB.project || JOB.project === PROJ.dir);
   const n = busyJob ? { text: `「${JOB.title}」の作業中です。終わったら、次にやることをここに出します。`, tab: JOB_TAB[JOB.kind] || "" } : hereAction(raw);
   const go = () => (n.act ? n.act() : showTab(n.tab));
-  $("nextCard").innerHTML = `${stepIcon(n.tab || (n.act ? "5" : ""), "sicon big")}<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo">${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
+  // 視線を1か所に：次にやることがこのタブのボタンなら、そのボタンを光らせ、右の欄のボタンは控えめにする（12/18）
+  document.querySelectorAll(".next-here").forEach((b) => b.classList.remove("next-here"));
+  if (n.target && !busyJob) n.target.classList.add("next-here");
+  $("nextCard").innerHTML = `${stepIcon(n.tab || (n.act ? "5" : ""), "sicon big")}<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo"${n.target ? ' class="ghost"' : ""}>${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
   if ($("nextGo")) $("nextGo").onclick = go;
   const bg = bgJobsNote();               // 別の動画で動いている作業（終わったら知らせる）
   if (bg) $("nextCard").insertAdjacentHTML("beforeend", `<p class="note bg-jobs">⏳ ${esc(bg)}</p>`);
@@ -1579,7 +1582,7 @@ function renderToolNotes() {
   $("h2vPickS").hidden = $("selSlideHtml").options.length < 2;
   $("h2vPickT").hidden = $("selTimeline").options.length < 3 && !!CARRY.timeline;    // 「（使わない）」＋1つ で、選んであるときは出さない
   // 合っているときは何も出さない（困ったときだけ知らせる）
-  $("h2vCheck").innerHTML = !sd ? "" : !CARRY.timeline ? `<span class="note">音声がまだありません（スライドの秒数は html2video で決めます）</span>`
+  $("h2vCheck").innerHTML = !sd ? "" : !CARRY.timeline ? `<span class="note">音声がまだありません（スライドの秒数は、音声に合わせて決めます）</span>`
     : !c ? `<span class="note">音声とスライドが合っているか、確かめられませんでした</span>`
     : c.issues.length ? `<span class="issue">✕ 音声がスライドと合いません：${c.issues.map(esc).join("／")}（別の台本から作った音声です。スライドと音声は同じ完成台本から作ってください）</span>`
     : "";
@@ -1592,7 +1595,7 @@ function renderToolNotes() {
   // （まだ一度も開いていないときは、タブを開いたときに新しいものを読み込むので出さない）
   if (stale && LOADED.h2v && LOADED.h2v !== h2vKey()) {
     const what = stale.why === "slides" ? "スライド" : "音声";
-    $("h2vCheck").innerHTML += `<div class="issue">⚠ 新しい${what}を、まだ html2video に読み込んでいません。
+    $("h2vCheck").innerHTML += `<div class="issue">⚠ 新しい${what}を、まだ下の画面に読み込んでいません。
       <button class="small" data-toolreload="h2v">新しい${what}を読み込む</button></div>`;
   }
   // ✓ は書き出した動画があるときだけ（合っていても、まだ書き出していなければ印なし。「次にやること」と合わせる）
@@ -1613,7 +1616,7 @@ function renderToolNotes() {
     if (!here) return oldSkits.length > 1 || !dls.some((x) => x.timing === CARRY.dialogue && staleSkitVideo(x))
       ? `<div class="issue">⚠ スライド${d.slide}の対話も、音声が新しくなっています。上の「対話の場面」で選んで書き出し直してください。</div>` : "";
     return LOADED.skit && LOADED.skit !== skitKey(d)
-      ? `<div class="issue">⚠ 新しい音声を、まだ SkitScope に読み込んでいません。 <button class="small" data-toolreload="skit">新しい音声を読み込む</button></div>` : "";
+      ? `<div class="issue">⚠ 新しい音声を、まだ下の画面に読み込んでいません。 <button class="small" data-toolreload="skit">新しい音声を読み込む</button></div>` : "";
   }).join("");
   if (oldSkits.some((d) => d.timing !== CARRY.dialogue)) $("skitPick").hidden = false;
   mark("m4", oldSkits.length ? "warn" : "", oldSkits.length ? "要書き出し" : dls.length ? `対話 ${dls.length}` : "");
@@ -1728,7 +1731,7 @@ function renderFinish() {
   const fds = (PROJ.deliverSets || []).find((s) => s.name === fsName);
   const waiting = !stale && fds && fds.clean && (!fds.burned || fds.warn.some((w) => w.includes("書き出し直していません")));
   mark("m5", stale ? "warn" : waiting ? "" : PROJ.finished.length ? "ok" : "",
-       stale ? "要作り直し" : waiting ? "書き出し待ち" : PROJ.finished.length ? "✓" : "");
+       stale ? "書き出し直し" : waiting ? "書き出し待ち" : PROJ.finished.length ? "✓" : "");
   renderReady();
   $("finBgm").checked = !!fin.bgmOn;
   if (!$("finBgmGain").value || Number($("finBgmGain").value) < 0) $("finBgmGain").value = ST.bgmBelow;   // 前の「−20dB」の欄の値は使わない
@@ -1759,7 +1762,7 @@ function renderFinTrans() {
   const baked = v && v.baked === "baked";
   $("finTrans").disabled = !!baked;
   $("finTransNote").innerHTML = baked
-    ? `<b class="warn">この動画には html2video の切り替えが入っています（前に書き出したもの）。仕上げでは足しません。</b>
+    ? `<b class="warn">このスライドの動画には、前に書き出したときの切り替えが入っています。仕上げでは足しません。</b>
        「スライドを動画に」で書き出し直すと、ここで選んだ切り替えになります`
     : "スライドとスライドのつなぎ目の動き（1秒）。動画の長さと声の合い方は変わりません";
 }
@@ -1814,20 +1817,20 @@ function renderFinNow() {
     // 書き出しは最後の1回だけ（12/18）：字幕の調整画面は素材を並べた見本ですぐ開き、書き出すときに組み立てる
     step = 1;
     text = ds && ds.burned
-      ? "書き出したあとに変わったところがあります。字幕の調整を開いて確かめ、右下の「テロップ入りで書き出す」を押すと、できあがりです（書き出しは数分）。"
-      : "素材がそろいました。字幕の調整を開いて字幕を確かめ、右下の「テロップ入りで書き出す」を押すと、できあがりです（書き出しは数分）。";
-    btn = "字幕の調整を開く"; act = () => $("btnTelopEdit").click();
+      ? "書き出したあとに変わったところがあります。「字幕を調整する」で確かめ、右下の「テロップ入りで書き出す」を押すと、できあがりです（書き出しは数分）。"
+      : "素材がそろいました。「字幕を調整する」で字幕を確かめ、右下の「テロップ入りで書き出す」を押すと、できあがりです（書き出しは数分）。";
+    btn = "字幕を調整する"; act = () => $("btnTelopEdit").click();
   } else {
     step = 2;
-    text = `できあがっています（${ds.burned.name}）。直したいときは、字幕の調整を開いて直し、もう一度「テロップ入りで書き出す」を押します。`;
+    text = `できあがっています（${ds.burned.name}）。直したいときは、「字幕を調整する」で直し、もう一度「テロップ入りで書き出す」を押します。`;
     btn = "▶ できた動画を見る"; act = () => playVideo(ds.burned.path, name);
-    sub = `<button class="ghost" id="finNowEdit">字幕の調整を開く</button>`;
+    sub = `<button class="ghost" id="finNowEdit">字幕を調整する</button>`;
   }
   const steps = ["素材をそろえる", "字幕を確かめて書き出す"].map((s, i) =>
     `<span class="fn-step ${i < step ? "done" : i === step ? "cur" : ""}">${stepIcon(["mat", "5"][i], "sicon sm")}${i < step ? "✓" : i + 1}　${s}</span>`).join(`<i>→</i>`);
   box.innerHTML = `<div class="fn-steps">${steps}</div>
     <div class="fn-now"><b>${step === 2 ? "✓ できあがり" : "いまやること"}</b><p>${esc(text)}</p>
-      <div class="row act-row" style="margin:0">${btn ? `<button id="finNowGo">${esc(btn)}</button>` : ""}${sub}</div></div>`;
+      <div class="row act-row" style="margin:0">${btn ? `<button id="finNowGo">${esc(btn)}</button>` : ""}${sub}${step ? `<a class="te-help" href="/static/manual/subtitle.html" target="_blank" rel="noopener">？ 字幕の調整の使い方</a>` : ""}</div></div>`;
   if ($("finNowGo")) $("finNowGo").onclick = act;
   if ($("finNowEdit")) $("finNowEdit").onclick = () => $("btnTelopEdit").click();
 }
@@ -1946,7 +1949,7 @@ syncPrproj();
 // 仕上げの書き出しの中身（画面の今の設定から）。だめなときは文字列（理由）を返す。字幕調整の画面からも使う
 function finishBody() {
   const t = ttsOf(CARRY.timeline);
-  if (!t) return "音声（timeline）がありません。";
+  if (!t) return "音声がありません。";
   const dialogues = {};
   document.querySelectorAll("#finDialogues select").forEach((sel) => { dialogues[sel.dataset.dlg] = sel.value; });
   const o = { kind: "finish", dir: PROJ.dir, timeline: t.timeline, slidesVideo: $("finSlides").value, dialogues,
@@ -2379,6 +2382,9 @@ function renderTtsSettings() {
   $("ttsReadQuiet").checked = !!t.readQuietSlides;
   $("ttsDropQuotes").checked = t.readQuotes === false;
   document.querySelectorAll('input[name="ttsEngine"]').forEach((r) => { r.checked = r.value === (t.engine || "minimax"); });
+  // VOICEVOX を使っているときは、使わない MiniMax の選択は出さない（12/18：VOICEVOX だけで作る）
+  const onlyVv = (t.engine || "minimax") === "voicevox";
+  $("ttsEngineLabel").hidden = onlyVv; $("ttsEngineRow").hidden = onlyVv;
   $("vvSpeed").value = t.vvSpeed; $("vvPitch").value = t.vvPitch; $("vvIntonation").value = t.vvIntonation; $("vvVolume").value = t.vvVolume;
   showEngine();
   renderTtsSpeakers();
@@ -4499,6 +4505,11 @@ function loadH2V(force) {
     const hide = doc.createElement("style");
     hide.textContent = "body > header, #fileInput, #fileInput + .hint { display: none !important; }";
     doc.head.appendChild(hide);
+    // 書き出しのボタンの名前は、ほかの工程とそろえて「動画を書き出す」にする（道具を単体で使うときは変えない）
+    const sb = doc.getElementById("startBtn");
+    if (sb) sb.textContent = "動画を書き出す";
+    for (const x of doc.querySelectorAll("main h2")) if (/^③ 変換$/.test(x.textContent.trim())) x.textContent = "③ 動画を書き出す";
+    for (const x of doc.querySelectorAll("main p, main .hint")) if (x.textContent.includes("「変換開始」")) x.textContent = x.textContent.replace("「変換開始」", "「動画を書き出す」");
     const h2 = doc.querySelector("main .panel h2");
     if (h2 && /HTMLファイルを選ぶ/.test(h2.textContent)) h2.textContent = $("h2vPickS").hidden ? "① プレビューで編集" : "① プレビューで編集（スライドは上の欄で選びます）";
     const f = await fetchFile(sd.html, "text/html");
@@ -4554,6 +4565,8 @@ function loadSkit(force) {
     const hide = doc.createElement("style");
     hide.textContent = "body > header { display: none !important; }";
     doc.head.appendChild(hide);
+    const eb = doc.getElementById("exportBtn");          // ほかの工程とそろえる（道具を単体で使うときは変えない）
+    if (eb) eb.textContent = "動画を書き出す";
     const [audio, timing] = await Promise.all([fetchFile(d.audio, "audio/mpeg"), fetchFile(d.timing, "application/json")]);
     if (!live()) return;                // 待つ間に、別の場面の読み込みが始まった
     // 名札は台本に合わせる：「本人（店長）：」のように場面の役が書いてあれば役（店長）、無ければ台本の話者名（本人）。
@@ -4585,8 +4598,8 @@ async function reloadTool(slot) {
   const h2v = slot === "h2v", busy = frameExporting(h2v ? "frH2V" : "frSkit");
   if (!await ask({ title: h2v ? "スライドと音声を読み込み直します" : "対話の場面を読み込み直します", ok: "読み込み直す",
                    note: (busy ? "いま書き出し中です。読み込み直すと、書き出しは止まります。\n" : "")
-                       + (h2v ? "html2video を開き直します。html2video で直した内容は、開き直したあとに出る「続きから直す」で戻せます。"
-                              : "SkitScope を開き直します。SkitScope で編集中の内容は消えます。") })) return;
+                       + (h2v ? "下の画面を開き直します。この画面で直した内容は、開き直したあとに出る「続きから直す」で戻せます。"
+                              : "下の画面を開き直します。この画面で編集中の内容は消えます。") })) return;
   if (h2v) loadH2V(true); else loadSkit(true);
 }
 $("btnH2V").onclick = () => { $("btnH2V").closest(".menu").classList.remove("open"); reloadTool("h2v"); };

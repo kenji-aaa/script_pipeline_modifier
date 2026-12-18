@@ -1005,3 +1005,8 @@ html.ui-pop .rail button.rail-logo{background:linear-gradient(135deg,#ffd43b,#e8
 #finReadyBox > summary{cursor:pointer;margin:0}
 #finReadyBox[open] > summary{margin-bottom:6px}
 .ready-sum{font-weight:normal;font-size:13px;margin-left:6px}
+
+/* 次にやるボタン（このタブの中）を光らせて、目が最初にそこへ行くようにする（12/18） */
+button.next-here{outline:4px solid #f0a500!important;outline-offset:3px;animation:nexthere 1.6s ease-in-out 3}
+@keyframes nexthere{50%{outline-offset:7px}}
+@media (prefers-reduced-motion:reduce){button.next-here{animation:none}}
