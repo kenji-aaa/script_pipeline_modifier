@@ -551,12 +551,32 @@ def telop_style():
         return dict(TELOP_STYLE_DEFAULT)
 
 
-def save_telop_style(style):
+# 字幕の帯がある画面の形（A・B）で「全部の動画で共通」にした見た目。帯の無い画面の見た目（telop_style）とは別に持つ
+# （帯の上は濃い字、帯の無い画面は白い字に縁、と向きが違うため。12/18：前は帯の画面で保存しても、書き出しで帯のはじめの見た目に戻っていた）
+def telop_band_style():
+    try:
+        sys.path.insert(0, str(BASE))
+        import llm
+        s = llm.load_settings().get("telop_style_band")
+        return clean_style(s) if s else None
+    except Exception:
+        return None
+
+
+def save_telop_style(style, band=False):
     sys.path.insert(0, str(BASE))
     import llm
     st = clean_style(style)
-    llm.update_settings(lambda data: data.__setitem__("telop_style", st))
+    llm.update_settings(lambda data: data.__setitem__("telop_style_band" if band else "telop_style", st))
     return st
+
+
+def global_style(finish_dir=None):
+    """「全部の動画で共通」の見た目（この動画の画面の形に合わせて：帯があれば帯の共通の見た目）。"""
+    sc = screen_of(finish_dir) if finish_dir else None
+    if sc:
+        return telop_band_style() or band_style(sc)
+    return telop_style()
 
 
 # この動画だけの見た目（字幕調整の画面で「この動画だけ」を選んだとき）。完成フォルダに置き、あれば全体の設定より優先する
@@ -576,7 +596,7 @@ def save_video_style(finish_dir, style):
     f = Path(finish_dir) / VIDEO_STYLE_FILE
     if style is None:
         f.unlink(missing_ok=True)
-        return telop_style()
+        return global_style(finish_dir)
     f.parent.mkdir(parents=True, exist_ok=True)
     s = clean_style(style)
     write_text_atomic(f, json.dumps(s, ensure_ascii=False, indent=2))
@@ -589,8 +609,7 @@ def effective_style(finish_dir=None):
     vs = video_style(finish_dir) if finish_dir else None
     if vs:
         return vs
-    sc = screen_of(finish_dir) if finish_dir else None
-    return band_style(sc) if sc else telop_style()
+    return global_style(finish_dir)
 
 
 # ---- 画面の形（12/9） -------------------------------------------------------------

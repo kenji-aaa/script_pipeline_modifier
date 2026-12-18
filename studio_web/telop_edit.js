@@ -1118,7 +1118,7 @@
   };
   // 見た目の保存先：全部の動画で共通（設定）か、この動画だけ（この動画の「完成」フォルダ）。
   // 「選んだテロップだけ」は、一覧で選んだ1行だけを変える（テロップの直しと一緒に「保存」で残す）
-  const styleBody = () => (TE.scope === "video" ? { style: TE.style, scope: "video", dir: PROJ.dir } : { style: TE.style });
+  const styleBody = () => (TE.scope === "video" ? { style: TE.style, scope: "video", dir: PROJ.dir } : { style: TE.style, dir: PROJ.dir });
   function syncScope() {
     const cur = TE.target === "block" ? "block" : TE.scope;
     el.querySelectorAll('input[name="teScope"]').forEach((r) => { r.checked = r.value === cur; });

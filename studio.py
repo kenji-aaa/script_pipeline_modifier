@@ -2023,7 +2023,7 @@ def telop_info(d):
                       "entries": [[round(a, 3), round(b, 3), t, ov]
                                   for a, b, t, ov in FN.with_block_styles(srt, FN.read_srt(srt))]})
     vs = FN.video_style(fd)
-    return {"items": items, "style": FN.effective_style(fd), "globalStyle": FN.telop_style(), "videoStyle": bool(vs),
+    return {"items": items, "style": FN.effective_style(fd), "globalStyle": FN.global_style(fd), "videoStyle": bool(vs),
             "screen": FN.screen_of(fd),         # 画面の形（字幕の帯の位置。無ければ None）
             # 「最初の見た目に戻す」の見た目：字幕の帯があるときは、帯の上で読みやすい見た目
             "defaultStyle": FN.band_style(FN.screen_of(fd)) if FN.screen_of(fd) else FN.TELOP_STYLE_DEFAULT,
@@ -3072,8 +3072,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(403, {"error": "forbidden"})
                     fd = Path(body["dir"]) / FINISH_DIR
                     style = FN.save_video_style(fd, None if scope == "dropVideo" else (body.get("style") or {}))
-                    return self._send(200, {"style": style, "videoStyle": scope == "video", "globalStyle": FN.telop_style()})
-                return self._send(200, {"style": FN.save_telop_style(body.get("style") or {}), "videoStyle": False})
+                    return self._send(200, {"style": style, "videoStyle": scope == "video", "globalStyle": FN.global_style(fd)})
+                # 全部の動画で共通：字幕の帯がある動画から保存したら、帯の画面の共通の見た目にする
+                band = False
+                if body.get("dir") and self._ok_path(q, body["dir"]):
+                    band = bool(FN.screen_of(Path(body["dir"]) / FINISH_DIR))
+                return self._send(200, {"style": FN.save_telop_style(body.get("style") or {}, band=band), "videoStyle": False})
             if path == "/api/telopNames":              # 字幕調整：帯の字幕に話す人の名前を出すか（この動画だけ）
                 if not self._ok_path(q, body.get("dir", "")):
                     return self._send(403, {"error": "forbidden"})
