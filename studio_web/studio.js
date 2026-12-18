@@ -1329,7 +1329,7 @@ function nextAction() {
   }
   if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK))) return { text: t.telop ? "音声が変わったので、テロップを作り直してください。" : "テロップを作ります。", label: "仕上げへ", tab: "5" };
   const openTelop = () => { showTab("5"); $("btnTelopEdit").click(); };
-  if (!p.finished.length) return { text: "音声と動画がそろいました。「字幕を調整する」を押すと、動画を組み立ててから字幕の調整画面が開きます。",
+  if (!p.finished.length) return { text: "素材がそろいました。「字幕を調整する」を押すと、動画を組み立ててから字幕の調整画面が開きます。",
                                    label: "字幕を調整する", act: openTelop };
   const st = (p.status || {}).stage;
   // モディファイア版（Premiere の無い部門向け）：Premiere での編集ではなく、字幕の調整・テロップ入りの書き出しへ案内する
@@ -1792,11 +1792,11 @@ function renderFinNow() {
     else if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK))) {
       text = t.telop ? "音声が変わったので、テロップを作り直します。" : "テロップを作ります（台本の文字を、声に合わせて出します。費用はかかりません）。";
       btn = $("btnTelop").textContent || "テロップを作る"; act = () => $("btnTelop").click();
-    } else { text = `下の「1本にまとめる音声と動画」で ⚠・未の所をそろえてください（${notReady.join("・")}）。`; }
+    } else { text = `下の「使用する素材一覧」で ⚠・未の所をそろえてください（${notReady.join("・")}）。`; }
   } else if (!ds || !ds.clean || ds.warn.some((w) => w.includes("素材が変わっています"))) {
     step = 1;
     text = ds && ds.clean ? "スライドや動画を作り直したので、動画を組み立て直します（数分）。終わると字幕の調整画面が開きます。"
-      : "音声と動画がそろいました。動画を組み立てます（数分）。終わると字幕の調整画面が開きます。";
+      : "素材がそろいました。動画を組み立てます（数分）。終わると字幕の調整画面が開きます。";
     btn = "動画を組み立てて、字幕の調整を開く"; act = () => $("btnTelopEdit").click();
   } else if (!ds.burned || ds.warn.some((w) => w.includes("書き出し直していません"))) {
     step = 2;
@@ -1808,7 +1808,7 @@ function renderFinNow() {
     btn = "▶ できた動画を見る"; act = () => playVideo(ds.burned.path, name);
     sub = `<button class="ghost" id="finNowEdit">字幕の調整を開く</button>`;
   }
-  const steps = ["音声と動画をそろえる", "動画を組み立てる", "字幕を確かめて書き出す"].map((s, i) =>
+  const steps = ["素材をそろえる", "動画を組み立てる", "字幕を確かめて書き出す"].map((s, i) =>
     `<span class="fn-step ${i < step ? "done" : i === step ? "cur" : ""}">${stepIcon(["mat", "3", "5"][i], "sicon sm")}${i < step ? "✓" : i + 1}　${s}</span>`).join(`<i>→</i>`);
   box.innerHTML = `<div class="fn-steps">${steps}</div>
     <div class="fn-now"><b>${step === 3 ? "✓ できあがり" : "いまやること"}</b><p>${esc(text)}</p>
@@ -1958,7 +1958,7 @@ function finishBody() {
   const v = PROJ.materials.find((m) => m.path === o.slidesVideo);
   if (v && v.duration && Math.abs(v.duration - t.totalSec) >= 2)
     return `スライドの動画の長さ（${Math.round(v.duration)}秒）が音声（${Math.round(t.totalSec)}秒）と合いません。`
-      + "「1本にまとめる音声と動画」で音声と同じ長さの動画を選ぶか、「4 スライドを動画に」で今の音声を読み込んで書き出し直してください。";
+      + "「使用する素材一覧」で音声と同じ長さの動画を選ぶか、「4 スライドを動画に」で今の音声を読み込んで書き出し直してください。";
   return o;
 }
 $("btnFinish").onclick = async () => {
