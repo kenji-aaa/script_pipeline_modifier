@@ -473,14 +473,43 @@ def apply_pauses(text, rules=None):
 GAP_MAX = 10.0
 
 
+def _slide_marks(project_dir, name):
+    """{スライド番号(str): その音声の文の印}（TTS のプロジェクトの記録から）。スライドの間を番号でなく文で覚えるため"""
+    import hashlib
+    out = {}
+    for it in (load_project(project_dir, name) or {}).get("items") or []:
+        m = re.fullmatch(r"スライド(\d+)", str(it.get("title") or ""))
+        if m and it.get("text"):
+            out[m.group(1)] = hashlib.sha1(strip_tags(it["text"]).encode("utf-8")).hexdigest()[:12]
+    return out
+
+
 def load_gaps(project_dir, name):
-    """{スライド番号(str): {"lead": 頭の無音, "tail": 終わりの無音, "sec": 読まないスライドの長さ}}（変えたものだけ）"""
+    """{スライド番号(str): {"lead": 頭の無音, "tail": 終わりの無音, "sec": 読まないスライドの長さ}}（変えたものだけ）。
+    保存したときの文の印（mark）と今の番号の文が違えば、同じ文のスライドへ付け替える（対話を外して番号が詰まったとき）。
+    同じ文がどこにも無ければ、その間は使わない（別のスライドに付けない）"""
     d, _, _ = project_paths(project_dir, name)
     try:
         g = json.loads((d / GAP_FILE).read_text(encoding="utf-8"))
-        return g if isinstance(g, dict) else {}
+        g = g if isinstance(g, dict) else {}
     except (OSError, ValueError):
         return {}
+    marks = None
+    out = {}
+    for n, v in g.items():
+        if not isinstance(v, dict):
+            continue
+        rec = {k: v[k] for k in ("lead", "tail", "sec") if k in v}
+        mark = v.get("mark")
+        if mark:
+            marks = _slide_marks(project_dir, name) if marks is None else marks
+            if marks.get(str(n)) != mark:
+                moved = [k for k, x in marks.items() if x == mark]
+                if len(moved) != 1:
+                    continue                          # 文が無くなった・同じ文が2つある：どこに付けるか分からない
+                n = moved[0]
+        out[str(n)] = rec
+    return out
 
 
 def save_gaps(project_dir, name, gaps):
@@ -499,6 +528,10 @@ def save_gaps(project_dir, name, gaps):
                 rec[k] = round(min(GAP_MAX, max(0.0, x)), 2)
         if rec:
             out[str(int(n))] = rec
+    marks = _slide_marks(project_dir, name)
+    for n, rec in out.items():
+        if marks.get(n):
+            rec["mark"] = marks[n]                    # 文の印：番号がずれても同じスライドに付け直せるように
     d, _, _ = project_paths(project_dir, name)
     f = d / GAP_FILE
     if not out:
@@ -506,7 +539,7 @@ def save_gaps(project_dir, name, gaps):
         return {}
     d.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    return out
+    return {n: {k: v for k, v in rec.items() if k != "mark"} for n, rec in out.items()}
 
 
 def slide_gap(gaps, n, st):

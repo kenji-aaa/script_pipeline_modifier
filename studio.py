@@ -903,6 +903,8 @@ def kit_materials(d):
             files[f"{kit_category(src)}/{src.name}"] = src
     if (d / FINISH_DIR).is_dir():
         for srt in (d / FINISH_DIR).glob("*.srt"):
+            if "_手直し_" in srt.stem:       # 手で直したテロップの控え（finish.backup_edited_telop）は一式に入れない
+                continue
             files[f"{KIT_FOLDERS['telop']}/{srt.name}"] = srt
     return {r: f for r, f in files.items() if f.is_file()}, (xmls[-1] if xmls else None)
 
@@ -1002,6 +1004,8 @@ def premiere_kit(d):
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
         z.writestr(f"{top}/{xml.name}", text.encode("utf-8"))
         for srt in (d / FINISH_DIR).glob("*.srt"):
+            if "_手直し_" in srt.stem:
+                continue
             z.write(srt, f"{top}/{KIT_FOLDERS['telop']}/{srt.name}")
         for rel, src in files.items():
             if src.is_file():
@@ -2203,6 +2207,11 @@ def tts_info(q):
             "readCheck": read_check_view(d, name, items)}
 
 
+def _say_mark(it):
+    """読みのチェックの結果がどの文のものかの印（番号がずれても、別のスライドの結果を出さないため）"""
+    return hashlib.sha1(TT.strip_tags(it.get("say") or it.get("text") or "").encode("utf-8")).hexdigest()[:12]
+
+
 def read_check_view(d, name, items):
     """スライドごとの読みのチェックの結果（音声を作り直したあとの結果は「古い」）。"""
     data = RC.load(TT.project_paths(d, name)[0])
@@ -2213,6 +2222,8 @@ def read_check_view(d, name, items):
             continue
         a = it.get("audio")
         stale = not a or not Path(a).exists() or abs(Path(a).stat().st_mtime - r.get("audioMtime", 0)) > FN.MTIME_SLACK
+        if r.get("mark") and r["mark"] != _say_mark(it):    # 番号がずれて、別の文のスライドの結果になった（対話を外したなど）
+            stale = True
         out[str(it["n"])] = {"issues": r.get("issues") or [], "at": r.get("at"), "stale": stale,
                              "error": r.get("error")}
     return out
@@ -2275,14 +2286,14 @@ def run_read_check(job, body):
             issues = RC.check_audio(it["audio"], script_text, say_text, log=job.log, kind=it["kind"])
         except (RC.CheckError, llm.LLMError) as e:
             failed += 1
-            data[str(it["n"])] = {"issues": [], "error": str(e),
+            data[str(it["n"])] = {"issues": [], "error": str(e), "mark": _say_mark(it),
                                   "audioMtime": Path(it["audio"]).stat().st_mtime,
                                   "at": time.strftime("%Y-%m-%d %H:%M")}
             RC.save(proj, data)
             job.log(f"    ⚠ スライド{it['n']}：{e}")
             continue
         checked += 1
-        data[str(it["n"])] = {"issues": issues, "audioMtime": Path(it["audio"]).stat().st_mtime,
+        data[str(it["n"])] = {"issues": issues, "mark": _say_mark(it), "audioMtime": Path(it["audio"]).stat().st_mtime,
                               "at": time.strftime("%Y-%m-%d %H:%M")}
         RC.save(proj, data)
         found += len(issues)

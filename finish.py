@@ -952,6 +952,29 @@ def kept_edit(srt, source, duration, lead=0.0):
     return False
 
 
+EDIT_BACKUPS = 5          # 手で直したテロップの控えを、いくつまで残すか（古いものから消す）
+
+
+def backup_edited_telop(srt):
+    """手で直したテロップを作り直す前に、控え（<名前>_テロップ_手直し_日時.srt）を同じフォルダに残す。
+    手の直し（文字の打ち直し・時間の調整）は、元のテロップが新しくなると使えなくなり、前は控えを取らずに上書きして消えていた。
+    控えのパスを返す（控えるものが無ければ None）"""
+    srt = Path(srt)
+    if not srt.exists() or not (load_edits(srt).get(srt.name) or {}).get("savedAt"):
+        return None
+    stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(srt.stat().st_mtime))
+    bak = srt.with_name(f"{srt.stem}_手直し_{stamp}{srt.suffix}")
+    try:
+        if not bak.exists():
+            shutil.copy2(srt, bak)
+        olds = sorted(srt.parent.glob(f"{srt.stem}_手直し_*{srt.suffix}"))
+        for f in olds[:-EDIT_BACKUPS]:
+            f.unlink()
+    except OSError:
+        return None
+    return bak
+
+
 def shift_kept(srt, shift, duration):
     """手で直した SRT を shift 秒ずらして書き直し、記録の長さも今の動画に合わせる（手で直した印は残す）。"""
     srt = Path(srt)
@@ -2313,8 +2336,10 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
                 + (f"・冒頭のタイトルのぶん {keep:+g}秒ずらしました" if keep else "") + "）")
         else:
             if keep is False:
+                bak = backup_edited_telop(srt)
                 log("    ⚠ 前に字幕調整の画面で直したテロップは、テロップか動画が変わったため使えません。"
-                    "作り直したので、もう一度調整してください")
+                    "作り直したので、もう一度調整してください"
+                    + (f"（前に直したものは「{bak.name}」に残しました。直した文を見ながら調整できます）" if bak else ""))
             write_srt(entries, srt)
             if any(who) and not plan.get("screen"):
                 # 帯の無い形：話す人ごとの色は、テロップ1行ごとの見た目として残す（字幕調整の画面で1行ずつ変えられる）
