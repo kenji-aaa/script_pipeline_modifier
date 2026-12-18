@@ -1809,27 +1809,24 @@ function renderFinNow() {
       text = t.telop ? "音声が変わったので、テロップを作り直します。" : "テロップを作ります（台本の文字を、声に合わせて出します。費用はかかりません）。";
       btn = $("btnTelop").textContent || "テロップを作る"; act = () => $("btnTelop").click();
     } else { text = `下の「使用する素材一覧」で ⚠・未の所をそろえてください（${notReady.join("・")}）。`; }
-  } else if (!ds || !ds.clean || ds.warn.some((w) => w.includes("素材が変わっています")) || transChanged(ds.transition)) {
+  } else if (!ds || !ds.burned || !ds.clean || ds.warn.some((w) => w.includes("素材が変わっています") || w.includes("書き出し直していません"))
+             || transChanged(ds.transition)) {
+    // 書き出しは最後の1回だけ（12/18）：字幕の調整画面は素材を並べた見本ですぐ開き、書き出すときに組み立てる
     step = 1;
-    text = ds && ds.clean && transChanged(ds.transition) && !ds.warn.some((w) => w.includes("素材が変わっています"))
-      ? "スライドの切り替えを変えたので、動画を組み立て直します（数分）。終わると字幕の調整画面が開きます。"
-      : ds && ds.clean ? "スライドや動画を作り直したので、動画を組み立て直します（数分）。終わると字幕の調整画面が開きます。"
-      : "素材がそろいました。動画を組み立てます（数分）。終わると字幕の調整画面が開きます。";
-    btn = "動画を組み立てて、字幕の調整を開く"; act = () => $("btnTelopEdit").click();
-  } else if (!ds.burned || ds.warn.some((w) => w.includes("書き出し直していません"))) {
-    step = 2;
-    text = "字幕の調整画面で字幕を確かめ、右下の「テロップ入りで書き出す」を押すと、できあがりです。";
+    text = ds && ds.burned
+      ? "書き出したあとに変わったところがあります。字幕の調整を開いて確かめ、右下の「テロップ入りで書き出す」を押すと、できあがりです（書き出しは数分）。"
+      : "素材がそろいました。字幕の調整を開いて字幕を確かめ、右下の「テロップ入りで書き出す」を押すと、できあがりです（書き出しは数分）。";
     btn = "字幕の調整を開く"; act = () => $("btnTelopEdit").click();
   } else {
-    step = 3;
+    step = 2;
     text = `できあがっています（${ds.burned.name}）。直したいときは、字幕の調整を開いて直し、もう一度「テロップ入りで書き出す」を押します。`;
     btn = "▶ できた動画を見る"; act = () => playVideo(ds.burned.path, name);
     sub = `<button class="ghost" id="finNowEdit">字幕の調整を開く</button>`;
   }
-  const steps = ["素材をそろえる", "動画を組み立てる", "字幕を確かめて書き出す"].map((s, i) =>
-    `<span class="fn-step ${i < step ? "done" : i === step ? "cur" : ""}">${stepIcon(["mat", "3", "5"][i], "sicon sm")}${i < step ? "✓" : i + 1}　${s}</span>`).join(`<i>→</i>`);
+  const steps = ["素材をそろえる", "字幕を確かめて書き出す"].map((s, i) =>
+    `<span class="fn-step ${i < step ? "done" : i === step ? "cur" : ""}">${stepIcon(["mat", "5"][i], "sicon sm")}${i < step ? "✓" : i + 1}　${s}</span>`).join(`<i>→</i>`);
   box.innerHTML = `<div class="fn-steps">${steps}</div>
-    <div class="fn-now"><b>${step === 3 ? "✓ できあがり" : "いまやること"}</b><p>${esc(text)}</p>
+    <div class="fn-now"><b>${step === 2 ? "✓ できあがり" : "いまやること"}</b><p>${esc(text)}</p>
       <div class="row act-row" style="margin:0">${btn ? `<button id="finNowGo">${esc(btn)}</button>` : ""}${sub}</div></div>`;
   if ($("finNowGo")) $("finNowGo").onclick = act;
   if ($("finNowEdit")) $("finNowEdit").onclick = () => $("btnTelopEdit").click();
@@ -3839,11 +3836,11 @@ async function runJob(body, title) {
 const JOB_NOUN = { script: "台本を作っています", all: "台本とスライドを作っています", slides: "スライドを作っています",
   rebuild: "スライドを作り直しています", slidesPartial: "スライドを作り直しています", regenImage: "画像を作り直しています",
   addVideos: "動画を足しています", tts: "音声を作っています", ttsExport: "音声を動画用に書き出しています",
-  readCheck: "読みをチェックしています", slidesPictures: "用意した絵でスライドを作っています", telop: "テロップを作っています", finish: "動画を組み立てています",
+  readCheck: "読みをチェックしています", slidesPictures: "用意した絵でスライドを作っています", telop: "テロップを作っています", telopPreview: "字幕調整の見本を作っています", finish: "動画を組み立てています",
   telopBurn: "テロップ入りの動画を書き出しています", mergeScript: "台本をまとめています", reviseScript: "台本を直しています",
   tasteTest: "画像を試しに作っています" };
 const JOB_TAB = { script: "1", all: "1", mergeScript: "1", reviseScript: "1", tts: "v", ttsExport: "v", readCheck: "v",
-  slides: "2", slidesPictures: "2", rebuild: "2", slidesPartial: "2", regenImage: "2", addVideos: "2", telop: "5", finish: "5", telopBurn: "5" };
+  slides: "2", slidesPictures: "2", rebuild: "2", slidesPartial: "2", regenImage: "2", addVideos: "2", telop: "5", finish: "5", telopBurn: "5", telopPreview: "5" };
 let JB_TIMER = null, JB_HIDE = null;
 function jobBanner(job, state, extra) {
   const b = $("jobBanner");

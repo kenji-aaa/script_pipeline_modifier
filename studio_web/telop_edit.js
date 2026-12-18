@@ -29,6 +29,7 @@
          <div class="te-stagecol">
           <div class="te-stage" id="teStage">
             <video id="teVideo" preload="auto" playsinline></video>
+            <div class="te-pvband" id="tePvBand" hidden></div>
             <div class="te-bar" id="teBar" hidden></div>
             <div class="te-cap" id="teCap"></div>
             <div class="te-sample" id="teSample" hidden>見本：この時間にはテロップは出ません（見た目を確かめるための表示です）</div>
@@ -174,7 +175,118 @@
     </div>`;
   document.body.appendChild(el);
   const q = (id) => document.getElementById(id);
-  const video = q("teVideo");
+  // ---- 見本（12/18）：書き出していないときは、組み立てた動画の代わりに、素材の動画をブラウザーで順に流して見せる ----
+  // 時計は声だけの音（clock・音は消す。声と BGM は聞き比べの仕組みで鳴らす）。映像（vEl）は、いまの時刻の素材の動画の
+  // その位置を出す。画面の形（帯）は上に重ねて見せる。切り替え・暗転は付けない（書き出したときに付く）。
+  // 画面のほかの所は、これまでどおり video（下の入れ物）を動画のように使う。
+  const vEl = q("teVideo");
+  const clock = new Audio();
+  clock.preload = "auto";
+  clock.muted = true;
+  const PV = { on: false, segs: [], ovs: [], dur: 0, cur: "", ver: 0 };
+  const LS = {};             // 画面の各所が付けた出来事の受け手（種類 → [受け手]）
+  function hear(type) {
+    if (LS[type]) return;
+    LS[type] = [];
+    const fire = (e) => { for (const f of [...LS[type]]) f(e); };
+    vEl.addEventListener(type, (e) => { if (!PV.on || type === "click") fire(e); });
+    clock.addEventListener(type, (e) => { if (PV.on && type !== "click") fire(e); });
+  }
+  const video = {
+    get currentTime() { return PV.on ? clock.currentTime : vEl.currentTime; },
+    set currentTime(t) { if (PV.on) { clock.currentTime = t; pvSync(true); } else vEl.currentTime = t; },
+    get duration() { return PV.on ? PV.dur : vEl.duration; },
+    get paused() { return PV.on ? clock.paused : vEl.paused; },
+    play() { if (!PV.on) return vEl.play(); const r = clock.play(); pvSync(true); return r; },
+    pause() { if (PV.on) { clock.pause(); vEl.pause(); } else vEl.pause(); },
+    get playbackRate() { return PV.on ? clock.playbackRate : vEl.playbackRate; },
+    set playbackRate(r) { vEl.playbackRate = r; clock.playbackRate = r; },
+    get muted() { return PV.on ? true : vEl.muted; },
+    set muted(m) { if (!PV.on) vEl.muted = m; },
+    get hidden() { return vEl.hidden; },
+    set hidden(h) { vEl.hidden = h; },
+    set src(u) { pvOff(); vEl.src = u; },
+    removeAttribute(a) { pvOff(); vEl.removeAttribute(a); },
+    load() { vEl.load(); },
+    addEventListener(type, fn, opt) {
+      hear(type);
+      const once = opt && opt.once;
+      const g = once ? (e) => { LS[type].splice(LS[type].indexOf(g), 1); fn(e); } : fn;
+      LS[type].push(g);
+    },
+  };
+  function pvOn(pv) {
+    PV.on = true;
+    PV.segs = pv.segments || [];
+    PV.ovs = pv.overlays || [];
+    PV.dur = pv.duration || 0;
+    PV.ver = Math.round(pv.mtime || 0);
+    PV.cur = "";
+    vEl.removeAttribute("src");
+    vEl.load();
+    vEl.muted = true;
+    clock.src = fileUrl(pv.voice, PV.ver);
+    clock.playbackRate = vEl.playbackRate || 1;
+    pvLayout(pv.screen);
+  }
+  function pvOff() {
+    if (!PV.on) return;
+    PV.on = false;
+    clock.pause();
+    clock.removeAttribute("src");
+    clock.load();
+    vEl.muted = false;
+    pvLayout(null);
+  }
+  // いまの時刻に出す素材：重ねる動画（動画スライド）があればそれ、無ければ並びのその場所
+  function pvAt(t) {
+    for (const o of PV.ovs) if (t >= o.at && t < o.at + o.dur) return { src: o.src, off: t - o.at };
+    const s = PV.segs.find((x) => t >= x.at && t < x.at + x.dur) || PV.segs[PV.segs.length - 1];
+    return s ? { src: s.src, off: s.from + Math.max(0, Math.min(t - s.at, s.dur - 0.05)) } : null;
+  }
+  function pvSync(force) {
+    if (!PV.on) return;
+    const g = pvAt(clock.currentTime);
+    if (!g) return;
+    if (PV.cur !== g.src) {                 // 別の素材に移る：読み込んでから、その位置へ
+      PV.cur = g.src;
+      vEl.src = fileUrl(g.src, PV.ver);
+      vEl.muted = true;
+      vEl.addEventListener("loadedmetadata", () => pvSync(true), { once: true });
+      return;
+    }
+    if (vEl.readyState < 1) return;
+    vEl.playbackRate = clock.playbackRate;
+    if (force || Math.abs(vEl.currentTime - g.off) > (clock.paused ? 0.04 : 0.3)) vEl.currentTime = g.off;
+    if (clock.paused) { if (!vEl.paused) vEl.pause(); }
+    else if (vEl.paused) vEl.play().catch(() => {});
+  }
+  for (const ev of ["play", "pause", "seeked", "ratechange"]) clock.addEventListener(ev, () => pvSync(ev !== "play"));
+  clock.addEventListener("timeupdate", () => pvSync(false));
+  // 画面の形（帯）の見本：書き出した動画には帯が描いてあるが、素材の動画には無いので、上に重ねて見せる
+  function pvLayout(sc) {
+    const band = q("tePvBand"), stage = q("teStage");
+    if (!sc || !sc.band) {
+      band.hidden = true;
+      stage.style.background = "";
+      Object.assign(vEl.style, { left: "", top: "", width: "", height: "", outline: "" });
+      return;
+    }
+    const W = TE.data ? TE.data.width : 1920, H = TE.data ? TE.data.height : 1080;
+    const pct = (v, all) => `${(v / all) * 100}%`;
+    stage.style.background = sc.bg || "#111";
+    if (sc.slide) {
+      const [x, y, w, h] = sc.slide;
+      Object.assign(vEl.style, { left: pct(x, W), top: pct(y, H), width: pct(w, W), height: pct(h, H),
+                                 outline: sc.frame ? `${(sc.frame / W) * 100}vw solid ${sc.frameColor}` : "" });
+    } else Object.assign(vEl.style, { left: "", top: "", width: "", height: "", outline: "" });
+    const [by, bh] = sc.band;
+    Object.assign(band.style, { top: pct(by, H), height: pct(bh, H), background: sc.bandColor || "#fff",
+                                opacity: sc.opacity == null ? 1 : sc.opacity,
+                                borderTop: sc.line ? `${(sc.line / H) * 100}% solid ${sc.lineColor}` : "" });
+    band.hidden = false;
+  }
+  const hasV = () => !!(TE.item && (TE.item.video || TE.item.preview));
 
   // ---- 開く・閉じる ----
   async function openEditor() {
@@ -197,7 +309,8 @@
     document.body.style.overflow = "hidden";
     // 名前を変えて書き出したなどで2本以上あるときは、いちばん新しく書き出した動画を開く
     let first = 0;
-    d.items.forEach((it, i) => { if ((it.videoMtime || 0) > (d.items[first].videoMtime || 0)) first = i; });
+    const when = (it) => Math.max(it.videoMtime || 0, (it.preview && it.preview.mtime) || 0);
+    d.items.forEach((it, i) => { if (when(it) > when(d.items[first])) first = i; });
     q("teFile").value = String(first);
     pickItem(first);
     syncStyleInputs();
@@ -215,6 +328,7 @@
     video.pause();
     video.removeAttribute("src");
     video.load();
+    pvOff();
     stopBgmPreview();
     mixTeardown();
     el.hidden = true;
@@ -234,9 +348,16 @@
     setDirty(false);
     TE.pps = 0;                      // 動画の長さが分かったら、ちょうどよい広さにする
     loadWave(it);
-    q("teNoVideo").hidden = !!it.video;
-    video.hidden = !it.video;
-    if (it.video) {
+    if (it.preview) {                  // 見本：素材を並べて見せる（スライドの番号も見本から）
+      it.scenes = it.preview.scenes;
+      it.stems = { voice: it.preview.voice, bgm: it.preview.bgm };
+      TE.data.screen = it.preview.screen || TE.data.screen;
+    }
+    q("teNoVideo").hidden = hasV();
+    video.hidden = !hasV();
+    if (it.preview) {
+      pvOn(it.preview);
+    } else if (it.video) {
       video.src = fileUrl(it.video, Math.round(it.videoMtime || 0));
     } else {
       video.removeAttribute("src");
@@ -245,8 +366,10 @@
     q("teView").hidden = !it.burned;
     renderDeliver();
     // この動画を書き出したあとに素材（音声・スライドの動画・対話・テロップ）が変わっていたら、書き出し直しを知らせる
-    const ch = it.changed || [];
-    q("teState").textContent = ch.length
+    const ch = it.preview ? [] : it.changed || [];
+    q("teState").textContent = it.preview
+      ? "見本です（素材の動画を並べて見せています。スライドの切り替え・対話の前後の暗転は、書き出すと付きます）"
+      : ch.length
       ? `⚠ この動画を組み立てたあとに素材が変わりました（${ch.join("・")}）。「テロップ入りで書き出す」を押すと、組み立て直してから書き出します`
       : it.edited ? "手で直したテロップです" : "";
     q("teState").className = "te-state" + (ch.length ? " warn" : "");
@@ -262,7 +385,7 @@
   // ---- 再生 ----
   const dur = () => (Number.isFinite(video.duration) ? video.duration : 0);
   function togglePlay() {
-    if (!TE.item || !TE.item.video) return;
+    if (!hasV()) return;
     if (video.paused) { TE.until = null; video.play(); } else video.pause();
   }
   function seek(t) {
@@ -276,6 +399,7 @@
   }
   let raf = 0;
   function tick() {
+    if (PV.on) pvSync(false);
     const t = video.currentTime;
     if (TE.until != null && t >= TE.until) { video.pause(); TE.until = null; }
     q("teTime").textContent = `${fmt(t)} / ${fmt(dur())}`;
@@ -294,7 +418,7 @@
   }
   function renderScenes() {
     const sc = (TE.item && TE.item.scenes) || [];
-    q("teScenes").hidden = !TE.item || !TE.item.video;
+    q("teScenes").hidden = !hasV();
     if (!sc.length) {
       q("teSceneChips").innerHTML = `<span class="note">スライドの番号は、仕上げで書き出し直すと出ます（対話のある動画は、書き出し直したものから出ます）。</span>`;
       q("teSceneNow").textContent = "";
@@ -582,7 +706,7 @@
       if (TE.target === "block") { TE.olShown = 1; syncScope(); syncStyleInputs(); renderCap(); }
     }
     showInfo();
-    if (jump && TE.item.video) { video.pause(); TE.until = null; seek(TE.entries[i].a + 0.05); }
+    if (jump && hasV()) { video.pause(); TE.until = null; seek(TE.entries[i].a + 0.05); }
   }
   q("teList").addEventListener("click", (e) => {
     const row = e.target.closest(".te-row");
@@ -619,7 +743,7 @@
     setDirty(true);
     renderList();
     renderCap();
-    if (act !== "del" && act[1] !== "=" && TE.item.video) seek(act[0] === "a" ? en.a + 0.05 : Math.max(en.a, en.b - 0.05));
+    if (act !== "del" && act[1] !== "=" && hasV()) seek(act[0] === "a" ? en.a + 0.05 : Math.max(en.a, en.b - 0.05));
   });
   q("teList").addEventListener("input", (e) => {
     if (!e.target.matches("textarea[data-text]")) return;
@@ -682,9 +806,10 @@
   async function loadWave(it) {
     TE.wave = null;
     drawTl();
-    if (!it.video) return;
+    const wp = (it.preview && it.preview.voice) || it.video;
+    if (!wp) return;
     try {
-      const w = await api(`/api/telopWave?path=${encodeURIComponent(it.video)}`);
+      const w = await api(`/api/telopWave?path=${encodeURIComponent(wp)}`);
       if (TE.item === it) { TE.wave = w; drawTl(); }
     } catch (e) {}
   }
@@ -735,7 +860,7 @@
       }
     } else {
       c.fillStyle = "#8a96a3"; c.font = "12px sans-serif";
-      c.fillText(TE.item.video ? "音の波形を読み込んでいます…" : "動画がないため、音の波形は出せません", 10, mid + 4);
+      c.fillText(hasV() ? "音の波形を読み込んでいます…" : "動画がないため、音の波形は出せません", 10, mid + 4);
     }
     c.fillStyle = "#6b7885"; c.font = "11px sans-serif";
     c.fillText("音", 4, wy + 12);
@@ -846,7 +971,7 @@
   }
   let seekRaf = 0;
   function previewAt(t) {                                  // ドラッグ中、動かしている端の映像とテロップを見せる
-    if (!TE.item.video) return;
+    if (!hasV()) return;
     cancelAnimationFrame(seekRaf);
     seekRaf = requestAnimationFrame(() => { video.currentTime = Math.max(0, t); });
   }
@@ -914,7 +1039,7 @@
     TE.drag = null;
     if (!d || d.mode === "seek") return;
     q("teTlClips").querySelectorAll(".te-clip.drag").forEach((x) => x.classList.remove("drag"));
-    if (!d.moved) { if (TE.item.video) seek(TE.entries[d.i].a + 0.05); return; }   // ただのクリック：その行の頭へ
+    if (!d.moved) { if (hasV()) seek(TE.entries[d.i].a + 0.05); return; }   // ただのクリック：その行の頭へ
     setDirty(true);
     renderList();
     renderCap();
@@ -957,7 +1082,7 @@
     drawTl();
     showInfo(mode);
     renderCap();
-    if (TE.item.video) { video.pause(); TE.until = null; seek(mode === "r" ? Math.max(en.a, en.b - 0.04) : en.a + 0.02); }
+    if (hasV()) { video.pause(); TE.until = null; seek(mode === "r" ? Math.max(en.a, en.b - 0.04) : en.a + 0.02); }
     showInTl(en.a, en.b);
   });
   function focusClip(j) {
@@ -1204,7 +1329,7 @@
   }
   q("teSave").onclick = save;
   q("teBurn").onclick = async () => {
-    if (!TE.item.video) return toast("テロップなしの動画がないため、書き出せません。いったん閉じて、仕上げの「字幕を調整する」を押してください。");
+    if (!hasV()) return toast("テロップなしの動画がないため、書き出せません。いったん閉じて、仕上げの「字幕を調整する」を押してください。");
     if (JOB || TE.burning) return toast("ほかの作業が終わってから押してください。");
     TE.burning = true;          // 押してから作業が始まるまでの間に、もう一度押されても2つ頼まない
     try { await startBurn(); } finally { TE.burning = false; }
@@ -1214,14 +1339,17 @@
     clearTimeout(TE.styleTimer);
     try { await api("/api/telopStyle", styleBody()); } catch (e) { return toast(e.message); }
     const mix = mixState();
-    const changed = TE.item.changed || [];          // 動画を組み立てたあとに素材が変わった：組み立て直す
-    if (changed.length && !mix.rebuild) mix.rebuild = true;
+    const changed = TE.item.preview ? [] : TE.item.changed || [];   // 動画を組み立てたあとに素材が変わった：組み立て直す
+    if ((changed.length || TE.item.preview) && !mix.rebuild) mix.rebuild = true;
     if (mix.rebuild && typeof mix.body === "string") return toast(mix.body);
     video.pause();
     closeViewer();
     const name = TE.item.name, dir = PROJ.dir;
     let job = null;
-    if (mix.rebuild) {
+    if (TE.item.preview) {          // 見本で確かめた：ここで1回だけ、組み立ててテロップ入りまで書き出す
+      job = await runJob({ ...mix.body, name, premiere: false, premiereProject: false, mp4: true, burn: true },
+                         "動画を組み立てて、テロップ入りで書き出す");
+    } else if (mix.rebuild) {
       const why = changed.length ? `動画を組み立てたあとに、素材（${changed.join("・")}）が変わりました。`
                                  : "BGM・音量・スライドの切り替えの設定が、いまの動画と違います。";
       if (!await ask({ title: "動画を組み立て直してから書き出します", note: why + "\n動画を組み立て直してから、テロップを焼き込みます（数分かかります）。", ok: "組み立て直して書き出す" })) return;
@@ -1234,7 +1362,8 @@
     q("teBurn").disabled = true;
     q("teView").hidden = true;
     const started = Date.now();
-    showBusy(mix.rebuild ? "動画を組み立て直して、テロップ入りで書き出し中です" : "テロップ入りで書き出し中です", "", null, 0);
+    showBusy(TE.item.preview ? "動画を組み立てて、テロップ入りで書き出し中です"
+             : mix.rebuild ? "動画を組み立て直して、テロップ入りで書き出し中です" : "テロップ入りで書き出し中です", "", null, 0);
     clearInterval(TE.jobTimer);
     TE.jobTimer = setInterval(async () => {
       const lines = $("log").textContent.trim().split("\n");
@@ -1305,7 +1434,7 @@
     } else {
       const t = video.currentTime;
       pickItem(i);
-      if (it.video) video.addEventListener("loadedmetadata", () => seek(t), { once: true });
+      if (it.video || it.preview) video.addEventListener("loadedmetadata", () => seek(t), { once: true });
     }
     q("teFile").value = String(i);
     q("teView").hidden = !it.burned;
@@ -1418,6 +1547,7 @@
   function mixState() {
     const it = TE.item;
     const body = finishBody();
+    if (it && it.preview) return { rebuild: true, body };      // 見本：書き出すときに組み立てる
     if (!it || !it.video) return { rebuild: false, body };
     const rec = it.mix;
     if (!rec) return { rebuild: !!TE.bgmTouched, body };       // 前の版で作った動画：BGM を触ったときだけ作り直す
@@ -1427,6 +1557,12 @@
   }
   function renderBgmNow() {
     const it = TE.item;
+    if (it && it.preview) {
+      q("teBgmNow").className = "te-bgmnow";
+      q("teBgmNow").textContent = "見本です。「テロップ入りで書き出す」を押すと、この設定で動画を組み立てます（数分）。"
+        + "BGM の曲や切り替えを変えたときは、見本の音・映像には出ず、書き出した動画に入ります";
+      return;
+    }
     if (!it || !it.video) { q("teBgmNow").textContent = ""; return; }
     const m = mixState();
     const now = m.rec ? (m.rec.bgm ? `BGM あり（${Object.keys(m.rec.bgm.tracks || {}).length}曲）` : "BGM なし")
@@ -1472,7 +1608,7 @@
     q("teVolBgm").setAttribute("aria-valuetext", dbText(VOL.db));
     const it = TE.item;
     const notes = [];
-    if (!it || !it.video) notes.push("動画を組み立てると、ここで音量を聞き比べられます。");
+    if (!hasV()) notes.push("動画を組み立てると、ここで音量を聞き比べられます。");
     else if (!it.stems) notes.push("この動画は前の版で書き出したので、動かしても今は聞き比べられません（書き出すと音量が変わります。次からは、動かしながら聞けます）。");
     else notes.push("再生しながら動かすと、その音量で聞けます。書き出すと、この音量で作り直します。");
     if (it && it.stems && !it.stems.bgm && q("teBgmOn").checked) notes.push("今の動画には BGM が入っていないので、BGM の音量は書き出してから確かめてください。");
@@ -1508,11 +1644,11 @@
   }
   function mixSetup(it) {
     mixTeardown();
-    if (!it || !it.video || !it.stems) return;
+    if (!hasV() || !it.stems) return;
     try {
       MIX.ctx ||= new (window.AudioContext || window.webkitAudioContext)();
       const mk = (path) => {
-        const a = new Audio(fileUrl(path, Math.round(it.videoMtime || 0)));
+        const a = new Audio(fileUrl(path, Math.round((it.preview ? it.preview.mtime : it.videoMtime) || 0)));
         a.preload = "auto";
         const src = MIX.ctx.createMediaElementSource(a), g = MIX.ctx.createGain();
         src.connect(g).connect(MIX.ctx.destination);
@@ -1525,7 +1661,7 @@
   const mixAudios = () => [MIX.voice, MIX.bgm].filter(Boolean);
   function mixGain() {                       // つまみを動かした：0・0 なら動画の音のまま、動かしたら分けた音で鳴らす
     if (!MIX.voice) return;
-    const want = VOL.dv !== 0 || VOL.db !== 0;
+    const want = PV.on || VOL.dv !== 0 || VOL.db !== 0;     // 見本はいつも分けた音（声・BGM）で鳴らす
     MIX.gv.gain.value = Math.pow(10, VOL.dv / 20);
     if (MIX.gb) MIX.gb.gain.value = Math.pow(10, VOL.db / 20);
     if (want === MIX.using) return;
@@ -1602,12 +1738,14 @@
     catch (e) { return toast(e.message); }
     const it = d.items.find((x) => x.name === o.name);
     const changed = it && it.video ? (it.changed || []) : [];
-    if (it && it.video && !changed.length) return openEditor();
-    const why = !it || !it.video ? "字幕の調整に使う動画（テロップなし）を、先に組み立てます。"
-      : `動画を書き出したあとに素材が変わったので（${changed.join("・")}）、動画を組み立て直します。直したテロップは、テロップが変わっていなければそのまま使えます。`;
-    if (!await ask({ title: "字幕の調整の準備をします", note: why + "数分かかります。できたら、字幕の調整画面が開きます。",
-                     ok: "組み立てて開く" })) return;
-    const job = await runJob({ ...o, burn: false }, "字幕調整の準備（動画を組み立てる）");
+    // 書き出した動画があって、素材も変わっていなければ、その動画で開く。見本が新しければ見本で開く
+    // 見本は、作ったあとに素材・BGM・声の大きさが変わっていなければ、作り直さずに使う
+    const pvOk = it && it.preview && !(it.preview.changed || []).length && it.preview.mix
+      && canon(o.bgm, o.narrationGain) === canon(it.preview.mix.bgm, it.preview.mix.narrationGain);
+    if (pvOk || (it && !it.preview && it.video && !changed.length)) return openEditor();
+    // 無い・古いとき：組み立てずに、見本（テロップ・声と BGM の音・素材の並び）だけ作って開く（数秒）。
+    // 書き出しは、字幕の調整画面の「テロップ入りで書き出す」で1回だけ（12/18）
+    const job = await runJob({ ...o, kind: "telopPreview", burn: false, mp4: false, premiere: false }, "字幕調整の見本を作る");
     if (job) job.onDone = (j) => { if (j.status === "done") openEditor(); };
   }
   const btn = document.getElementById("btnTelopEdit");

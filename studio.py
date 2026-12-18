@@ -548,7 +548,8 @@ PARTS = {"script": "台本", "tts": "音声", "slides": "スライド", "h2v": "
          "finish": "仕上げ", "edit": "編集"}
 PART_OF_JOB = {"script": "script", "reviseScript": "script", "all": "slides", "slides": "slides", "rebuild": "slides",
                "addVideos": "slides", "slidesPartial": "slides", "regenImage": "slides", "slidesPictures": "slides", "tts": "tts", "ttsExport": "tts",
-               "readCheck": "tts", "telop": "finish", "finish": "finish", "telopBurn": "finish", "mergeScript": "script"}
+               "readCheck": "tts", "telop": "finish", "finish": "finish", "telopBurn": "finish", "telopPreview": "finish",
+               "mergeScript": "script"}
 
 
 def member_upload_ok(dest):
@@ -1536,14 +1537,14 @@ JOB_TITLES = {"script": "台本を作る", "all": "台本からスライドま�
               "finish": "仕上げの書き出し", "addVideos": "動画を足す", "reviseScript": "台本を AI で直す",
               "tts": "音声を作る", "ttsExport": "動画用に書き出す", "slidesPartial": "画像を変えて作り直す", "slidesPictures": "用意した絵でスライドを作る",
               "mergeScript": "まとめて1本の台本にする", "readCheck": "音声の読みのチェック",
-              "telopBurn": "テロップの焼き込み", "regenImage": "画像を作り直す"}
+              "telopBurn": "テロップの焼き込み", "regenImage": "画像を作り直す", "telopPreview": "字幕調整の見本を作る"}
 
 
 # 作業が書き直すファイルと、同じファイルを画面から保存する操作（作業中に保存すると、どちらかの直しが消える）。
 # 作業中は、同じファイルを書く保存だけを断る（ほかの保存は、作業中でもできる）
 SLIDES_WRITERS = {"all", "slides", "rebuild", "addVideos", "slidesPartial", "regenImage", "slidesPictures"}   # slides.json ← 画像の差し替え
 SCRIPT_WRITERS = {"script", "all", "mergeScript"}                                         # 完成台本 ← 台本の保存・対話を外す
-FINISH_SRT_WRITERS = {"finish", "telopBurn"}   # 完成フォルダのテロップ ← 字幕調整の保存（焼き込み中に保存すると、できた動画に直しが入らない）
+FINISH_SRT_WRITERS = {"finish", "telopBurn", "telopPreview"}   # 完成フォルダのテロップ ← 字幕調整の保存（焼き込み中に保存すると、できた動画に直しが入らない）
 
 
 def busy_writer(project, kinds):
@@ -1996,7 +1997,7 @@ def run_finish(job, body):
                      slides_json=body.get("slidesJson"), bgm=body.get("bgm"),
                      premiere_project=bool(body.get("premiere")) and bool(body.get("premiereProject")),
                      title=title, credits=credits, insert_title=bool(body.get("titleCard", False)),
-                     slide_transition=body.get("slideTransition"))
+                     slide_transition=body.get("slideTransition"), preview=bool(body.get("preview")))
     return {"files": made, "outDir": str(d / FINISH_DIR)}
 
 
@@ -2008,7 +2009,11 @@ def telop_info(d):
         name = srt.name[: -len("_テロップ.srt")]
         video, burned = fd / f"{name}.mp4", fd / f"{name}_テロップ入り.mp4"
         rec = FN.load_edits(srt).get(srt.name) or {}
-        items.append({"name": name, "srt": str(srt),
+        # 見本（書き出さずに素材を並べて見せる）：書き出した動画より新しいときだけ使う（12/18）
+        pv = FN.load_preview(fd, name)
+        if pv and video.exists() and pv["mtime"] <= video.stat().st_mtime + FN.MTIME_SLACK:
+            pv = None
+        items.append({"name": name, "srt": str(srt), "preview": pv,
                       "video": str(video) if video.exists() else None,
                       "videoMtime": video.stat().st_mtime if video.exists() else None,
                       "mix": FN.load_mix(video) if video.exists() else None,
@@ -2938,7 +2943,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(403, {"error": "このファイルは扱えません"})
             runners = {"script": run_script, "slides": run_slides, "all": run_all,
                        "rebuild": run_rebuild, "tasteTest": run_taste_test, "slidesPictures": run_slides_pictures,
-                       "telop": run_telop, "telopBurn": run_telop_burn, "finish": run_finish, "addVideos": run_add_videos,
+                       "telop": run_telop, "telopBurn": run_telop_burn, "finish": run_finish,
+                       "telopPreview": lambda job, body: run_finish(job, {**body, "preview": True}), "addVideos": run_add_videos,
                        "reviseScript": run_revise_script,
                        "tts": run_tts, "ttsExport": run_tts_export, "slidesPartial": run_slides_partial,
                        "mergeScript": run_merge_script, "readCheck": run_read_check,

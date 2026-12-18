@@ -2153,6 +2153,101 @@ def assemble_mp4(plan, out, telop_entries=None, log=print):
     return done
 
 
+# ---- 見本：書き出さずに字幕を調整する（12/18） ------------------------------------------
+# 字幕調整の画面は、組み立てた動画の代わりに、素材の動画をブラウザーで順に流して見せる（描き直さないので待たない）。
+# ここでは声だけ・BGM だけの音（数秒で作れる）と、どの時刻にどの動画のどこを出すかの並びを作る。
+PREVIEW_FILE = ".{name}.見本.json"
+
+
+def preview_paths(out_dir, name):
+    out_dir = Path(out_dir)
+    # 音は WAV（AAC に圧縮すると十数秒かかる。WAV なら1秒ほど。見本なので大きさは気にしない）
+    return (out_dir / PREVIEW_FILE.format(name=name), out_dir / f".{name}.見本.声.wav", out_dir / f".{name}.見本.BGM.wav")
+
+
+def render_preview_audio(plan, voice_out, bgm_out, log=print):
+    """声だけ（ナレーション・対話。暗転のところは小さく）と BGM だけの音を作る。完成の動画と同じ時間軸。"""
+    ffmpeg = _tool("ffmpeg")
+    inputs = [plan["narration"]]
+    graph, cat = [], []
+    norm_a = f"aresample={SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo"
+    for k, c in enumerate(plan["clips"]):
+        dur = c["src_out"] - c["src_in"]
+        if c["kind"] == "slides":
+            ng = plan.get("narrationGain") or 0
+            boost = f",volume={ng:.2f}dB,alimiter=limit=0.95:level=disabled" if ng else ""
+            graph.append(f"[0:a]atrim=start={c['src_in']:.4f}:end={c['src_out']:.4f},asetpts=PTS-STARTPTS,{norm_a}{boost}[a{k}]")
+        elif c.get("audio"):
+            inputs.append(c["src"])
+            ng = c.get("gainDb", plan.get("narrationGain")) or 0
+            boost = f",volume={ng:.2f}dB,alimiter=limit=0.95:level=disabled" if ng else ""
+            graph.append(f"[{len(inputs) - 1}:a]atrim=duration={dur:.4f},asetpts=PTS-STARTPTS,{norm_a}{boost}[a{k}]")
+        else:
+            graph.append(f"anullsrc=r={SAMPLE_RATE}:cl=stereo,atrim=duration={dur:.4f},{norm_a}[a{k}]")
+        cat.append(f"[a{k}]")
+    graph.append(f"{''.join(cat)}concat=n={len(plan['clips'])}:v=0:a=1[ac00]")
+    _, dip_a = dip_filters(dialogue_dips(plan))
+    graph.append(f"[ac00]{dip_a}[voice]" if dip_a else "[ac00]anull[voice]")
+    maps = [("[voice]", voice_out)]
+    if plan.get("bgm"):
+        only = []
+        for k, b in enumerate(plan["bgm"]):
+            inputs.append(b["src"])
+            ms = int(round(b["at"] * 1000))
+            graph.append(f"[{len(inputs) - 1}:a]{norm_a},adelay={ms}|{ms}[bs{k}]")
+            only.append(f"[bs{k}]")
+        graph.append(f"anullsrc=r={SAMPLE_RATE}:cl=stereo,atrim=duration={plan['duration']:.4f},{norm_a}[bsil]")
+        graph.append(f"[bsil]{''.join(only)}amix=inputs={len(only) + 1}:duration=first:normalize=0[bstem]")
+        maps.append(("[bstem]", bgm_out))
+    else:
+        Path(bgm_out).unlink(missing_ok=True)
+    cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
+    for x in inputs:
+        cmd += ["-i", str(Path(x).resolve())]
+    cmd += ["-filter_complex", ";".join(graph)]
+    for lab, f in maps:
+        cmd += ["-map", lab, "-c:a", "pcm_s16le", str(Path(f).resolve())]
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if r.returncode != 0:
+        raise FinishError("見本の音を作れませんでした。\n" + (r.stderr or "").strip()[-800:])
+
+
+def write_preview(plan, out_dir, name, timeline_path, inputs, log=print, mix=None):
+    """見本の並び（どの時刻に、どの動画のどこを出すか）と音を作って、完成フォルダに置く。"""
+    manifest, voice, bgm = preview_paths(out_dir, name)
+    render_preview_audio(plan, voice, bgm, log)
+    segs = [{"src": c["src"], "from": round(c["src_in"], 3), "at": round(c["at"], 3),
+             "dur": round(c["src_out"] - c["src_in"], 3), "kind": c["kind"]} for c in plan["clips"] if c.get("src")]
+    ovs = [{"src": o["src"], "at": round(o["at"], 3), "dur": round(o["dur"], 3)} for o in plan.get("overlays") or []]
+    data = {"duration": round(plan["duration"], 3), "segments": segs, "overlays": ovs, "screen": plan.get("screen"),
+            "voice": str(voice), "bgm": str(bgm) if bgm.exists() else None,
+            "scenes": scenes_from_plan(plan, timeline_path), "made": time.time(), "mix": mix,
+            "inputs": {k: str(v) for k, v in (inputs or {}).items() if v}}
+    write_text_atomic(manifest, json.dumps(data, ensure_ascii=False, indent=1))
+    # 画面の形も記録する（字幕の見た目を帯の形で決めるため）。見本の方が新しい間は、焼き込みだけの書き出しはせず、
+    # 「テロップ入りで書き出す」で組み立てから作るので、古い形の動画に新しい形の字幕を焼き込むことはない
+    save_screen(out_dir, plan.get("screen"))
+    log(f"✅ 字幕調整の見本：{len(segs)}本の動画を並べて見せます（書き出しは「テロップ入りで書き出す」で1回だけ）")
+    return manifest
+
+
+def load_preview(out_dir, name):
+    """見本の並び（無ければ None）。"""
+    manifest = preview_paths(out_dir, name)[0]
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not Path(data.get("voice") or "-").exists():
+        return None
+    data["mtime"] = manifest.stat().st_mtime
+    # 見本を作ったあとに変わった・無くなった素材（あれば、開くときに見本を作り直す）
+    data["changed"] = [k for k, v in (data.get("inputs") or {}).items()
+                       if not Path(v).exists() or Path(v).stat().st_mtime > data["mtime"] + MTIME_SLACK]
+    return data
+
+
 # ---- まとめ ---------------------------------------------------------------------
 
 TITLE_SEC = 3.0           # 冒頭のタイトルの画面の長さ（⑥ タイトル＋VOICEVOX のクレジット。サムネイルにも使う）
@@ -2248,12 +2343,16 @@ def add_title(plan, title, credits, material_dir, thumb, name, log=print):
 
 def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_srt=None,
            premiere=True, mp4=False, burn=False, log=print, slides_json=None, bgm=None, narration_gain=None,
-           premiere_project=False, title=None, credits=None, insert_title=False, slide_transition=None):
+           premiere_project=False, title=None, credits=None, insert_title=False, slide_transition=None,
+           preview=False):
     """仕上げの書き出し。戻り値：書き出したファイルの一覧。
     title：冒頭のタイトルの画面に出す題（None なら足さない）。credits：その下に出す文（["VOICEVOX:ずんだもん", …]）。
     タイトルの絵は「完成」に <名前>_サムネイル.png としても書く。
-    insert_title：冒頭に3秒のタイトルの画面を入れるか（既定は入れない。表紙のスライドに題とクレジットがあるため。サムネイルは作る）"""
+    insert_title：冒頭に3秒のタイトルの画面を入れるか（既定は入れない。表紙のスライドに題とクレジットがあるため。サムネイルは作る）
+    preview：書き出さずに、字幕調整の見本（テロップ・声・BGM の音・並び）だけ作る（数秒）"""
     out_dir = Path(out_dir)
+    if preview:
+        premiere = mp4 = burn = False
     out_dir.mkdir(parents=True, exist_ok=True)
     baked = baked_transition(slides_video) if slides_video else "baked"     # 差し替える前の動画で見る
     if premiere:      # Premiere が拡大してしまう書き方の動画は、直したコピーに差し替える
@@ -2277,7 +2376,7 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
     if title and insert_title:
         lead = add_title(plan, title, credits or [], out_dir.parent / "動画素材", out_dir / f"{name}_サムネイル.png",
                          name, log)
-    elif title:                 # 動画には入れず、同じ絵のサムネイルの画像だけ作る
+    elif title and not preview:     # 動画には入れず、同じ絵のサムネイルの画像だけ作る
         title_card(title, credits or [], out_dir.parent / "動画素材" / "タイトル" / f"{name}_タイトル.mp4", plan["fps"],
                    out_dir / f"{name}_サムネイル.png", font=effective_style(out_dir)["font"])
         log(f"    サムネイルの画像：{name}_サムネイル.png（題：{title}）")
@@ -2288,6 +2387,9 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
         except (OSError, ValueError):
             sdata = {}
         plan["screen"] = screen_layout(sdata.get("screen"), sdata.get("theme"))
+        prev = screen_of(out_dir)
+        if plan["screen"] and prev and "names" in prev:      # 字幕調整の画面で決めた「名前を出す・出さない」を引き継ぐ
+            plan["screen"]["names"] = bool(prev["names"])
         if plan["screen"]:
             log(f"    画面の形：{plan['screen']['label']}")
     order = " → ".join(f"対話(スライド{c['slide']})" if c["kind"] == "dialogue" else
@@ -2341,7 +2443,7 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
                                         "fadeIn": fade_in if k > 0 and fade_in > 0 else 0, "gain": gains.get(sc["track"], BGM_GAIN_DB)})
                 log(f"    BGM {sc['label']}：{Path(sc['track']).name}（{sc['end'] - sc['start']:.0f}秒の章・"
                     f"曲 {tdur:.0f}秒・{plan['bgm_xml'][-1]['gain']:+.1f}dB）")
-        if mp4 or burn:   # 1本の MP4 は Premiere を通らないので、繰り返し・フェードを付けた BGM を作って混ぜる
+        if mp4 or burn or preview:   # 1本の MP4 は Premiere を通らないので、繰り返し・フェードを付けた BGM を作って混ぜる
             plan["bgm"] = render_bgm(secs, plan["narration"], out_dir.parent / "動画素材", log, gains, trans, fade,
                                      fade_in)
     entries = read_srt(telop_srt) if telop_srt and Path(telop_srt).exists() else None
@@ -2413,17 +2515,24 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
             made += premiere_project_files(out_dir.parent, name, log)
     if burn and not entries:
         raise FinishError("テロップを焼き込むには、テロップ（SRT）が必要です。")
-    if mp4 or burn:     # テロップ入りも、テロップなしの MP4 に焼き込んで作る（字幕調整の画面はこの MP4 で確認する）
-        log("    1本の MP4 に書き出し …" if mp4 else "    テロップなしの MP4 に書き出し …（字幕調整の画面でも使います）")
+    ins = {"音声（timeline）": timeline_path, "スライドの動画": slides_video, "テロップ": telop_srt}
+    for k, v in sorted((dialogue_videos or {}).items()):
+        ins[f"対話の動画（スライド{k}）"] = v
+    if preview:
+        made.append(str(write_preview(plan, out_dir, name, timeline_path, ins, log,
+                                      mix={"bgm": bgm if bgm and bgm.get("on") else None, "narrationGain": narration_gain})))
+        return made
+    if mp4 or burn:     # テロップなしを組み立ててから、それにテロップを焼き込む
+        # （1回の ffmpeg で2本を同時に作るより、続けて2回の方が速かった。12/18 に測定：126秒 対 103秒）
+        log("    1本の MP4 に書き出し …" if mp4 else "    テロップなしの MP4 に書き出し …")
         clean = assemble_mp4(plan, out_dir / f"{name}.mp4", None, log)
-        ins = {"音声（timeline）": timeline_path, "スライドの動画": slides_video, "テロップ": telop_srt}
-        for k, v in sorted((dialogue_videos or {}).items()):
-            ins[f"対話の動画（スライド{k}）"] = v
         record_mix(clean, bgm if bgm and bgm.get("on") else None, plan.get("narrationGain"), ins,
                    scenes=scenes_from_plan(plan, timeline_path), transition=tr if baked == "none" else None)
         # 字幕調整の画面での焼き込みも、同じ形にする。組み立てに失敗したときは記録を変えない
         # （先に書くと、古い形の MP4 に新しい形の字幕を焼き込んでしまう）
         save_screen(out_dir, plan["screen"])
+        for f in preview_paths(out_dir, name):       # 書き出したので、字幕調整の見本はもう使わない（音が大きいので消す）
+            f.unlink(missing_ok=True)
         made.append(str(clean))
         log(f"✅ MP4：{clean}")
     if burn:

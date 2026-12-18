@@ -38,6 +38,8 @@
 #teStyleReset{align-self:flex-start;margin-top:4px}
 .te-stage{position:relative;width:100%;aspect-ratio:16/9;background:#111;border-radius:10px;overflow:hidden;flex:none}
 .te-stage video{position:absolute;inset:0;width:100%;height:100%;display:block}
+.te-stage .te-pvband{position:absolute;left:0;right:0;pointer-events:none;box-sizing:border-box}
+.te-stage .te-pvband[hidden]{display:none}
 .te-stage .te-novideo{position:absolute;inset:0;display:grid;place-items:center;color:#ddd;padding:30px;text-align:center;line-height:1.8}
 .te-cap{position:absolute;left:0;right:0;text-align:center;pointer-events:none;white-space:pre}
 .te-bar{position:absolute;pointer-events:none}
