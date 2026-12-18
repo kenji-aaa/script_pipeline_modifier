@@ -1703,6 +1703,15 @@ function renderFinish() {
   if (!nm.value || nm.dataset.proj !== PROJ.dir || nm.value === nm.dataset.auto) {
     nm.value = autoName; nm.dataset.proj = PROJ.dir; nm.dataset.auto = autoName;
   }
+  // 切り替え：動画を開いたときは、いつもカット（なし）から。ただし書き出してある動画は、その動画に使った切り替えにする
+  // （でないと、書き出した動画がみな「切り替えを変えたので組み立て直す」になる。記録の無い前の動画はプッシュだった）
+  const ft = $("finTrans");
+  if (ft.dataset.proj !== PROJ.dir) {
+    ft.dataset.proj = PROJ.dir;
+    const ds = (PROJ.deliverSets || []).find((x) => x.name === (nm.value.trim() || PROJ.name));
+    ft.value = !ds || !ds.clean ? "none" : ds.transition === "?" || ds.transition === undefined ? "push" : ds.transition || "none";
+    renderFinTrans();
+  }
   $("btnFinish").disabled = !t;
   renderFinWhat();
   if ($("finPremiere").checked) $("finMore").open = true;      // Premiere 用を選んでいる人には、閉じていても分かるように
@@ -1731,11 +1740,10 @@ function renderFinish() {
   if (TAB === "5") loadBgmPlan();
 }
 $("finSlides").onchange = () => { (CARRY.finish ||= {}).slides = $("finSlides").value; saveCarry(); renderFinSlidesNote(); renderFinTrans(); if ($("finBgm").checked) loadBgmPlan(); };
-// スライドの切り替え（仕上げでかける）。選んだものはこのパソコンに覚える
-try { $("finTrans").value = localStorage.getItem("studio.finTrans") || "none"; } catch (e) { /* 覚えられなくても動く */ }
-if (!$("finTrans").value) $("finTrans").value = "none";     // 初めはカットだけ（12/18）
+// スライドの切り替え（仕上げでかける）。いつもカット（なし）から始める：選んだものは覚えない（12/18）
+$("finTrans").value = "none";
+try { localStorage.removeItem("studio.finTrans"); } catch (e) { /* 前に覚えた切り替えを消す */ }
 $("finTrans").onchange = () => {
-  try { localStorage.setItem("studio.finTrans", $("finTrans").value); } catch (e) { /* 覚えられなくても動く */ }
   renderFinTrans();
   renderFinNow();
 };
