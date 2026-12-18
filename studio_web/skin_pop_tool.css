@@ -1,0 +1,57 @@
+/* 紙芝居スタジオの中の html2video・SkitScope を、スタジオの「ポップ」な見た目にそろえる（12/19）
+   スタジオの <html> に ui-pop があるときだけ、道具の <html> にも ui-pop を付けて効かせる（studio.js の loadTool）。
+   並びは変えず、UD フォント・あたたかい地の色・丸いボタン・太い枠・黄色のフォーカス枠だけ合わせる。
+   skin_h2v.css / skin_skit.css（落ち着いた見た目）のあとに読み込むので、同じ強さの指定なら こちらが勝つ */
+html.ui-pop{color-scheme:light}
+html.ui-pop body{font-family:"BIZ UDPGothic","BIZ UDPゴシック","Meiryo UI","Yu Gothic UI",sans-serif;
+  background:#fff8ec;color:#1f2340;letter-spacing:.02em;line-height:1.55}
+
+/* 枠・カード */
+html.ui-pop .panel{background:#fff;border:2px solid #efe2cc;border-radius:20px;box-shadow:0 2px 0 rgba(120,90,40,.10),0 6px 16px rgba(120,90,40,.06)}
+html.ui-pop fieldset{border:2px solid #efe2cc;border-radius:16px}
+html.ui-pop legend,html.ui-pop .panel h2,html.ui-pop body.in-studio .panel h2{color:#1f2340;font-weight:700}
+html.ui-pop .speaker-block{border:2px solid #efe2cc;border-radius:16px}
+html.ui-pop label,html.ui-pop .row label{color:#1f2340;font-weight:700}
+html.ui-pop .hint,html.ui-pop details summary,html.ui-pop #progress{color:#545a70}
+html.ui-pop .override-row .lineNo{color:#1f2340;font-weight:700}
+
+/* 入力欄 */
+html.ui-pop input[type=text],html.ui-pop input[type=number],html.ui-pop select,html.ui-pop textarea,html.ui-pop .opt-select,
+html.ui-pop .row input[type=text],html.ui-pop .row input[type=number],html.ui-pop .row select,
+html.ui-pop .override-row textarea,html.ui-pop .override-row input[type=number]{
+  background:#fff;color:#1f2340;border:2px solid #dccaa8;border-radius:14px;font-size:14.5px;font-family:inherit;box-shadow:none}
+html.ui-pop input:focus,html.ui-pop select:focus,html.ui-pop textarea:focus,html.ui-pop .opt-select:focus{border-color:#2747a6;box-shadow:none}
+html.ui-pop input[type=checkbox],html.ui-pop input[type=radio],html.ui-pop input[type=range]{accent-color:#2747a6}
+html.ui-pop.tool-h2v input[type=checkbox],html.ui-pop.tool-h2v input[type=radio]{transform:scale(1.25)}
+
+/* ボタン：丸く・押せる感じ（暗い道具の帯・書き出し中の幕の中は除く） */
+html.ui-pop button:not(#elementToolbar button):not(#exportOverlay button){
+  background:#2747a6;border:2px solid #2747a6;color:#fff;border-radius:999px;font-weight:700;font-family:inherit;
+  box-shadow:0 3px 0 #1b3483;transition:transform .08s,box-shadow .08s,background .15s}
+html.ui-pop button:not(#elementToolbar button):not(#exportOverlay button):hover{background:#1b3483;border-color:#1b3483}
+html.ui-pop button:not(#elementToolbar button):not(#exportOverlay button):active{transform:translateY(2px);box-shadow:0 1px 0 #1b3483}
+html.ui-pop button:disabled{background:#cfd3de!important;border-color:#cfd3de!important;color:#fff;box-shadow:none!important;transform:none!important}
+/* 小さいボタン・切り替えのボタンは白地に紺の枠（目立つのは書き出しのボタンだけにする） */
+html.ui-pop button.small,html.ui-pop .scale-buttons button,html.ui-pop button.secondary{
+  background:#fff!important;color:#2747a6!important;border:2px solid #2747a6!important;box-shadow:0 2px 0 #cdd6f2!important}
+html.ui-pop button.small:hover,html.ui-pop .scale-buttons button:hover,html.ui-pop button.secondary:hover{background:#e9eeff!important}
+html.ui-pop .scale-buttons button.active{background:#2747a6!important;color:#fff!important}
+html.ui-pop button.toggle.on{outline-color:#2747a6}
+
+/* キーボードで選んでいる所：スタジオと同じ 白・濃い紺・黄色 の三重の枠 */
+html.ui-pop button:focus-visible,html.ui-pop select:focus-visible,html.ui-pop input:focus-visible,
+html.ui-pop textarea:focus-visible,html.ui-pop summary:focus-visible,html.ui-pop a:focus-visible{
+  outline:3px solid #14105a!important;outline-offset:2px;box-shadow:0 0 0 2px #fff,0 0 0 8px #ffd84d!important}
+
+/* 進み具合のバー */
+html.ui-pop .progress-wrap{background:#efe2cc;border-radius:999px}
+html.ui-pop .progress-bar{background:#2747a6;border-radius:999px}
+html.ui-pop #exportOverlay .bar i{background:#ffd43b}
+html.ui-pop #stageWrap{border:2px solid #efe2cc;background:#fffdf7;border-radius:16px}
+html.ui-pop video{border-radius:16px}
+
+/* SkitScope：目立つのは「再生」と「動画を書き出す」だけ。ほかのボタンは白地に紺の枠 */
+html.ui-pop.tool-skit button:not(#exportBtn):not(#playBtn):not(#exportOverlay button):not(.active){
+  background:#fff!important;color:#2747a6!important;border:2px solid #2747a6!important;box-shadow:0 2px 0 #cdd6f2!important}
+html.ui-pop.tool-skit button:not(#exportBtn):not(#playBtn):not(#exportOverlay button):not(.active):hover{background:#e9eeff!important}
+html.ui-pop .studio-cap{color:#1f2340;font-weight:700}

@@ -1010,3 +1010,9 @@ html.ui-pop .rail button.rail-logo{background:linear-gradient(135deg,#ffd43b,#e8
 button.next-here{outline:4px solid #f0a500!important;outline-offset:3px;animation:nexthere 1.6s ease-in-out 3}
 @keyframes nexthere{50%{outline-offset:7px}}
 @media (prefers-reduced-motion:reduce){button.next-here{animation:none}}
+
+/* 音声の一覧の行ごとの再生：控えめ（白地に枠）。鳴っている行のボタンだけ色を付ける（12/19）
+   濃い色のボタンが行の数だけ並ぶと、いま押すボタン（音声を作る など）より目立ってしまうため */
+button.play-btn.ghost{font-weight:600}
+html.ui-pop button.play-btn.ghost{box-shadow:none}
+button.play-btn.on,html.ui-pop button.play-btn.ghost.on{background:var(--accent);border-color:var(--accent);color:#fff}

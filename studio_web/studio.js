@@ -1095,6 +1095,9 @@ function applyUi() {
 $("btnUi").onclick = () => {
   const pop = !document.documentElement.classList.contains("ui-pop");
   document.documentElement.classList.toggle("ui-pop", pop);
+  for (const f of ["frH2V", "frSkit"]) {        // 開いている道具の画面も合わせる
+    try { const d = $(f).contentDocument; if (d && d.documentElement) d.documentElement.classList.toggle("ui-pop", pop); } catch (e) {}
+  }
   try { localStorage.setItem("studio.ui", pop ? "pop" : "plain"); } catch (e) {}
   applyUi();
 };
@@ -2728,7 +2731,7 @@ async function loadTts() {
         ${x.readingFrom && sayPlain(x.say) !== sayPlain(x.text) ? `<span class="say"><b>🔊 読み上げる音</b>${esc(sayPlain(x.say))}</span>` : ""}</span>
       <span class="tags">${x.engineChanged ? `<span class="tag" title="今の設定とは違う音声エンジンで作った音声です（作り直さなくても使えます。声をそろえたいときは作り直してください）">${x.engine === "voicevox" ? "VOICEVOX" : "MiniMax"} の声</span>` : ""}${x.done ? "" : x.changed ? `<span class="tag warn" title="台本の文か、読み（辞書・読みの修正）が、音声を作ったときと違います">台本・読みが変わった</span>` : `<span class="tag">まだ</span>`}${rcTag(x)}</span>
       ${x.kind === "silent" ? `<span></span>` : `<button class="ghost small" data-tts-read="${x.n}">読み</button>`}
-      ${x.audio ? `<button class="play-btn" data-play-src="${fileUrl(x.audio, x.done ? 1 : Date.now())}">▶ ${x.seconds ? x.seconds + "秒" : "再生"}</button>` : `<span></span>`}
+      ${x.audio ? `<button class="play-btn ghost small" data-play-src="${fileUrl(x.audio, x.done ? 1 : Date.now())}">▶ ${x.seconds ? x.seconds + "秒" : "再生"}</button>` : `<span></span>`}
       ${rcRow(x)}
     </div>`).join("");
   renderRcNext(TTS_JUST_MADE);
@@ -4386,9 +4389,15 @@ function loadTool(frame, status, name, key, slot, force, onload) {
   const live = () => LOAD_SEQ[slot] === my;
   fr.onload = async () => {
     try {      // 見た目だけスタジオに合わせる（並びは変えない）
-      const doc = fr.contentDocument, link = doc.createElement("link");
-      link.rel = "stylesheet"; link.href = `/static/skin_${slot}.css`;
-      doc.head.appendChild(link);
+      const doc = fr.contentDocument;
+      for (const href of [`/static/skin_${slot}.css`, "/static/skin_pop_tool.css"]) {
+        const link = doc.createElement("link");
+        link.rel = "stylesheet"; link.href = href;
+        doc.head.appendChild(link);
+      }
+      // スタジオが「ポップ」な見た目なら、道具の画面もポップにする（skin_pop_tool.css は html.ui-pop のときだけ効く）
+      doc.documentElement.classList.add(`tool-${slot}`);
+      doc.documentElement.classList.toggle("ui-pop", document.documentElement.classList.contains("ui-pop"));
     } catch (e) {}
     try { await onload(fr.contentWindow, fr.contentDocument, live); if (!live()) return; $(status).textContent = ""; if (PROJ) { renderToolNotes(); applyToolLocks(); } }
     catch (e) { if (live()) $(status).textContent = "自動読み込みに失敗：" + e.message; }
@@ -4591,8 +4600,62 @@ function loadSkit(force) {
     putFile(doc, "audioFile", audio);
     putFile(doc, "timingFile", timing);
     doc.getElementById("loadProjectBtn").click();
+    tidySkitRows(doc);
     hookSkitExport(win, d);
   });
+}
+// SkitScope の「セリフごとの字幕」の欄を、スタジオの中では分かりやすくする（道具を単体で使うときは変えない）
+//  ・文字の大きさの欄に「文字の大きさ」と書く（もとは「既定(4」で切れていた）
+//  ・ポーズは1種類しか無ければ隠す。表情は立ち絵を出すときだけ出し、「表情」と書く
+//  ・「(自動)」は「おまかせ」、normal は「ふつう」にする
+// 欄は台本を読み込むたび・ポーズを変えるたびに作り直されるので、変わるたびに直す
+function tidySkitRows(doc) {
+  const list = doc.getElementById("overrideList");
+  if (!list || list.dataset.studioTidy) return;
+  list.dataset.studioTidy = "1";
+  const legend = list.closest("fieldset") && list.closest("fieldset").querySelector("legend");
+  if (legend && legend.textContent.includes("個別上書き")) legend.textContent = "セリフごとに字幕を直す";
+  const wrap = (el, text) => {
+    if (el.parentElement && el.parentElement.classList.contains("studio-cap")) return;
+    const cap = doc.createElement("label");
+    cap.className = "studio-cap";
+    const s = doc.createElement("span");
+    s.textContent = text;
+    el.replaceWith(cap);
+    cap.append(s, el);
+  };
+  const fix = () => {
+    const mode = (doc.getElementById("charMode") || {}).value || "通常";
+    for (const row of list.querySelectorAll(".override-row")) {
+      const num = row.querySelector("input[type=number]");
+      if (num && !num.dataset.studio) {
+        num.dataset.studio = "1";
+        const def = (num.placeholder.match(/\d+/) || [""])[0];
+        num.placeholder = def;
+        num.title = def ? `空のときは ${def}` : "";
+        wrap(num, "文字の大きさ");
+      }
+      const [pose, expr] = row.querySelectorAll("select");
+      if (pose) {
+        const cap = pose.closest(".studio-cap") || pose;
+        if (pose.options.length <= 2 && !pose.value) cap.style.display = "none";   // 「おまかせ」と1種類だけ＝選ぶ意味がない
+        else wrap(pose, "ポーズ");
+      }
+      if (expr) {
+        wrap(expr, "表情");
+        expr.closest(".studio-cap").style.display = mode === "通常" ? "" : "none";  // シルエット・なしでは表情は見えない
+      }
+      for (const o of row.querySelectorAll("option")) {
+        if (o.textContent === "(自動)") o.textContent = "おまかせ";
+        else if (o.textContent === "normal") o.textContent = "ふつう";
+        else if (o.textContent === "standing") o.textContent = "立ち姿";
+      }
+    }
+  };
+  fix();
+  new doc.defaultView.MutationObserver(fix).observe(list, { childList: true, subtree: true });
+  const cm = doc.getElementById("charMode");
+  if (cm) cm.addEventListener("change", fix);
 }
 async function reloadTool(slot) {
   const h2v = slot === "h2v", busy = frameExporting(h2v ? "frH2V" : "frSkit");

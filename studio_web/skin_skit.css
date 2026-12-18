@@ -27,3 +27,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:none;box-s
 #progress{color:#475569}
 .hint{color:#64748b}
 #exportOverlay{background:rgba(15,23,42,.84);color:#fff}
+/* スタジオの中だけ：セリフごとの欄の上に小さく名前を書く（studio.js の tidySkitRows） */
+.studio-cap{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:#475569;font-weight:600}
+.studio-cap input[type=number]{width:88px!important}
+.studio-cap select{width:120px}
