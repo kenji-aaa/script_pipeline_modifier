@@ -934,6 +934,44 @@ def vv_voice_by_name(speaker):
     return (normal or exact)[0][0]
 
 
+def _note_speaker_voice(st, speaker, sid):
+    """話す人に使った VOICEVOX のキャラクターを覚える（字幕の帯に、台本の名前ではなく声の名前を出すため）。"""
+    who = getattr(_USED, "who", None)
+    if who is None or not speaker or engine(st) != "voicevox":
+        return
+    name = vv_name(sid)
+    if not name.startswith("ID "):
+        who[speaker] = name
+
+
+def speaker_voice_names(timeline_path, log=print):
+    """話す人（台本の名前）→ 声のキャラクター名。音声ごとの記録から集め、記録の無い話す人は今の設定の声で補う。
+    VOICEVOX でなければ・名前が引けなければ、その人は入れない（台本の名前のまま）。"""
+    out = {}
+    for mmxp in sorted(Path(timeline_path).parent.parent.glob("*.mmxp")):
+        try:
+            items = json.loads(mmxp.read_text(encoding="utf-8")).get("items") or []
+        except (OSError, ValueError):
+            continue
+        for it in items:
+            for k, v in (it.get("speakerVoices") or {}).items():
+                out.setdefault(k, v)
+    st = settings()
+    if engine(st) == "voicevox":
+        rest = [sp for sp in st.get("speakerMap") or [] if sp.get("speaker") and sp["speaker"] not in out
+                and sp.get("vvVoice") not in (None, "")]
+        if rest:
+            try:
+                vv_speakers(st, log)           # 名前を引くため（エンジンが動かなければ引けないまま）
+            except Exception:
+                pass
+            for sp in rest:
+                n = vv_name(sp["vvVoice"])
+                if not n.startswith("ID "):
+                    out[sp["speaker"]] = n
+    return out
+
+
 def used_voicevox(timeline_path, log=print):
     """その動画の音声に使った VOICEVOX のキャラクター（クレジット用。使っていなければ []）。
     音声ごとの記録（voices）から集める。記録の無い古い音声は、今の設定の声で補う。"""
@@ -1176,6 +1214,7 @@ def make_narration(text, dst, st, log=print, labels=None):
                 warned.add(spk)
                 log(f"    ⚠ 話者「{spk}」の声が決まっていないので、ナレーションの声で読みます（声と間の設定の「対話の話者」で選べます）")
             v, sp = _voice(st, spk) if spk else (vid, speed)
+            _note_speaker_voice(st, spk, v)
             audio, c = synth(say, v, sp, st, emo, log)
             chars += c
             f = Path(tmp) / f"p{i:03d}.mp3"
@@ -1247,6 +1286,7 @@ def make_dialogue(text, dst, st, log=print, display=None):
             if not _has_voice(st, sp):
                 log(f"    ⚠ 話者「{sp}」の声が決まっていないので、ナレーションの声で読みます")
             vid, speed = _voice(st, sp)
+            _note_speaker_voice(st, sp, vid)
             start = cursor
             for emo, chunk in _emotion_chunks(line, st.get("emotion") or None):
                 audio, c = synth(chunk, vid, speed, st, emo, log)
@@ -1410,6 +1450,7 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
         if need:
             log(f"    スライド{it['n']}（{'対話' if it['kind'] == 'dialogue' else 'ナレーション'}）を作っています …")
             _USED.names = []
+            _USED.who = {}
             try:
                 if it["kind"] == "dialogue":
                     c = make_dialogue(it["text"], f, st, log, display=it["display"])
@@ -1427,7 +1468,11 @@ def generate(project_dir, name, script_path, st=None, only=None, force=False, lo
             rec.pop("voices", None)
             if _USED.names:                    # クレジット用：この音声に使ったキャラクター
                 rec["voices"] = list(dict.fromkeys(_USED.names))
+            rec.pop("speakerVoices", None)
+            if getattr(_USED, "who", None):    # 字幕の帯の名前用：話す人 → 使った声のキャラクター
+                rec["speakerVoices"] = dict(_USED.who)
             _USED.names = None
+            _USED.who = None
             log(f"      → {duration(f):.1f}秒・{c}文字")
             p_done += plan[k - 1]
             if progress:

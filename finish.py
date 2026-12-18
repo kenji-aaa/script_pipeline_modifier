@@ -1045,6 +1045,27 @@ def telop_speakers(entries):
     return many if len(many) >= 2 else []
 
 
+def voice_names_for_band(who, cols, timeline_path, log=print):
+    """帯の字幕に出す名前を、台本の話す人の名前から、選んだ声のキャラクター名（VOICEVOX）にする（12/18）。
+    色は台本の名前で決めたものをそのまま使う。声の名前が引けない人は台本の名前のまま。
+    2人が同じキャラクターの声だと見分けられないので、そのときは台本の名前のままにする。"""
+    names = [n for n in dict.fromkeys(who) if n]
+    if not names:
+        return who, cols
+    try:
+        import tts
+        vmap = tts.speaker_voice_names(timeline_path, log)
+    except Exception:
+        vmap = {}
+    shown = {n: vmap.get(n) or n for n in names}
+    if len(set(shown.values())) < len(names):
+        log("    テロップ：同じキャラクターの声の人がいるので、帯の名前は台本の名前のままにします")
+        return who, cols
+    if any(shown[n] != n for n in names):
+        log("    テロップ：帯の名前は声の名前にします（" + "・".join(f"{n}→{shown[n]}" for n in names if shown[n] != n) + "）")
+    return [shown[w] if w else w for w in who], {shown[n]: c for n, c in cols.items()}
+
+
 def speaker_colors(names):
     """話す人ごとの字幕の色：声と間の設定の「対話の話者」で選んだ色、無ければ候補を順に。"""
     try:
@@ -2347,7 +2368,8 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
     if entries:
         srt = out_dir / f"{name}_テロップ.srt"
         cols = speaker_colors([n for n in dict.fromkeys(who) if n]) if any(who) else {}
-        save_speakers(srt, entries, who, cols)     # 行ごとの話す人（帯の字幕の名前・柱の色。手で直したテロップにも時間で合わせる）
+        shown, shown_cols = voice_names_for_band(who, cols, timeline_path, log)
+        save_speakers(srt, entries, shown, shown_cols)     # 行ごとの話す人（帯の字幕の名前・柱の色。手で直したテロップにも時間で合わせる）
         keep = kept_edit(srt, telop_srt, plan["duration"], lead)
         if keep is not None and keep is not False:
             # 字幕調整の画面で手で直したもの：元のテロップも動画の長さも同じなら、そのまま使う
