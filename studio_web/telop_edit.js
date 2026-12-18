@@ -1218,7 +1218,7 @@
     let job = null;
     if (mix.rebuild) {
       const why = changed.length ? `動画を組み立てたあとに、素材（${changed.join("・")}）が変わりました。`
-                                 : "音（BGM・音量）の設定が、いまの動画と違います。";
+                                 : "BGM・音量・スライドの切り替えの設定が、いまの動画と違います。";
       if (!await ask({ title: "動画を組み立て直してから書き出します", note: why + "\n動画を組み立て直してから、テロップを焼き込みます（数分かかります）。", ok: "組み立て直して書き出す" })) return;
       job = await runJob({ ...mix.body, name, premiere: false, premiereProject: false, mp4: true, burn: true },
                          "動画を組み立て直して、テロップ入りで書き出す");
@@ -1398,7 +1398,8 @@
     const rec = it.mix;
     if (!rec) return { rebuild: !!TE.bgmTouched, body };       // 前の版で作った動画：BGM を触ったときだけ作り直す
     if (typeof body === "string") return { rebuild: !!TE.bgmTouched, body, rec };
-    return { rebuild: canon(body.bgm, body.narrationGain) !== canon(rec.bgm, rec.narrationGain), body, rec };
+    const trans = "slideTransition" in rec && rec.slideTransition !== (body.slideTransition && !$("finTrans").disabled ? body.slideTransition : null);
+    return { rebuild: canon(body.bgm, body.narrationGain) !== canon(rec.bgm, rec.narrationGain) || trans, body, rec };
   }
   function renderBgmNow() {
     const it = TE.item;

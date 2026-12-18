@@ -834,7 +834,7 @@ def _note_source(srt, source, duration):
 MIX_FILE = ".仕上げの音.json"            # 完成フォルダ：テロップなしの MP4 に入れた BGM・声の音量の記録
 
 
-def record_mix(mp4, bgm, narration_gain, inputs=None, scenes=None):
+def record_mix(mp4, bgm, narration_gain, inputs=None, scenes=None, transition="?"):
     """テロップなしの MP4 に入れた音の設定を記録する（字幕調整の画面で、変わったら組み立て直すため）。
     inputs：作るのに使った素材（{名前: パス}）。あとで素材が変わったか（書き出し直しが要るか）を調べるのに使う。
     動画フォルダの中の素材は、動画フォルダからの相対の位置で覚える（動画フォルダの名前を変えても追えるように）。"""
@@ -853,6 +853,8 @@ def record_mix(mp4, bgm, narration_gain, inputs=None, scenes=None):
             if proj in rp.parents:
                 ins[k]["rel"] = str(rp.relative_to(proj))
     data[mp4.name] = {"bgm": bgm, "narrationGain": narration_gain, "mtime": mp4.stat().st_mtime, "inputs": ins}
+    if transition != "?":      # 仕上げでかけたスライドの切り替え（None：スライドの動画に切り替えが入っていて足していない）
+        data[mp4.name]["slideTransition"] = transition
     if scenes:      # スライドごとの、完成の動画での時刻（字幕調整の画面で「いまスライド何枚目か」を出す）
         data[mp4.name]["scenes"] = scenes
     write_text_atomic(f, json.dumps(data, ensure_ascii=False, indent=1))
@@ -2377,7 +2379,7 @@ def finish(timeline_path, slides_video, dialogue_videos, out_dir, name, telop_sr
         for k, v in sorted((dialogue_videos or {}).items()):
             ins[f"対話の動画（スライド{k}）"] = v
         record_mix(clean, bgm if bgm and bgm.get("on") else None, plan.get("narrationGain"), ins,
-                   scenes=scenes_from_plan(plan, timeline_path))
+                   scenes=scenes_from_plan(plan, timeline_path), transition=tr if baked == "none" else None)
         # 字幕調整の画面での焼き込みも、同じ形にする。組み立てに失敗したときは記録を変えない
         # （先に書くと、古い形の MP4 に新しい形の字幕を焼き込んでしまう）
         save_screen(out_dir, plan["screen"])

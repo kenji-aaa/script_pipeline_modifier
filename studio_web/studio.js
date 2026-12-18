@@ -1737,7 +1737,12 @@ if (!$("finTrans").value) $("finTrans").value = "push";
 $("finTrans").onchange = () => {
   try { localStorage.setItem("studio.finTrans", $("finTrans").value); } catch (e) { /* 覚えられなくても動く */ }
   renderFinTrans();
+  renderFinNow();
 };
+// いま選んでいる切り替え（スライドの動画に切り替えが入っていて選べないときは null＝足さない）
+const finTransNow = () => ($("finTrans").disabled ? null : $("finTrans").value);
+// 書き出した動画と、いま選んでいる切り替えが違うか（記録の無い前の動画は比べない）
+const transChanged = (rec) => rec !== "?" && rec !== undefined && rec !== finTransNow();
 function renderFinTrans() {
   const v = PROJ && PROJ.materials.find((m) => m.path === $("finSlides").value);
   const baked = v && v.baked === "baked";
@@ -1793,9 +1798,11 @@ function renderFinNow() {
       text = t.telop ? "音声が変わったので、テロップを作り直します。" : "テロップを作ります（台本の文字を、声に合わせて出します。費用はかかりません）。";
       btn = $("btnTelop").textContent || "テロップを作る"; act = () => $("btnTelop").click();
     } else { text = `下の「使用する素材一覧」で ⚠・未の所をそろえてください（${notReady.join("・")}）。`; }
-  } else if (!ds || !ds.clean || ds.warn.some((w) => w.includes("素材が変わっています"))) {
+  } else if (!ds || !ds.clean || ds.warn.some((w) => w.includes("素材が変わっています")) || transChanged(ds.transition)) {
     step = 1;
-    text = ds && ds.clean ? "スライドや動画を作り直したので、動画を組み立て直します（数分）。終わると字幕の調整画面が開きます。"
+    text = ds && ds.clean && transChanged(ds.transition) && !ds.warn.some((w) => w.includes("素材が変わっています"))
+      ? "スライドの切り替えを変えたので、動画を組み立て直します（数分）。終わると字幕の調整画面が開きます。"
+      : ds && ds.clean ? "スライドや動画を作り直したので、動画を組み立て直します（数分）。終わると字幕の調整画面が開きます。"
       : "素材がそろいました。動画を組み立てます（数分）。終わると字幕の調整画面が開きます。";
     btn = "動画を組み立てて、字幕の調整を開く"; act = () => $("btnTelopEdit").click();
   } else if (!ds.burned || ds.warn.some((w) => w.includes("書き出し直していません"))) {

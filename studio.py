@@ -432,7 +432,10 @@ def deliver_sets(d):
                         "仕上げの「動画を書き出す」で書き出し直してください")
         if (fd / f".{name}_テロップ入り.書き出し中.mp4").is_file() or (fd / f".{name}.書き出し中.mp4").is_file():
             warn.append("書き出しの途中のファイルがあります（書き出し中か、途中で止まった書き出しの残りです）")
-        out.append({"name": name, **info, "ok": bool(info["burned"] and info["clean"]), "warn": warn})
+        mix = FN.load_mix(files["clean"]) if info["clean"] else None
+        # 書き出したときのスライドの切り替え（"?"：記録が無い＝前の版で書き出した。None：切り替え入りの動画で、足していない）
+        trans = mix.get("slideTransition", "?") if mix else "?"
+        out.append({"name": name, **info, "ok": bool(info["burned"] and info["clean"]), "warn": warn, "transition": trans})
     return out
 
 
@@ -1992,7 +1995,8 @@ def run_finish(job, body):
                      narration_gain=body.get("narrationGain"),
                      slides_json=body.get("slidesJson"), bgm=body.get("bgm"),
                      premiere_project=bool(body.get("premiere")) and bool(body.get("premiereProject")),
-                     title=title, credits=credits, insert_title=bool(body.get("titleCard", False)))
+                     title=title, credits=credits, insert_title=bool(body.get("titleCard", False)),
+                     slide_transition=body.get("slideTransition"))
     return {"files": made, "outDir": str(d / FINISH_DIR)}
 
 
