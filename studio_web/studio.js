@@ -3843,6 +3843,7 @@ function jobBanner(job, state, extra) {
     $("jbIcon").textContent = state === "done" ? "✅" : "❌";
     $("jbTitle").textContent = state === "done" ? `「${job.title}」が終わりました` : `「${job.title}」が止まりました`;
     $("jbSub").textContent = state === "done" ? "次の工程に進めます。" : "下の記録を見てください。直したら、もう一度押してください。";
+    if (state === "error" && job === JOB) showLog(true);
     if (state === "done") JB_HIDE = setTimeout(() => { if (!JOB) b.hidden = true; }, 6000);
     return;
   }
@@ -3890,7 +3891,14 @@ function jobProgress(job) {
   $("jbEta").textContent = text;
   box.hidden = false;
 }
-$("jbLog").onclick = () => { $("logbar").hidden = false; $("logbar").classList.remove("folded"); $("btnLogToggle").textContent = "たたむ"; $("log").scrollTop = $("log").scrollHeight; };
+// 作業の記録（下の黒い欄）は、ふだんは出さない。上の帯の「記録を見る」で開く・止まったときは自動で開く
+function showLog(open) {
+  $("logbar").hidden = !open;
+  $("logbar").classList.remove("folded");
+  $("jbLog").textContent = open ? "記録を閉じる" : "記録を見る";
+  if (open) $("log").scrollTop = $("log").scrollHeight;
+}
+$("jbLog").onclick = () => showLog($("logbar").hidden);
 $("jbClose").onclick = () => jobBanner(null);
 
 // ---- 作業は動画ごと ----
@@ -3919,10 +3927,8 @@ function unparkJob(dir) {
   JOB = job;
   clearInterval(JB_TIMER); JB_TIMER = null;
   jobBanner(job, job.state || "running");
-  $("logbar").hidden = false;
-  $("logbar").classList.remove("folded");
   $("log").textContent = job.logText || "";
-  $("log").scrollTop = $("log").scrollHeight;
+  showLog(job.state === "error");
   $("jobTitle").textContent = job.title;
   $("jobStatus").textContent = job.statusText || "実行中…";
   setButtons(true);
@@ -3941,12 +3947,9 @@ function watchJob(job, fresh) {
   jobBanner(job, "running");
   if (PROJ) renderSide();          // 次にやること：作業中は「終わるまで待つ」に
   $("next1").hidden = $("next2").hidden = true;
-  $("logbar").hidden = false;
-  $("logbar").classList.remove("folded");
   $("log").textContent = job.logText;
   $("jobTitle").textContent = job.title;
-  const tg = $("btnLogToggle");
-  if (tg) tg.textContent = "たたむ";
+  showLog(false);
   setButtons(true);
   pollJob(job);
   return job;
@@ -4091,10 +4094,7 @@ function showNext(kind, r) {
   }
   el.hidden = false;
 }
-$("btnLogToggle").onclick = () => {
-  $("logbar").classList.toggle("folded");
-  $("btnLogToggle").textContent = $("logbar").classList.contains("folded") ? "ひらく" : "たたむ";
-};
+$("btnLogToggle").onclick = () => showLog(false);
 
 // ---- 画像の確認 ----
 let REVIEW_OPEN = false;
