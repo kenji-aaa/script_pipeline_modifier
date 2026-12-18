@@ -431,26 +431,26 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
           <a class="ce-more" href="/static/manual/index.html#t6" target="_blank" rel="noopener">？ くわしい使い方</a></details>
         <article class="card fin-now" id="finNow"></article>
         <article class="card ready"><details id="finReadyBox" open>
-          <summary class="card-title">素材のそろい具合 <span class="ready-sum" id="finReadySum"></span></summary>
+          <summary class="card-title">1本にまとめる音声と動画 <span class="ready-sum" id="finReadySum"></span></summary>
           <div class="row"><label>音声（timeline）</label><span id="finTimeline" class="meta"></span></div>
           <div id="finAudioNote"></div>
           <div class="row"><label>テロップ</label><span id="finTelop"></span>
             <button class="ghost small" id="btnTelop"></button></div>
           <div class="row"><label>スライドの動画</label><select id="finSlides"></select></div>
-          <div class="row"><label>スライドの切り替え</label><select id="finTrans">
-              <option value="push">プッシュ（左へ押し出す）</option><option value="fade">フェード</option>
-              <option value="wipe">ワイプ</option><option value="none">なし（カット）</option></select>
-            <span class="note" id="finTransNote">スライドとスライドのつなぎ目にかけます（1秒）</span></div>
           <div id="finSlidesNote"></div>
           <div id="finDialogues"></div>
           <p class="note">html2video・SkitScope で書き出した MP4 は、自動で「動画素材」に保存され、ここで選べます。</p>
         </details></article>
         <article class="card" style="margin-top:14px">
-          <h3 class="card-title">BGM とファイル名を決める</h3>
+          <h3 class="card-title">BGM・スライドの切り替え・ファイル名を決める</h3>
           <p class="fin-lead">スライド・対話・声・BGM を1本の動画にまとめるときの設定です。ふつうはこのままで大丈夫です。</p>
           <div class="row checks"><label>BGM</label>
             <label class="chk"><input type="checkbox" id="finBgm"> BGM を付ける<span class="note">（章ごとに曲が変わり、最後はエンディングの曲）</span></label></div>
           <div id="finBgmList" class="pick-list" hidden></div>
+          <div class="row"><label>切り替え</label><select id="finTrans">
+              <option value="push">プッシュ（左へ押し出す）</option><option value="fade">フェード</option>
+              <option value="wipe">ワイプ</option><option value="none">なし（カット）</option></select>
+            <span class="note" id="finTransNote">スライドとスライドのつなぎ目にかけます（1秒）</span></div>
           <div class="row"><label>ファイル名</label><input id="finName" style="flex:1;max-width:420px"></div>
           <details class="more" id="finMore">
             <summary class="note">詳しい設定（ふつうは変えなくて大丈夫です）</summary>
