@@ -288,6 +288,41 @@ STAGES = {"making": "素材作成中", "editing": "編集中", "review": "確認
 STATUS_LOCK = threading.Lock()
 
 
+def video_dir_for(path):
+    """ファイル（またはフォルダ）が属する動画のフォルダ。動画\・動画\講座\・動画\○○\…の3段まで上って、
+    記録（.studio_status.json）のあるフォルダを選ぶ。無ければいちばん近いフォルダ（記録が無い＝担当もいない）"""
+    p = Path(path)
+    first = p if p.is_dir() else p.parent
+    for d in (first, first.parent, first.parent.parent):
+        if (d / STATUS_FILE).is_file() and in_root(d):
+            return d
+    return first
+
+
+# 担当でない人の直接の保存を断る（12/20）。作業（/api/run）は PART_OF_JOB で断っている。
+# 入り口 → (その工程, 動画のフォルダを決めるのに使う body の欄)。全部の動画で共通の辞書・設定は、ここでは止めない
+SAVE_PARTS = {"/api/scriptSave": ("script", "path"), "/api/scriptDropDialogue": ("script", "path"),
+              "/api/ttsReading": ("tts", "dir"), "/api/slideTiming": ("tts", "dir"),
+              "/api/preparedImage": ("slides", "script"), "/api/telopSave": ("finish", "srt"),
+              "/api/telopNames": ("finish", "dir")}
+
+
+def save_part_of(path, body):
+    """その保存が、どの工程の・どの動画のものか。(工程, 動画のフォルダ) か None"""
+    if path == "/api/ttsDict" and body.get("scope") == "local":
+        part, key = "tts", "dir"
+    elif path == "/api/telopStyle" and body.get("scope") in ("video", "dropVideo"):
+        part, key = "finish", "dir"
+    elif path in SAVE_PARTS:
+        part, key = SAVE_PARTS[path]
+    else:
+        return None
+    where = body.get(key)
+    if not where:
+        return None
+    return part, video_dir_for(where)
+
+
 def slides_video_dir(slides_json, project=None):
     """slides.json が属する動画のフォルダ。スライドのフォルダは 動画\○○_スライド\ か 動画\サブ\○○_スライド\。
     画面が送る project（開いている動画）に入っていればそれ。無ければ、記録（.studio_status.json）のある方を選ぶ"""
@@ -2949,6 +2984,11 @@ class Handler(BaseHTTPRequestHandler):
                        "tts": run_tts, "ttsExport": run_tts_export, "slidesPartial": run_slides_partial,
                        "mergeScript": run_merge_script, "readCheck": run_read_check,
                        "regenImage": run_regen_image}
+            sp = save_part_of(path, body) if self._role(q) != "admin" else None
+            if sp and self._ok_path(q, str(sp[1])):      # 担当でない人の直接の保存は断る（画面でも止めているが、サーバーでも）
+                block = part_owner_block(sp[1], None, self._user(q), False, part=sp[0])
+                if block:
+                    return self._send(409, {"error": block, "partOwner": True})
             if path in ("/api/scriptDropDialogue", "/api/scriptSave") and self._ok_path(q, body.get("path", "")):
                 busy = busy_writer(Path(body["path"]).parent, SCRIPT_WRITERS)
                 if busy:
@@ -3097,6 +3137,9 @@ class Handler(BaseHTTPRequestHandler):
                 fn = runners.get(body.get("kind"))
                 if not fn:
                     return self._send(400, {"error": "不明な作業"})
+                if self._role(q) != "admin" and PART_OF_JOB.get(body["kind"]) and not body.get("project"):
+                    # 担当を確かめられない依頼は断る（スタジオの画面はいつも開いている動画を付けて送る）
+                    return self._send(400, {"error": "どの動画の作業か分かりません。画面を読み直してから、もう一度押してください。"})
                 block = part_owner_block(body.get("project"), body["kind"], self._user(q), self._role(q) == "admin")
                 if block:
                     return self._send(409, {"error": block, "partOwner": True})
