@@ -845,7 +845,10 @@ async function onFlow(e) {
   if (act === "approve" && !confirm("承認して完成にしますか？\n完成にすると、だれも変更できなくなります。")) return;
   if (act === "reopen" && !confirm("完成を取り消して、編集中に戻しますか？")) return;
   if (act === "release" && !confirm("担当を外して、素材作成中に戻しますか？")) return;
-  flowAction(act);
+  await flowAction(act);
+  // 編集を始めたとき、いま開いている工程に担当がいなければ、その工程の担当にもなる（右の「担当になる」と同じ結果にする）
+  const part = TAB_PART[TAB];
+  if (act === "startEdit" && PROJ && part && PROJ.parts && PROJ.parts[part] && !PROJ.parts[part].owner) partAction("take");
 }
 $("flowBar").addEventListener("click", onFlow);
 $("flowMenu").addEventListener("click", onFlow);
@@ -1117,7 +1120,7 @@ NARROW.addEventListener("change", placeSide);
 try { FOLDED = localStorage.getItem("studio.folded") === "1"; } catch (e) {}
 function applyFold() {
   $("projectView").classList.toggle("folded", FOLDED);
-  $("btnFold").textContent = FOLDED ? "▼ ひらく" : "▲";
+  $("btnFold").textContent = FOLDED ? "▼ ひらく" : "▲ たたむ";
   placeSide();
   $("foldName").textContent = PROJ ? PROJ.name : "";
 }
@@ -1253,9 +1256,68 @@ function applyToolLocks() {
   if (!el && note) { el = document.createElement("span"); el.id = "toolLock"; el.className = "tool-lock"; el.setAttribute("role", "status"); $("toolLine").appendChild(el); }
   if (el) { el.textContent = note ? `🔒 ${note}` : ""; el.hidden = !note; }
 }
+document.addEventListener("click", (e) => {      // 「○○へ →」のボタン：その工程のタブを開く
+  const b = e.target.closest("[data-goto-tab]");
+  if (b) showTab(b.dataset.gotoTab);
+});
+// ---- 台本作成・スライド作成の「作り直すとき」の欄：できたものがあるときは、たたんでおく ----
+let REDO_DIR = null;
+function setRedo(pane, open) {
+  pane.classList.toggle("redo-open", open);
+  const h = pane.querySelector(":scope > .redo-head");
+  if (h) h.setAttribute("aria-expanded", String(open));
+}
+function openRedo(el) {                 // 次にやることのボタンが、たたんだ欄の中にあれば開く
+  const pane = el && el.closest(".pane.has-out");
+  if (pane && el.closest(".make-card, .pic-card")) setRedo(pane, true);
+}
+document.addEventListener("click", (e) => {
+  const h = e.target.closest(".pane.has-out > .redo-head");
+  if (h) setRedo(h.parentElement, !h.parentElement.classList.contains("redo-open"));
+});
+document.addEventListener("keydown", (e) => {
+  const h = e.target.closest && e.target.closest(".pane.has-out > .redo-head");
+  if (h && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); h.click(); }
+});
+// ---- 担当でない人が、台本・音声・スライド・字幕を作り直さないようにする（12/20）
+// 書き出しの道具（applyToolLocks）と同じく、押されたら止めて理由を出す。工程の上にも、担当がだれかを書いておく
+const PANE_LOCKS = { "1": ["script", ["btnScript", "applyScript"], "台本"], v: ["tts", ["btnTts", "btnTtsGap"], "音声"],
+                     "2": ["slides", ["btnSlides", "btnPictures"], "スライド"], "5": ["finish", ["btnTelop", "btnTelopEdit"], "仕上げ"] };
+// 一覧の中のボタン（台本の確認・修正、スライドの作り直す ▾、音声の読み など）は描き直しで消えるので、押したときに調べる
+const PANE_LOCK_ACTS = { "1": '[data-act="editScript"],[data-act="dropDialogue"]',
+                         v: "[data-tts-read]",
+                         "2": '[data-act="applyScript"],[data-act="images"],[data-act="partial"],[data-act="rebuild"],[data-act="retheme"]' };
+document.addEventListener("click", (e) => {
+  let b = e.target.closest && e.target.closest("[data-pane-locked]"), msg = b && b.dataset.paneLocked;
+  if (!b && PROJ && PANE_LOCK_ACTS[TAB] && e.target.closest) {
+    const a = e.target.closest(`.pane[data-pane="${TAB}"] :is(${PANE_LOCK_ACTS[TAB]})`);
+    const owner = a && partLockOwner(PANE_LOCKS[TAB][0]);
+    if (owner) { b = a; msg = `${PANE_LOCKS[TAB][2]}の担当は${owner}さんです。直せるのは、担当の人か管理者だけです（代わるときは「この工程の担当」から頼んでください）。`; }
+  }
+  if (!b) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  toast(msg, "error");
+}, true);
+function applyPaneLocks() {
+  for (const [tab, [part, ids, label]] of Object.entries(PANE_LOCKS)) {
+    const owner = PROJ ? partLockOwner(part) : "";
+    const msg = owner ? `${label}の担当は${owner}さんです。作ったり作り直したりできるのは、担当の人か管理者だけです（代わるときは「この工程の担当」から頼んでください）。` : "";
+    for (const id of ids) {
+      const b = $(id);
+      if (!b) continue;
+      if (owner) b.dataset.paneLocked = msg; else delete b.dataset.paneLocked;
+    }
+    const pane = document.querySelector(`.pane[data-pane="${tab}"]`);
+    if (!pane) continue;
+    let el = pane.querySelector(":scope > .pane-lock");
+    if (!el && owner) { el = document.createElement("p"); el.className = "pane-lock"; el.setAttribute("role", "status"); pane.prepend(el); }
+    if (el) { el.textContent = owner ? `🔒 ${msg}` : ""; el.hidden = !owner; }
+  }
+}
 function renderParts() {
   if (!PROJ || !PROJ.parts) return;
   applyToolLocks();
+  applyPaneLocks();
   const P = PROJ.parts, me = ST.user, admin = IS_ADMIN();
   for (const k of Object.values(TAB_PART)) {
     const x = P[k], el = $("tp-" + k);
@@ -1282,8 +1344,9 @@ function renderParts() {
     (can ? `<button class="small" data-part="confirm">もう一度確定する</button><button class="ghost small" data-part="unconfirm">確定を取り消す</button>` : "");
   else if (x.confirmed) conf = `<span class="ok">✓ 確定</span><span class="note">（${esc(x.confirmed.by)}さん ${esc(shortDate(x.confirmed.at))}）</span>` +
     (can ? `<button class="ghost small" data-part="unconfirm">確定を取り消す</button>` : "");
-  else conf = can ? `<button class="ghost small" data-part="confirm" ${x.hasFiles ? "" : "disabled title='まだファイルがありません'"}>この工程を確定する</button>` :
-    `<span class="note">未確定</span>`;
+  else conf = can ? `<button class="ghost small" data-part="confirm" ${x.hasFiles ? `title="この工程が終わったら押します。ほかの人に「できあがった」と知らせる印です"` : "disabled"}>この工程を確定する</button>`
+      + (x.hasFiles ? "" : `<span class="note">（できあがったら押せます）</span>`) :
+    `<span class="note">まだ確定していません</span>`;
   $("partBar").innerHTML = `${ownerHtml}<span class="spacer"></span>${conf}`;
 }
 async function partAction(action, extra) {
@@ -1299,9 +1362,13 @@ async function partAction(action, extra) {
     if (e.status === 409) await reopenIf(dir); else renderParts();   // 断られたら今の担当に描き直す
   }
 }
-$("partBar").addEventListener("click", (e) => {
+$("partBar").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-part]");
-  if (b) partAction(b.dataset.part, b.dataset.name != null ? { name: b.dataset.name } : undefined);
+  if (!b) return;
+  await partAction(b.dataset.part, b.dataset.name != null ? { name: b.dataset.name } : undefined);
+  // 工程の担当になったとき、動画がまだ「素材作成中」なら、編集の担当にもなる（担当のボタンを2つ押さなくていいように。12/20）
+  if (b.dataset.part === "take" && PROJ && ST.serverMode && (PROJ.status || {}).stage === "making"
+      && ((PROJ.parts || {})[TAB_PART[TAB]] || {}).owner === ST.user) flowAction("startEdit");
 });
 
 // ---- 右の欄：次にやること・この動画の状態・素材の新しさ ----
@@ -1392,7 +1459,7 @@ function renderSide() {
   const go = () => (n.act ? n.act() : showTab(n.tab));
   // 視線を1か所に：次にやることがこのタブのボタンなら、そのボタンを光らせ、右の欄のボタンは控えめにする（12/18）
   document.querySelectorAll(".next-here").forEach((b) => b.classList.remove("next-here"));
-  if (n.target && !busyJob) n.target.classList.add("next-here");
+  if (n.target && !busyJob) { n.target.classList.add("next-here"); openRedo(n.target); }
   $("nextCard").innerHTML = `${stepIcon(n.tab || (n.act ? "5" : ""), "sicon big")}<b>次にやること</b><p>${esc(n.text)}</p>${n.label ? `<button id="nextGo"${n.target ? ' class="ghost"' : ""}>${esc(n.label)}${n.here ? "" : " →"}</button>` : ""}`;
   if ($("nextGo")) $("nextGo").onclick = go;
   const bg = bgJobsNote();               // 別の動画で動いている作業（終わったら知らせる）
@@ -1479,6 +1546,10 @@ function renderProject() {
       <span class="acts">${d ? `<button class="ghost small" data-act="dropDialogue" data-path="${esc(s)}" title="対話の場面のスライドを台本から外します（前の版は「台本の履歴」に残ります）">対話を外す</button>` : ""}<button class="ghost small" data-act="editScript" data-path="${esc(s)}">確認・修正</button></span>
       ${outline ? `<ol class="script-outline">${outline}</ol>` : ""}</div>`;
   }).join("") || `<p class="note">まだ完成台本がありません。</p>`;
+  if (REDO_DIR !== p.dir) {      // 別の動画を開いたら、「作り直すとき」の欄はたたみ直す
+    REDO_DIR = p.dir;
+    document.querySelectorAll(".pane.redo-open").forEach((x) => setRedo(x, false));
+  }
   document.querySelector('[data-pane="1"]').classList.toggle("has-out", p.scripts.length > 0);   // できたものを上に
   mark("m1", p.scripts.length ? "ok" : "", p.scripts.length ? "✓" : "");
   // 音声の印：音声のタブを開く前でも、動画用の書き出し（timeline.json）があれば ✓
@@ -1677,7 +1748,7 @@ function guessDialogue(n, t) {
 function renderFinish() {
   const t = ttsOf(CARRY.timeline);
   const fin = (CARRY.finish ||= {});
-  $("finTimeline").textContent = t ? `${t.name}（${Math.round(t.totalSec)}秒・対話 ${t.dialogueSlides.length}件）` : "timeline.json がありません（4 スライドを動画に で選んでください）";
+  $("finTimeline").textContent = t ? `${t.name}（${Math.round(t.totalSec)}秒・対話 ${t.dialogueSlides.length}件）` : (PROJ.scripts.length ? "まだ音声がありません（「音声」のタブで作ります）" : "まだ音声がありません（台本を作ってから、「音声」のタブで作ります）");
   const telopStale = t && t.telop && t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK;
   $("finTelop").innerHTML = !t ? "" : telopStale
     ? `<span class="warnline" title="${esc(baseName(t.telop))}">! 前の音声で作ったテロップです（テロップ ${when(t.telopMtime)}・音声 ${when(t.timelineMtime)}）。作り直してください</span>`
@@ -1721,7 +1792,12 @@ function renderFinish() {
   $("btnFinish").disabled = !t;
   renderFinWhat();
   if ($("finPremiere").checked) $("finMore").open = true;      // Premiere 用を選んでいる人には、閉じていても分かるように
-  $("finList").innerHTML = PROJ.finished.map((f) => `<div class="item"><span class="name">${esc(baseName(f))}</span>
+  // どれが完成品か分かるよう、ファイルごとに短い説明を付ける。テロップ入り（完成品）を先頭に
+  const finKind = (f) => /_テロップ入り\.mp4$/i.test(f) ? [0, "完成品（納品する動画）", "done"] : /\.mp4$/i.test(f) ? [1, "テロップなし"]
+    : /\.srt$/i.test(f) ? [2, "テロップの文字"] : /サムネイル/.test(f) ? [3, "サムネイル"] : [4, ""];
+  const finSorted = PROJ.finished.slice().sort((a, b) => finKind(a)[0] - finKind(b)[0]);
+  $("finList").innerHTML = finSorted.map((f) => `<div class="item"><span class="name">${esc(baseName(f))}${finKind(f)[1]
+      ? ` <span class="fin-kind${finKind(f)[2] ? " " + finKind(f)[2] : ""}">${finKind(f)[1]}</span>` : ""}</span>
     <span class="acts">${/\.mp4$/i.test(f) ? `<button class="small" data-act="watch" data-path="${esc(f)}">▶ 見る</button>` : ""}<button class="ghost small" data-act="open" data-path="${esc(f)}">開く</button></span></div>`).join("")
     + (PROJ.finished.length ? `<div class="row"><button class="ghost small" data-act="open" data-path="${esc(PROJ.finishDir)}">完成フォルダを開く</button></div>` : "")
     || `<p class="note">まだ書き出していません。</p>`;
@@ -1793,7 +1869,7 @@ function renderReady() {
   const bad = document.querySelectorAll(".ready .row.r-warn, .ready .row.r-none").length;
   const key = (PROJ && PROJ.dir) + "|" + (bad ? "bad" : "ok");
   if (READY_KEY !== key) { $("finReadyBox").open = !!bad; READY_KEY = key; }
-  $("finReadySum").textContent = bad ? `（⚠・未が ${bad}つ）` : "（✓ ぜんぶそろっています）";
+  $("finReadySum").textContent = bad ? `（まだそろっていないものが ${bad}つ）` : "（✓ ぜんぶそろっています）";
   $("finReadySum").className = "ready-sum " + (bad ? "issue" : "okline");
   renderFinNow();
 }
@@ -1814,7 +1890,7 @@ function renderFinNow() {
     else if (t && (!t.telop || (t.telopMtime && t.timelineMtime > t.telopMtime + MTIME_SLACK))) {
       text = t.telop ? "音声が変わったので、テロップを作り直します。" : "テロップを作ります（台本の文字を、声に合わせて出します。費用はかかりません）。";
       btn = $("btnTelop").textContent || "テロップを作る"; act = () => $("btnTelop").click();
-    } else { text = `下の「使用する素材一覧」で ⚠・未の所をそろえてください（${notReady.join("・")}）。`; }
+    } else { text = `下の「使用する素材一覧」で、まだそろっていないものをそろえてください（${notReady.join("・")}）。`; }
   } else if (!ds || !ds.burned || !ds.clean || ds.warn.some((w) => w.includes("素材が変わっています") || w.includes("書き出し直していません"))
              || transChanged(ds.transition)) {
     // 書き出しは最後の1回だけ（12/18）：字幕の調整画面は素材を並べた見本ですぐ開き、書き出すときに組み立てる
@@ -2684,9 +2760,12 @@ async function loadTts() {
   if (!PROJ) return;
   opt($("ttsScript"), PROJ.scripts.map((x) => [x, relName(x)]));
   if (CARRY.script) $("ttsScript").value = CARRY.script;
+  // 完成台本が無いときは、作るボタンなどを隠して「先に台本を作る」とだけ出す（押しても何も起きないボタンを並べない）
+  document.querySelector('.pane[data-pane="v"]').classList.toggle("no-script", !$("ttsScript").value);
   if (!$("ttsScript").value) {
     TTS = null;
-    $("ttsItems").innerHTML = `<p class="note">完成台本がありません。</p>`;
+    $("ttsItems").innerHTML = `<div class="empty-step"><p>まだ完成台本がありません。音声は、完成台本から作ります。</p>
+      <button type="button" data-goto-tab="1">台本作成へ →</button></div>`;
     $("ttsName").value = ""; $("ttsMmxp").innerHTML = ""; $("ttsCost").textContent = "";
     mark("mv", "", "");
     return;
@@ -4534,6 +4613,7 @@ function loadH2V(force) {
     }
     try { win.eval("if (state) state.slideTransitions = []"); } catch (e) { /* 古い html2video */ }
     hideH2VTransitions(doc);
+    tidyH2V(doc);
     const tlFile = tl ? await fetchFile(tl, "application/json") : null;
     if (!live()) return;
     if (tlFile) putFile(doc, "timelineInput", tlFile);
@@ -4553,8 +4633,43 @@ function hideH2VTransitions(doc) {
   const note = doc.createElement("p");
   note.className = "hint";
   note.textContent = "スライドの切り替え（プッシュ・フェードなど）は、ここでは付けません（なし＝カット）。「6 仕上げ」で付けます。"
-    + "あとで1枚だけ作り直したり、Premiere で並べ替えたりしても、つなぎ目に前の絵が残りません。";
+    + "あとで1枚だけ作り直したり、ほかの編集ソフトで並べ替えたりしても、つなぎ目に前の絵が残りません。";
   row.after(note);
+}
+// html2video の画面を、スタジオの中では簡単にする（12/20。道具を単体で使うときは変えない）
+//  ・「② 書き出し設定」は、スタジオの中では中身が切り替えの説明だけなので、書き出しの欄にまとめる
+//  ・吸い付き・ルーラー・画像や図形を挿入などの細かい道具は、「✏️ 文字や図形を直す道具」を押したときだけ出す
+function tidyH2V(doc) {
+  if (doc.__studioTidy) return;
+  doc.__studioTidy = true;
+  const h2s = [...doc.querySelectorAll("main .panel h2")];
+  const setH = h2s.find((x) => /^② 書き出し設定/.test(x.textContent.trim()));
+  const outH = h2s.find((x) => /^③ /.test(x.textContent.trim()));
+  if (setH && outH) {
+    const setP = setH.closest(".panel"), outP = outH.closest(".panel");
+    const shown = [...setP.querySelectorAll("input, select, textarea, button")].filter((e) => e.offsetParent);
+    if (!shown.length) {
+      for (const n of setP.querySelectorAll(":scope > p.hint")) if (n.offsetParent) outH.after(n);
+      setP.style.display = "none";
+      outH.textContent = "② 動画を書き出す";
+    }
+  }
+  const ids = ["snapToggle", "rulerToggle", "insertImageBtn", "insertTextBtn", "insertRectBtn", "insertCircleBtn"];
+  const tools = ids.map((id) => doc.getElementById(id)).filter(Boolean);
+  const nav = doc.getElementById("slideNav");
+  if (!nav || !tools.length) return;
+  const extra = [...tools, ...[...nav.querySelectorAll(":scope > span")].filter((s) => s.style.flexBasis === "100%"), doc.getElementById("editHintBox")].filter(Boolean);
+  const btn = doc.createElement("button");
+  btn.type = "button"; btn.className = "small"; btn.setAttribute("aria-expanded", "false");
+  const show = (on) => {
+    for (const el of extra) el.style.display = on ? "" : "none";
+    btn.textContent = on ? "✏️ 直す道具をしまう" : "✏️ 文字や図形を直す道具";
+    btn.setAttribute("aria-expanded", String(on));
+  };
+  btn.onclick = () => show(btn.getAttribute("aria-expanded") !== "true");
+  const play = doc.getElementById("playBtn");
+  (play || tools[0]).after(btn);
+  show(false);
 }
 // 書き出した動画に、切り替えが入っているか：none（入っていない）／baked（入っている）
 function h2vBakedTransition(win, doc) {

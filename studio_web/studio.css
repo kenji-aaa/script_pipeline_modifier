@@ -675,14 +675,18 @@ details.simple-more .sm-body{padding:6px 0 2px}
 .sm-body > button{margin:8px 8px 0 0}
 .sm-body > .note{display:block;margin-top:6px}
 
-/* 台本作成：作る欄を上に、完成台本は下に大きく（スライドの並びも見せる）（2026-11-17） */
-.pane[data-pane="1"].has-out .redo-head{display:none}
-.pane[data-pane="1"].has-out .make-card{order:1}
-.pane[data-pane="1"].has-out .next{order:2}
-.pane[data-pane="1"].has-out .out-head{order:3;margin-top:22px}
-.pane[data-pane="1"].has-out .out-list{order:4}
-.pane[data-pane="1"].has-out .editor{order:5}
-.pane[data-pane="1"].has-out #btnScript{background:var(--accent);color:#fff;border-color:var(--accent)}
+/* 台本作成・スライド作成：できたもの（完成台本・できたスライド）を上に。作り直す欄は下にたたむ（12/20）
+   前は作る欄が上にあり、見たいだけの人が「台本を作る」「スライドを作る」を押して作り直してしまいそうだった。
+   「▶ 作り直すとき」を押すと開く（studio.js の redo-head）。次にやることが作り直しのときは、自動で開く */
+.pane.has-out .stl-open{order:3}
+.pane.has-out .pic-card{order:6}
+.pane.has-out:not(.redo-open) > .make-card,.pane.has-out:not(.redo-open) > .pic-card{display:none!important}
+.pane:not(.has-out) > .redo-head{display:none!important}
+.pane[data-pane="2"]:not(.has-out) > .stl-open{display:none}
+.pane.has-out > .redo-head{cursor:pointer;user-select:none;color:var(--accent)!important}
+.pane.has-out > .redo-head::after{content:"　▼ ひらく";font-size:.85em;white-space:nowrap}
+.pane.has-out.redo-open > .redo-head::after{content:"　▲ とじる"}
+.pane.has-out > .redo-head:focus-visible{outline:3px solid #14105a;outline-offset:2px}
 .item.script-item{flex-wrap:wrap;padding:12px 16px}
 .script-outline{flex:1 0 100%;list-style:none;margin:8px 0 0;padding:8px 0 0;border-top:1px solid var(--line);
   max-height:380px;overflow:auto;columns:2 320px;column-gap:28px;font-size:13px;line-height:1.5}
@@ -707,13 +711,6 @@ details.side-more h4{margin:12px 0 4px}
 .tool-next b{color:var(--accent);flex:none}
 .tool-line .part-bar{margin:0;padding:0;border:0;background:none;flex-wrap:nowrap;white-space:nowrap}
 .tool-line .part-bar .spacer{display:none}
-/* スライド作成も、作る欄を上・できたスライドを下に（台本作成とそろえる） */
-.pane[data-pane="2"].has-out .redo-head{display:none}
-.pane[data-pane="2"].has-out .make-card{order:1}
-.pane[data-pane="2"].has-out .next{order:2}
-.pane[data-pane="2"].has-out .out-head{order:3;margin-top:22px}
-.pane[data-pane="2"].has-out .out-list{order:4}
-.pane[data-pane="2"].has-out #btnSlides{background:var(--accent);color:#fff;border-color:var(--accent)}
 
 /* 言葉と細かいところ（2026-11-17） */
 .tab .ttool{font-size:10.5px;font-weight:500;color:var(--muted)}
@@ -1016,3 +1013,14 @@ button.next-here{outline:4px solid #f0a500!important;outline-offset:3px;animatio
 button.play-btn.ghost{font-weight:600}
 html.ui-pop button.play-btn.ghost{box-shadow:none}
 button.play-btn.on,html.ui-pop button.play-btn.ghost.on{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* 担当でない工程：上に担当を書き、作るボタンは薄くする（押すと理由が出る） */
+.pane-lock{margin:0 0 12px;padding:10px 14px;border:2px solid var(--bad);border-radius:12px;background:var(--bad-soft);color:var(--ink);font-weight:600;order:-1}
+[data-pane-locked]{opacity:.45;cursor:not-allowed}
+/* 音声：完成台本が無いときは、作るボタンなどを隠して案内だけ */
+.pane[data-pane="v"].no-script > :not(.can-edit):not(#ttsItems):not(.pane-lock){display:none!important}
+.empty-step{padding:22px;border:2px dashed var(--line-strong,var(--line));border-radius:16px;background:var(--panel);text-align:center}
+.empty-step p{margin:0 0 12px;font-weight:600}
+/* 完成フォルダ：ファイルごとの説明 */
+.fin-kind{display:inline-block;margin-left:8px;padding:1px 10px;border-radius:999px;background:var(--line);color:var(--ink);font-size:12px;font-weight:600;vertical-align:1px}
+.fin-kind.done{background:var(--ok);color:#fff}

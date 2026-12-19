@@ -113,7 +113,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
         <button class="tab" data-tab="4"><span class="num">5</span>対話を<wbr>動画に<small class="ttool">SkitScope</small><span class="tmark" id="m4"></span><span class="tbusy" id="m4busy" hidden></span><span class="tpart" id="tp-skit"></span></button>
         <button class="tab" data-tab="5"><span class="num">6</span>仕上げ<span class="tmark" id="m5"></span><span class="tpart" id="tp-finish"></span></button>
         <span class="fold-name" id="foldName"></span>
-        <button class="ghost small fold-btn" id="btnFold" title="上の欄（動画名・段階・担当・引き継ぎ・ツールの設定）をたたんで、作業の画面を広くする">▲</button>
+        <button class="ghost small fold-btn" id="btnFold" title="上の欄（動画名・段階・担当・引き継ぎ・ツールの設定）をたたんで、作業の画面を広くする">▲ たたむ</button>
       </nav>
       <!-- 作業中の帯：自分が頼んだ作業が動いている間、どのタブにいても出す（下の記録だけだと気づかず次の工程へ進んでしまうため） -->
       <div class="job-banner" id="jobBanner" hidden>
@@ -133,7 +133,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
         <details class="can-edit" data-ce="1" open><summary>✏️ この工程で直せること</summary>
           <ul><li><b class="ce-k">台本の文</b><span>「完成台本」の一覧の <b>確認・修正</b> で、スライドごとに文を直せます。AI に直してもらうこともできます。</span></li><li><b class="ce-k">用意した台本</b><span>作り方で <b>忠実に再現</b> を選ぶと、言葉を変えずにスライドに区切るだけにします。</span></li><li><b class="ce-k">掛け合い</b><span><b>2人の掛け合いにする</b> にチェックすると、全体を2人の会話にします。</span></li></ul>
           <a class="ce-more" href="/static/manual/index.html#t1" target="_blank" rel="noopener">？ くわしい使い方</a></details>
-        <h4 class="list-head redo-head">台本を作り直す・まとめる</h4>
+        <h4 class="list-head redo-head" tabindex="0" role="button" aria-expanded="false">台本を作り直すとき（作り方を選ぶ・まとめる）</h4>
         <article class="card make-card">
           <div class="row">
             <label>原稿</label>
@@ -146,7 +146,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
             <label class="mode-card"><input type="radio" name="scriptMode" value="normal">
               <b>AI生成</b><span>AI が原稿を、聞きやすい台本に書き直します。章・対話の場面・締めのあいさつも足します</span></label>
             <label class="mode-card"><input type="radio" name="scriptMode" value="faithful">
-              <b>忠実に再現</b><span><b>用意した台本をそのまま使うときはこれ。</b>言葉は変えずに、スライドに区切るだけにします</span></label>
+              <b>忠実に再現</b><span>用意した台本をそのまま使うときはこれ。言葉は変えずに、スライドに区切るだけにします</span></label>
             <label class="mode-card"><input type="radio" name="scriptMode" value="expand">
               <b>台本を拡張</b><span>中身と話の順番はそのままに、説明や例を足して膨らませます</span></label>
           </fieldset>
@@ -308,7 +308,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
           <p class="note" id="picCount" aria-live="polite"></p>
           <div class="row"><button id="btnPictures">用意した絵でスライドを作る</button></div>
         </article>
-        <h4 class="list-head redo-head">設定を変えてスライドを作り直す</h4>
+        <h4 class="list-head redo-head" tabindex="0" role="button" aria-expanded="false">スライドを作り直すとき（見た目・設定を変える）</h4>
         <article class="card make-card">
           <div class="row"><label>完成台本</label><select id="selScript"></select></div>
           <!-- スライドの見た目：テーマと画像のテイストの組み合わせを、見本の絵つきで選ぶ（かんたん表示でもしまわない）。
@@ -427,7 +427,7 @@ catch (e) { document.documentElement.classList.add("ui-pop"); }</script>
       <!-- 6 仕上げ -->
       <div class="pane" data-pane="5" hidden>
         <details class="can-edit" data-ce="5" open><summary>✏️ この工程で直せること</summary>
-          <ul><li><b class="ce-k">テロップ・BGM</b><span><b>字幕を調整する</b> で、テロップの文字・出る時間・見た目と、BGM・音量・切り替えを直します。</span></li><li><b class="ce-k">動画で見つけたセリフ</b><span>字幕の調整画面の下に出る <b>スライドの番号</b> を押し、<b>📝 台本を直す</b> か <b>🔊 読みを直す</b> で、そのスライドの編集へ移れます。</span></li><li><b class="ce-k">切り替え・書き出し</b><span>スライドの切り替えは「BGM・スライドの切り替え・ファイル名を決める」か、字幕の調整画面の「音・BGM・切り替え」で選びます。Premiere 用は <b>詳しい設定</b> で選べます。</span></li></ul>
+          <ul><li><b class="ce-k">テロップ・BGM</b><span><b>字幕を調整する</b> で、テロップの文字・出る時間・見た目と、BGM・音量・切り替えを直します。</span></li><li><b class="ce-k">動画で見つけたセリフ</b><span>字幕の調整画面の下に出る <b>スライドの番号</b> を押し、<b>📝 台本を直す</b> か <b>🔊 読みを直す</b> で、そのスライドの編集へ移れます。</span></li><li><b class="ce-k">切り替え・書き出し</b><span>スライドの切り替えは「BGM・スライドの切り替え・ファイル名を決める」か、字幕の調整画面の「音・BGM・切り替え」で選びます。</span></li></ul>
           <a class="ce-more" href="/static/manual/index.html#t6" target="_blank" rel="noopener">？ くわしい使い方</a></details>
         <article class="card fin-now" id="finNow"></article>
         <article class="card ready"><details id="finReadyBox" open>
